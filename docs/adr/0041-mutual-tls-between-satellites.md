@@ -121,7 +121,8 @@ key in the mDNS record) and ADR 0029 (a removed member's calls).
   reaches a member: its messages, tool calls and lists are refused there
   (amends ADR 0029). It can still ask for the list (`GetGroup`), whose
   signed answer tells it it was removed (ADR 0026). It still holds the group key, which seals the wake word
-  claims (ADR 0026) and, with ADR 0037, a call's audio keys. Rotating the
+  claims (ADR 0026). A call's audio has no keys of its own (ADR 0037,
+  revised 2026-12-05): it travels over TLS. Rotating the
   group key on a removal is left out.
 - The HMAC envelopes stay. They carry the move-over above, and a call
   still needs both a pinned key and the group key.

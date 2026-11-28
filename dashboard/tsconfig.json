@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "mock/**/*.ts", "vite.config.ts"]
+  "include": ["scripts/**/*.ts", "src/**/*.ts", "src/**/*.svelte", "mock/**/*.ts", "vite.config.ts"]
 }

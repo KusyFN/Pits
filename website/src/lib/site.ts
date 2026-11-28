@@ -78,6 +78,7 @@ export const DOCS_NAV: DocGroup[] = [
       { slug: "build", title: "Build Pinna" },
       { slug: "configure", title: "Developer settings" },
       { slug: "control-api", title: "pinnactl and the control API" },
+      { slug: "api-reference", title: "Control API reference" },
       { slug: "releases", title: "Releases and updates" },
       { slug: "architecture", title: "Architecture" },
       { slug: "audio", title: "Audio" },

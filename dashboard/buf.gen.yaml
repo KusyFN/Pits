@@ -1,5 +1,7 @@
-# TypeScript for proto/pinna/v1 (protobuf-es v2). `npm run generate`; the output
-# is committed and `npm run check` fails when it is stale.
+# TypeScript for proto/pinna/v1 (protobuf-es v2), and the website's control
+# API reference from the proto comments (scripts/protoc-gen-docs.ts).
+# `npm run generate`; the output is committed and `npm run check` fails when
+# it is stale.
 version: v2
 inputs:
   - directory: ../proto
@@ -7,3 +9,6 @@ plugins:
   - local: protoc-gen-es
     out: src/gen
     opt: target=ts
+  - local: ["node", "scripts/protoc-gen-docs.ts"]
+    out: ../website/src/content/docs
+    strategy: all

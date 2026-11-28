@@ -41,6 +41,11 @@ Nix is recommended, not required. `nix develop` provides every tool that
   on which device.
 - Generated files are committed, and the checks fail when they are stale:
   - `dashboard/src/gen/` comes from `proto/` (`cd dashboard && npm run generate`).
+  - `website/src/content/docs/api-reference.md` comes from the comments in
+    `proto/`, in the same step. Every service, method, message, field, enum
+    and value needs a comment, written for the website: the generation fails
+    without one. A note only for developers goes in a comment separated from
+    the element by a blank line, which the page leaves out.
   - `design/tokens.css` and `design/tailwind.css` come from
     `design/tokens.json` (`node design/build.mjs`).
   - `design/ring.ts` mirrors `crates/pinna-hal/src/anim.rs`. Change both in

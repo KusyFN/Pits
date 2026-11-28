@@ -41,6 +41,8 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
 }
 
 <script>
+  import { readingIndex } from "../lib/reading";
+
   const scrubber = document.querySelector<HTMLElement>("[data-scrubber]");
   const rail = scrubber?.querySelector<HTMLElement>("[data-scrubber-rail]");
   const track = scrubber?.querySelector<HTMLElement>("[data-scrubber-track]");
@@ -62,15 +64,11 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
       window.clearTimeout(hideTimer);
       hideTimer = window.setTimeout(() => {
         if (!dragging && !hovered) delete scrubber.dataset.visible;
-      }, 1500);
+      }, 2500);
     };
 
-    // The section being read: the last heading above the sticky header.
     const markReading = () => {
-      let reading = 0;
-      sections.forEach((section, i) => {
-        if (section && section.getBoundingClientRect().top <= 96) reading = i;
-      });
+      const reading = readingIndex(sections);
       if (shown === ticks[reading]) return;
       shown?.removeAttribute("data-current");
       shown = ticks[reading];
@@ -153,13 +151,16 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
 <style>
   .docs-scrubber {
     position: fixed;
-    top: calc(3.5rem + 1rem);
+    /* Below the header and the "On this page" bar. */
+    top: calc(3.5rem + 2.75rem + 0.75rem);
     bottom: 1rem;
     right: 0;
     z-index: 20;
     display: flex;
     align-items: center;
     pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
 
   /* Wider screens show the "On this page" list instead. */
@@ -169,12 +170,14 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
     }
   }
 
-  /* The touch area: the pill and a few pixels round it, so that a swipe
-     that starts next to it still scrolls the page. */
+  /* The touch area: wider than the pill, which is narrow to cover less
+     text. 44 px is the smallest comfortable target for a finger. A long
+     press on it selects nothing. */
   .docs-scrubber-rail {
     display: flex;
     justify-content: flex-end;
-    width: 30px;
+    width: 44px;
+    -webkit-touch-callout: none;
     height: min(100%, calc(var(--sections) * 22px + 20px));
     padding-right: 3px;
     opacity: 0;
@@ -224,7 +227,7 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
 
   .docs-scrubber-bubble {
     position: absolute;
-    right: 34px;
+    right: 48px;
     width: max-content;
     max-width: min(18rem, calc(100vw - 4rem));
     transform: translateY(-50%);

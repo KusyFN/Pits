@@ -4,42 +4,77 @@ package pinna.v1;
 
 import "pinna/v1/device.proto";
 
-// Calls between the satellites of a group (ADR 0026). Served with the
-// dashboard, beside DeviceService and AssistantService (ADR 0005). Its
-// callers are other satellites, not browsers, and they call by IP address.
+// The calls the satellites of a group (ADR 0026) make to each other. Only
+// those satellites call it, by IP address, on the dashboard's port, with the
+// group's key; browsers and scripts don't need it. The satellite serves it on
+// port 80 with the dashboard, beside `DeviceService`, `AssistantService` and
+// `PeopleService` (ADR 0005), not on `127.0.0.1:7470`.
 //
-// Every call and answer except Join is a PeerEnvelope, signed with the
-// group's key: a handler never sees the bytes that were sent, so the tag
+// Every call and answer except `Join` is a `PeerEnvelope`, signed with the
+// group's key. A handler never sees the bytes that were sent, so the tag
 // covers the inner message's bytes, carried in the envelope. The receiver
-// checks the tag on those bytes before it decodes them.
+// checks the tag on those bytes before it decodes them. There is no replay
+// protection: the LAN is trusted. A call from another satellite doesn't keep
+// a new Wi-Fi network on trial: only opening the dashboard does.
 //
 // A refusal is an unsigned Connect error, so it never makes a satellite
 // forget the group:
-// - UNAUTHENTICATED: the tag is wrong.
-// - FAILED_PRECONDITION: the receiver is in no group, or in another one,
-//   with "This satellite is not in this group."; or it refuses a Join now.
-// - PERMISSION_DENIED: the sender is still not a member after the receiver
+// - `unauthenticated`: the tag is wrong.
+// - `failed_precondition`: the receiver is in no group, or in another one,
+//   with "This satellite is not in this group."; or it refuses a `Join` now.
+// - `permission_denied`: the sender is still not a member after the receiver
 //   fetched and merged its list.
-// - UNAVAILABLE: a Join while the receiver is adding a satellite itself.
-//
-// There is no replay protection: the LAN is trusted (ADR 0005).
+// - `unavailable`: a `Join` while the receiver is adding a satellite itself.
+// - `invalid_argument`: the body isn't the message the call takes, or the
+//   key in a `Join` isn't 32 bytes.
 service PeerService {
-  // Add the receiver to the sender's group: the group id, its key and its
+  // Adds the receiver to the sender's group: the group id, its key and its
   // member list. The only unsigned call, since the receiver has no key yet.
-  // Accepted only while the receiver's Satellite group switch is on and it
-  // is in no group.
+  // Accepted only while the receiver's Satellite group switch is on and it is
+  // in no group. With a dashboard password set, the receiver also needs
+  // `AllowGroupJoin` in the last 10 minutes. The answer is the receiver's own
+  // entry.
   rpc Join(PeerJoinRequest) returns (PeerJoinResponse);
-  // The receiver's member list. Body PeerHello, answer PeerMemberList. Needs
-  // only a valid tag, so a member can learn that it was removed.
+  // Returns the receiver's member list. Body `PeerHello`, answer
+  // `PeerMemberList`. Needs only a valid tag, so a member can learn that it
+  // was removed. After each search for other satellites, which runs once a
+  // minute, a member asks every other member the search lists for its list
+  // and merges them. A member that the others' lists mark removed forgets the
+  // group. When every other member has answered two searches in a row outside
+  // the group and refused its `GetGroup`, it leaves the group too.
   rpc GetGroup(PeerEnvelope) returns (PeerEnvelope);
-  // Member list entries for the receiver to merge. Body PeerMemberList,
-  // answer PeerHello.
+  // Hands over member list entries for the receiver to merge. Body
+  // `PeerMemberList`, answer `PeerHello`.
   rpc PutGroup(PeerEnvelope) returns (PeerEnvelope);
-  // A message for the receiver to say. Body PeerMessage, answer
-  // PeerDelivery, sent once the receiver has taken it, before it plays.
+  // Hands the receiver a message to say in its own voice, such as "Message
+  // from Kitchen: dinner is ready." Body `PeerMessage`, answer `PeerDelivery`,
+  // sent once the receiver has taken the message, before it plays. The
+  // receiver takes messages in either mode. It refuses one when its Group
+  // messages switch is off, before its text-to-speech has passed its check,
+  // without a working speaker, when the text is empty or longer than 500
+  // characters, and when it is busy: its queue is nearly full, or it doesn't
+  // take the message within 2 seconds. A message it didn't take in time never
+  // plays later. A receiver with a dashboard password refuses a sender
+  // without one.
   rpc Deliver(PeerEnvelope) returns (PeerEnvelope);
-  // A device tool for the receiver to run, as its /mcp would. Body
-  // PeerToolCall, answer PeerToolResult.
+  // Has the receiver run one of its device tools for the sender's brain, as
+  // its /mcp would. Body `PeerToolCall`, answer `PeerToolResult`. The tools
+  // are the volume (`set_volume`, `change_volume`), the reply volume, the
+  // ring, the media player (`play_url`, `pause_media`, `resume_media`,
+  // `stop_media`), radio (`play_station`, `list_stations`), timers
+  // (`set_timer`, `list_timers`, `cancel_timer`) and `cancel_request`. A tool
+  // switched off with `UpdateAssistant` is refused, and the call counts among
+  // the two that run at once. A call that takes longer than 7 seconds from its
+  // arrival ends with an error, though what it started may still happen; the
+  // sender waits 9.5 seconds in all. For a call from a member it doesn't list
+  // yet, the receiver first fetches that member's list, and when that takes
+  // all 7 seconds the tool doesn't run. `cancel_request` also stops a message
+  // or `speak` that plays, and drops the message. The receiver refuses, as a
+  // result with `is_error` set and one sentence, when Control from the group
+  // is off, for any other tool, for the timer tools in Home Assistant mode
+  // (Home Assistant owns its timers), and for arguments that name a
+  // `satellite`: it never passes a call on. A receiver with a dashboard
+  // password refuses a sender without one.
   rpc Call(PeerEnvelope) returns (PeerEnvelope);
 }
 
@@ -64,22 +99,28 @@ message PeerEnvelope {
 // The sender's facts. Every inner message starts with them, so they are
 // signed too.
 message PeerSender {
-  // Its dashboard's port: a new member may not be in the receiver's search
-  // yet, and the receiver calls back at the address the call came from.
+  // Its dashboard's port. The receiver calls back at the address the call
+  // came from, on this port.
   uint32 web_port = 1;
-  // Its mode, here and not in the mDNS record, so a mode change doesn't
-  // restart systemd-resolved (ADR 0024). A member in Home Assistant mode
-  // takes messages and calls, except timers, and sends none; a sender that
-  // leaves it out reads as Home Assistant mode.
+  // Its mode. A member in Home Assistant mode takes messages and calls,
+  // except timers, and sends none. A sender that leaves it out reads as Home
+  // Assistant mode.
   Mode mode = 2;
-  // It has a dashboard password (ADR 0029). A satellite with a password
-  // refuses Call and Deliver from a member without one; a sender that leaves
-  // it out, an older Pinna, reads as without.
+  // It has a dashboard password. A satellite with a password refuses `Call`
+  // and `Deliver` from a member without one. A sender that leaves it out, an
+  // older Pinna, reads as without.
   bool has_password = 3;
+
+  // The mode is here and not in the mDNS record, so a mode change doesn't
+  // restart systemd-resolved (ADR 0024). The port is here because a new
+  // member may not be in the receiver's search yet. The password flag is
+  // ADR 0029.
 }
 
-// The body of a call that carries nothing else, and of PutGroup's answer.
+// The body of a call that carries nothing else, and of the answer to
+// `PutGroup`.
 message PeerHello {
+  // The sender's facts.
   PeerSender sender = 1;
 }
 
@@ -88,7 +129,7 @@ message PeerMember {
   // In lowercase colon form. The entry's identity: one entry per MAC.
   string mac = 1;
   // The last friendly name the search heard. A rename doesn't raise the
-  // version, since each member hears it for itself.
+  // version.
   string name = 2;
   // Raised by every change of the entry. In a merge the higher version wins.
   uint64 version = 3;
@@ -96,44 +137,50 @@ message PeerMember {
   bool removed = 4;
 }
 
-// The sender's member list, with this satellite's own entry.
+// The sender's member list, with its own entry.
 message PeerMemberList {
+  // The sender's facts.
   PeerSender sender = 1;
-  // Sorted by MAC.
+  // The entries, sorted by MAC.
   repeated PeerMember members = 2;
 }
 
 // A message from a member, said by the receiver in its own voice.
 message PeerMessage {
+  // The sender's facts.
   PeerSender sender = 1;
-  // At most 500 characters, as for the speak tool (ADR 0017).
+  // The text to say, at most 500 characters. Empty is refused.
   string text = 2;
 }
 
 // What the receiver did with a message.
 message PeerDelivery {
+  // The sender's facts.
   PeerSender sender = 1;
 
+  // What became of a message.
   enum Outcome {
     OUTCOME_UNSPECIFIED = 0;
     // It plays now.
     OUTCOME_PLAYED = 1;
-    // It plays once the receiver is idle again and not muted.
+    // It plays once the receiver is idle again and the microphones are on.
     OUTCOME_HELD = 2;
     // It won't play. `reason` says why.
     OUTCOME_REFUSED = 3;
   }
+  // What the receiver did with the message.
   Outcome outcome = 2;
-  // One sentence for the brain to say when refused, e.g. that the
+  // One sentence for the brain to say when refused, such as that the
   // receiver's Group messages switch is off. Empty otherwise.
   string reason = 3;
 }
 
 // A device tool call for the receiver.
 message PeerToolCall {
+  // The sender's facts.
   PeerSender sender = 1;
-  // One of the device tools a member may run for another (ADR 0026). Never
-  // with a `satellite` argument, so a call is never passed on.
+  // The name of one of the device tools a member may run for another. A call
+  // never passes on: arguments that name a `satellite` are refused.
   string tool = 2;
   // The tool's arguments, a JSON object as /mcp takes them.
   string arguments_json = 3;
@@ -141,7 +188,9 @@ message PeerToolCall {
 
 // A device tool's result, as text, as /mcp returns it.
 message PeerToolResult {
+  // The sender's facts.
   PeerSender sender = 1;
+  // The result, as text.
   string text = 2;
   // The tool failed or was refused; `text` says why.
   bool is_error = 3;
@@ -150,8 +199,8 @@ message PeerToolResult {
 message PeerJoinRequest {
   // The group's id: 32 lowercase hex digits.
   string group_id = 1;
-  // The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN
-  // (ADR 0026). The receiver keeps it in secrets.toml and never shows it.
+  // The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN.
+  // The receiver keeps it and never shows it.
   bytes key = 2;
   // The group's member list.
   repeated PeerMember members = 3;

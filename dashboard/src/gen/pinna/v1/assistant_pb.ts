@@ -19,18 +19,22 @@ export const file_pinna_v1_assistant: GenFile = /*@__PURE__*/
  */
 export type ListChoicesRequest = Message<"pinna.v1.ListChoicesRequest"> & {
   /**
+   * The slot to list choices for. Required.
+   *
    * @generated from field: pinna.v1.AssistantSlot slot = 1;
    */
   slot: AssistantSlot;
 
   /**
-   * One of Assistant.connections, by id.
+   * The id of one of `Assistant.connections`.
    *
    * @generated from field: string connection = 2;
    */
   connection: string;
 
   /**
+   * Whether to list models or voices. Required.
+   *
    * @generated from field: pinna.v1.ChoiceKind kind = 3;
    */
   kind: ChoiceKind;
@@ -48,7 +52,7 @@ export const ListChoicesRequestSchema: GenMessage<ListChoicesRequest> = /*@__PUR
  */
 export type ListChoicesResponse = Message<"pinna.v1.ListChoicesResponse"> & {
   /**
-   * At most 500, in the service's order or by name.
+   * The suggestions, at most 500. Empty when the service lists none.
    *
    * @generated from field: repeated pinna.v1.Choice choices = 1;
    */
@@ -69,11 +73,15 @@ export const ListChoicesResponseSchema: GenMessage<ListChoicesResponse> = /*@__P
  */
 export type Choice = Message<"pinna.v1.Choice"> & {
   /**
+   * What goes into the model or voice field.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
+   * What to show for it.
+   *
    * @generated from field: string label = 2;
    */
   label: string;
@@ -87,6 +95,8 @@ export const ChoiceSchema: GenMessage<Choice> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 2);
 
 /**
+ * The whole standalone setup, as every edit returns it.
+ *
  * @generated from message pinna.v1.Assistant
  */
 export type Assistant = Message<"pinna.v1.Assistant"> & {
@@ -98,28 +108,37 @@ export type Assistant = Message<"pinna.v1.Assistant"> & {
   ready: boolean;
 
   /**
+   * The connections to your services, shared by the slots that use them. At
+   * most 16.
+   *
    * @generated from field: repeated pinna.v1.ProviderConnection connections = 2;
    */
   connections: ProviderConnection[];
 
   /**
-   * Each unset until chosen.
+   * The speech-to-text slot. Unset until chosen.
    *
    * @generated from field: pinna.v1.SlotChoice stt = 3;
    */
   stt?: SlotChoice | undefined;
 
   /**
+   * The brain slot. Unset until chosen.
+   *
    * @generated from field: pinna.v1.SlotChoice brain = 4;
    */
   brain?: SlotChoice | undefined;
 
   /**
+   * The text-to-speech slot. Unset until chosen.
+   *
    * @generated from field: pinna.v1.SlotChoice tts = 5;
    */
   tts?: SlotChoice | undefined;
 
   /**
+   * The brain's Advanced settings. Unset when none is changed.
+   *
    * @generated from field: pinna.v1.BrainOverride brain_override = 6;
    */
   brainOverride?: BrainOverride | undefined;
@@ -154,24 +173,31 @@ export type Assistant = Message<"pinna.v1.Assistant"> & {
   followUps: boolean;
 
   /**
+   * What the satellite says while a slow agent thinks.
+   *
    * @generated from field: pinna.v1.Acknowledgment ack = 11;
    */
   ack?: Acknowledgment | undefined;
 
   /**
-   * Per-tool switches, for the brain and MCP clients alike; a tool without
-   * an entry is on, unless its DeviceTool.off_by_default is set.
+   * Per-tool switches, for the brain and MCP clients alike, by tool name. A
+   * tool without an entry is on, unless its `DeviceTool.off_by_default` is
+   * set.
    *
    * @generated from field: map<string, bool> tools = 12;
    */
   tools: { [key: string]: boolean };
 
   /**
+   * The radio stations the owner added, at most 50.
+   *
    * @generated from field: repeated pinna.v1.Station stations = 13;
    */
   stations: Station[];
 
   /**
+   * The owner's MCP servers, at most 8.
+   *
    * @generated from field: repeated pinna.v1.McpServer mcp_servers = 14;
    */
   mcpServers: McpServer[];
@@ -218,7 +244,8 @@ export type Assistant = Message<"pinna.v1.Assistant"> & {
 
   /**
    * Names the prompt as it is now (the owner's text or the voice rules). An
-   * edit sends the one it started from (UpdateAssistantRequest).
+   * edit sends the one it started from, in
+   * `UpdateAssistantRequest.prompt_revision`.
    *
    * @generated from field: string prompt_revision = 20;
    */
@@ -247,18 +274,23 @@ export const AssistantSchema: GenMessage<Assistant> = /*@__PURE__*/
  */
 export type ProviderConnection = Message<"pinna.v1.ProviderConnection"> & {
   /**
+   * The connection's id, which the slots and edits name it by.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * One of Assistant.presets, by id.
+   * The id of one of `Assistant.presets`.
    *
    * @generated from field: string preset = 2;
    */
   preset: string;
 
   /**
+   * The address the satellite calls: the preset's, or the one the owner
+   * entered.
+   *
    * @generated from field: string base_url = 3;
    */
   baseUrl: string;
@@ -300,11 +332,15 @@ export const ProviderConnectionSchema: GenMessage<ProviderConnection> = /*@__PUR
  */
 export type SlotChoice = Message<"pinna.v1.SlotChoice"> & {
   /**
+   * The id of the connection the slot uses.
+   *
    * @generated from field: string connection = 1;
    */
   connection: string;
 
   /**
+   * The model, or for text-to-speech the voice.
+   *
    * @generated from field: string model = 2;
    */
   model: string;
@@ -318,7 +354,7 @@ export type SlotChoice = Message<"pinna.v1.SlotChoice"> & {
 
   /**
    * Text-to-speech only: the model that speaks the voice; empty is the
-   * preset's (Preset.tts_model).
+   * preset's (`Preset.tts_model`).
    *
    * @generated from field: string speech_model = 4;
    */
@@ -339,31 +375,38 @@ export const SlotChoiceSchema: GenMessage<SlotChoice> = /*@__PURE__*/
  */
 export type BrainOverride = Message<"pinna.v1.BrainOverride"> & {
   /**
+   * Who runs the tools.
+   *
    * @generated from field: pinna.v1.Delegation delegation = 1;
    */
   delegation: Delegation;
 
   /**
+   * How much of the conversation the brain gets.
+   *
    * @generated from field: pinna.v1.History history = 2;
    */
   history: History;
 
   /**
-   * The turns or bytes of HISTORY_TURNS and HISTORY_BYTES.
+   * The turns or bytes of `HISTORY_TURNS` and `HISTORY_BYTES`: 1 to 10 turns,
+   * or at most 65536 bytes. Not used with the other values.
    *
    * @generated from field: uint32 history_limit = 3;
    */
   historyLimit: number;
 
   /**
-   * How long the brain may take to its first text, 1 to 300 seconds.
+   * How long the brain may take to its first text, 1 to 300 seconds. Unset
+   * keeps the preset's.
    *
    * @generated from field: optional uint32 first_text_seconds = 4;
    */
   firstTextSeconds?: number | undefined;
 
   /**
-   * Only a preset with `thinking` sends it.
+   * How long a reasoning model thinks. Only a preset with `Preset.thinking`
+   * sends it.
    *
    * @generated from field: pinna.v1.Reasoning reasoning = 5;
    */
@@ -378,26 +421,35 @@ export const BrainOverrideSchema: GenMessage<BrainOverride> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 6);
 
 /**
+ * A place the owner set, which the weather and the brain's context use.
+ *
  * @generated from message pinna.v1.Place
  */
 export type Place = Message<"pinna.v1.Place"> & {
   /**
+   * The place's name, such as a town.
+   *
    * @generated from field: string name = 1;
    */
   name: string;
 
   /**
+   * Degrees north of the equator, negative in the south.
+   *
    * @generated from field: double latitude = 2;
    */
   latitude: number;
 
   /**
+   * Degrees east of the prime meridian, negative in the west.
+   *
    * @generated from field: double longitude = 3;
    */
   longitude: number;
 
   /**
-   * Its IANA time zone, such as "Europe/Berlin", when the search knew it.
+   * Its IANA time zone, such as "Europe/Berlin", when the search knew it;
+   * empty otherwise.
    *
    * @generated from field: string time_zone = 4;
    */
@@ -418,12 +470,14 @@ export const PlaceSchema: GenMessage<Place> = /*@__PURE__*/
  */
 export type Acknowledgment = Message<"pinna.v1.Acknowledgment"> & {
   /**
+   * The satellite says the phrase while a slow agent thinks.
+   *
    * @generated from field: bool enabled = 1;
    */
   enabled: boolean;
 
   /**
-   * At most 100 characters.
+   * What it says, at most 100 characters. Empty keeps the language's own.
    *
    * @generated from field: string phrase = 2;
    */
@@ -444,11 +498,15 @@ export const AcknowledgmentSchema: GenMessage<Acknowledgment> = /*@__PURE__*/
  */
 export type Station = Message<"pinna.v1.Station"> & {
   /**
+   * The station's name, at most 60 characters.
+   *
    * @generated from field: string name = 1;
    */
   name: string;
 
   /**
+   * The stream's address, which starts with `http://` or `https://`.
+   *
    * @generated from field: string url = 2;
    */
   url: string;
@@ -462,18 +520,20 @@ export const StationSchema: GenMessage<Station> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 9);
 
 /**
- * An MCP server the brain may call tools on, as <name>_<tool>.
+ * An MCP server the brain may call tools on, as `<name>_<tool>`.
  *
  * @generated from message pinna.v1.McpServer
  */
 export type McpServer = Message<"pinna.v1.McpServer"> & {
   /**
+   * The server's id, which edits name it by.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * 1 to 24 lowercase letters, digits and hyphens.
+   * 1 to 24 lowercase letters, digits and hyphens. No other server uses it.
    *
    * @generated from field: string name = 2;
    */
@@ -488,6 +548,8 @@ export type McpServer = Message<"pinna.v1.McpServer"> & {
   host: string;
 
   /**
+   * The brain may call the server's tools.
+   *
    * @generated from field: bool enabled = 4;
    */
   enabled: boolean;
@@ -519,7 +581,7 @@ export type McpServer = Message<"pinna.v1.McpServer"> & {
   /**
    * The tools it listed when last asked, by the name the brain calls them
    * (`<name>_<tool>`), which is also the name of their switch in
-   * Assistant.tools.
+   * `Assistant.tools`.
    *
    * @generated from field: repeated pinna.v1.McpServerTool listed = 8;
    */
@@ -557,6 +619,8 @@ export const McpServerSchema: GenMessage<McpServer> = /*@__PURE__*/
  */
 export type McpServerCredential = Message<"pinna.v1.McpServerCredential"> & {
   /**
+   * How the credential is sent.
+   *
    * @generated from field: pinna.v1.McpCredentialKind kind = 1;
    */
   kind: McpCredentialKind;
@@ -586,7 +650,7 @@ export const McpServerCredentialSchema: GenMessage<McpServerCredential> = /*@__P
   messageDesc(file_pinna_v1_assistant, 11);
 
 /**
- * A credential as the owner types it.
+ * A credential as the owner types it. Set exactly one of its fields.
  *
  * @generated from message pinna.v1.McpCredential
  */
@@ -596,18 +660,24 @@ export type McpCredential = Message<"pinna.v1.McpCredential"> & {
    */
   kind: {
     /**
+     * A token, sent as a bearer token.
+     *
      * @generated from field: pinna.v1.McpBearer bearer = 1;
      */
     value: McpBearer;
     case: "bearer";
   } | {
     /**
+     * A user name and password.
+     *
      * @generated from field: pinna.v1.McpBasic basic = 2;
      */
     value: McpBasic;
     case: "basic";
   } | {
     /**
+     * A header's name and value.
+     *
      * @generated from field: pinna.v1.McpHeader header = 3;
      */
     value: McpHeader;
@@ -623,10 +693,14 @@ export const McpCredentialSchema: GenMessage<McpCredential> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 12);
 
 /**
+ * A bearer token.
+ *
  * @generated from message pinna.v1.McpBearer
  */
 export type McpBearer = Message<"pinna.v1.McpBearer"> & {
   /**
+   * The token. Write-only: it is never returned.
+   *
    * @generated from field: string token = 1;
    */
   token: string;
@@ -640,15 +714,21 @@ export const McpBearerSchema: GenMessage<McpBearer> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 13);
 
 /**
+ * A user name and password.
+ *
  * @generated from message pinna.v1.McpBasic
  */
 export type McpBasic = Message<"pinna.v1.McpBasic"> & {
   /**
+   * The user name.
+   *
    * @generated from field: string user = 1;
    */
   user: string;
 
   /**
+   * The password. Write-only: it is never returned.
+   *
    * @generated from field: string password = 2;
    */
   password: string;
@@ -662,15 +742,22 @@ export const McpBasicSchema: GenMessage<McpBasic> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 14);
 
 /**
+ * A header the satellite sends with every request to the server.
+ *
  * @generated from message pinna.v1.McpHeader
  */
 export type McpHeader = Message<"pinna.v1.McpHeader"> & {
   /**
+   * The header's name, such as `X-API-Key`. The satellite refuses a header it
+   * sets itself.
+   *
    * @generated from field: string name = 1;
    */
   name: string;
 
   /**
+   * The header's value. Write-only: it is never returned.
+   *
    * @generated from field: string value = 2;
    */
   value: string;
@@ -684,10 +771,14 @@ export const McpHeaderSchema: GenMessage<McpHeader> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 15);
 
 /**
+ * A tool an MCP server listed.
+ *
  * @generated from message pinna.v1.McpServerTool
  */
 export type McpServerTool = Message<"pinna.v1.McpServerTool"> & {
   /**
+   * The name the brain calls it by, `<name>_<tool>`.
+   *
    * @generated from field: string name = 1;
    */
   name: string;
@@ -764,18 +855,22 @@ export type Preset = Message<"pinna.v1.Preset"> & {
   baseUrl: string;
 
   /**
-   * The slots it can serve.
+   * It can serve the speech-to-text slot.
    *
    * @generated from field: bool stt = 3;
    */
   stt: boolean;
 
   /**
+   * It can serve the brain slot.
+   *
    * @generated from field: bool brain = 4;
    */
   brain: boolean;
 
   /**
+   * It can serve the text-to-speech slot.
+   *
    * @generated from field: bool tts = 5;
    */
   tts: boolean;
@@ -788,14 +883,14 @@ export type Preset = Message<"pinna.v1.Preset"> & {
   model: string;
 
   /**
-   * Its brain is an agent (DELEGATION_HAND_OFF).
+   * Its brain is an agent (`DELEGATION_HAND_OFF`).
    *
    * @generated from field: bool hand_off = 7;
    */
   handOff: boolean;
 
   /**
-   * Its brain takes BrainOverride.reasoning (the OpenAI-compatible protocol).
+   * Its brain takes `BrainOverride.reasoning` (the OpenAI-compatible protocol).
    *
    * @generated from field: bool thinking = 8;
    */
@@ -853,7 +948,7 @@ export type DeviceTool = Message<"pinna.v1.DeviceTool"> & {
 
   /**
    * It is off until the owner turns it on: a tool without an entry in
-   * Assistant.tools is on only when this is false.
+   * `Assistant.tools` is on only when this is false.
    *
    * @generated from field: bool off_by_default = 5;
    */
@@ -902,21 +997,22 @@ export const GetAssistantResponseSchema: GenMessage<GetAssistantResponse> = /*@_
  */
 export type SetConnectionRequest = Message<"pinna.v1.SetConnectionRequest"> & {
   /**
-   * Empty adds a connection.
+   * The connection to change. Empty adds a connection.
    *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * The revision the edit was made on; ignored when adding.
+   * The revision the edit was made on; ignored when adding. A connection that
+   * changed since is refused with `aborted`.
    *
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
 
   /**
-   * One of Assistant.presets, by id.
+   * The id of one of `Assistant.presets`, such as `openai` or `ollama`.
    *
    * @generated from field: string preset = 3;
    */
@@ -924,7 +1020,8 @@ export type SetConnectionRequest = Message<"pinna.v1.SetConnectionRequest"> & {
 
   /**
    * Empty for the preset's address. For a server on the network, its host
-   * is enough: the preset adds the port and path.
+   * is enough: the preset adds the port and path. The `custom` preset takes
+   * the whole address.
    *
    * @generated from field: string base_url = 4;
    */
@@ -932,7 +1029,8 @@ export type SetConnectionRequest = Message<"pinna.v1.SetConnectionRequest"> & {
 
   /**
    * A key typed for this address. Unset keeps the stored key, unless the
-   * address changes: a key belongs to the address it was typed for.
+   * address changes: a key belongs to the address it was typed for. Refused
+   * together with `clear_key`.
    *
    * @generated from field: optional string key = 5;
    */
@@ -975,11 +1073,16 @@ export const SetConnectionResponseSchema: GenMessage<SetConnectionResponse> = /*
  */
 export type DeleteConnectionRequest = Message<"pinna.v1.DeleteConnectionRequest"> & {
   /**
+   * The id of the connection to remove.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
+   * The revision the edit was made on. A connection that changed since is
+   * refused with `aborted`.
+   *
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
@@ -1014,12 +1117,14 @@ export const DeleteConnectionResponseSchema: GenMessage<DeleteConnectionResponse
  */
 export type SetSlotRequest = Message<"pinna.v1.SetSlotRequest"> & {
   /**
+   * The slot to set. Required.
+   *
    * @generated from field: pinna.v1.AssistantSlot slot = 1;
    */
   slot: AssistantSlot;
 
   /**
-   * A connection whose preset serves the slot.
+   * The id of a connection whose preset serves the slot.
    *
    * @generated from field: string connection = 2;
    */
@@ -1073,14 +1178,15 @@ export const SetSlotResponseSchema: GenMessage<SetSlotResponse> = /*@__PURE__*/
  */
 export type UpdateAssistantRequest = Message<"pinna.v1.UpdateAssistantRequest"> & {
   /**
-   * A BCP 47 tag; empty clears it.
+   * A BCP 47 tag such as `de` or `en-US`; empty clears it.
    *
    * @generated from field: optional string language = 1;
    */
   language?: string | undefined;
 
   /**
-   * At most 4,000 characters; empty keeps only the context.
+   * The owner's prompt, at most 4,000 characters; empty keeps only the
+   * context. Refused together with `default_prompt`.
    *
    * @generated from field: optional string prompt = 2;
    */
@@ -1094,11 +1200,16 @@ export type UpdateAssistantRequest = Message<"pinna.v1.UpdateAssistantRequest"> 
   defaultPrompt: boolean;
 
   /**
+   * Listen for a follow-up after every reply.
+   *
    * @generated from field: optional bool follow_ups = 4;
    */
   followUps?: boolean | undefined;
 
   /**
+   * What the satellite says while a slow agent thinks. At most 100 characters
+   * in the phrase.
+   *
    * @generated from field: pinna.v1.Acknowledgment ack = 5;
    */
   ack?: Acknowledgment | undefined;
@@ -1118,7 +1229,8 @@ export type UpdateAssistantRequest = Message<"pinna.v1.UpdateAssistantRequest"> 
   brainOverride?: BrainOverride | undefined;
 
   /**
-   * A place name to look up, such as a town; empty clears it.
+   * A place name to look up, such as a town; empty clears it. A place the
+   * search doesn't find is refused with `invalid_argument`.
    *
    * @generated from field: optional string place = 8;
    */
@@ -1132,7 +1244,7 @@ export type UpdateAssistantRequest = Message<"pinna.v1.UpdateAssistantRequest"> 
   stations?: StationList | undefined;
 
   /**
-   * With `prompt` or `default_prompt`: the Assistant.prompt_revision the
+   * With `prompt` or `default_prompt`: the `Assistant.prompt_revision` the
    * edit started from. If the prompt changed since (another window), the
    * edit is refused with `aborted`. Empty doesn't check.
    *
@@ -1141,6 +1253,9 @@ export type UpdateAssistantRequest = Message<"pinna.v1.UpdateAssistantRequest"> 
   promptRevision: string;
 
   /**
+   * When someone else speaks within a conversation's 5 minutes, keep the
+   * conversation instead of starting a new one.
+   *
    * @generated from field: optional bool keep_conversation_on_new_speaker = 11;
    */
   keepConversationOnNewSpeaker?: boolean | undefined;
@@ -1154,10 +1269,14 @@ export const UpdateAssistantRequestSchema: GenMessage<UpdateAssistantRequest> = 
   messageDesc(file_pinna_v1_assistant, 28);
 
 /**
+ * A list of radio stations.
+ *
  * @generated from message pinna.v1.StationList
  */
 export type StationList = Message<"pinna.v1.StationList"> & {
   /**
+   * At most 50 stations.
+   *
    * @generated from field: repeated pinna.v1.Station stations = 1;
    */
   stations: Station[];
@@ -1171,6 +1290,8 @@ export const StationListSchema: GenMessage<StationList> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 29);
 
 /**
+ * The switches of the tools.
+ *
  * @generated from message pinna.v1.ToolSwitches
  */
 export type ToolSwitches = Message<"pinna.v1.ToolSwitches"> & {
@@ -1211,20 +1332,24 @@ export const UpdateAssistantResponseSchema: GenMessage<UpdateAssistantResponse> 
  */
 export type SetMcpServerRequest = Message<"pinna.v1.SetMcpServerRequest"> & {
   /**
-   * Empty adds a server.
+   * The server to change. Empty adds a server.
    *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * The revision the edit was made on; ignored when adding.
+   * The revision the edit was made on; ignored when adding. A server that
+   * changed since is refused with `aborted`.
    *
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
 
   /**
+   * 1 to 24 lowercase letters, digits and hyphens, not used by another
+   * server.
+   *
    * @generated from field: string name = 3;
    */
   name: string;
@@ -1238,6 +1363,8 @@ export type SetMcpServerRequest = Message<"pinna.v1.SetMcpServerRequest"> & {
   url?: string | undefined;
 
   /**
+   * The brain may call the server's tools.
+   *
    * @generated from field: bool enabled = 5;
    */
   enabled: boolean;
@@ -1245,7 +1372,7 @@ export type SetMcpServerRequest = Message<"pinna.v1.SetMcpServerRequest"> & {
   /**
    * A credential typed for this address. Unset keeps the stored one, unless
    * the address changes: a credential belongs to the address it was typed
-   * for.
+   * for. Refused together with `clear_credential`.
    *
    * @generated from field: pinna.v1.McpCredential credential = 6;
    */
@@ -1288,11 +1415,16 @@ export const SetMcpServerResponseSchema: GenMessage<SetMcpServerResponse> = /*@_
  */
 export type DeleteMcpServerRequest = Message<"pinna.v1.DeleteMcpServerRequest"> & {
   /**
+   * The id of the server to remove.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
+   * The revision the edit was made on. A server that changed since is
+   * refused with `aborted`.
+   *
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
@@ -1327,7 +1459,7 @@ export const DeleteMcpServerResponseSchema: GenMessage<DeleteMcpServerResponse> 
  */
 export type PlaySampleRequest = Message<"pinna.v1.PlaySampleRequest"> & {
   /**
-   * At most 500 characters.
+   * The text to say, at most 500 characters. Empty is refused.
    *
    * @generated from field: string text = 1;
    */
@@ -1359,6 +1491,8 @@ export const PlaySampleResponseSchema: GenMessage<PlaySampleResponse> = /*@__PUR
  */
 export type AskTextRequest = Message<"pinna.v1.AskTextRequest"> & {
   /**
+   * The question, at most 1,000 characters. Empty is refused.
+   *
    * @generated from field: string text = 1;
    */
   text: string;
@@ -1465,7 +1599,7 @@ export const SetSatelliteGroupResponseSchema: GenMessage<SetSatelliteGroupRespon
  */
 export type AddGroupMemberRequest = Message<"pinna.v1.AddGroupMemberRequest"> & {
   /**
-   * The satellite's MAC, as SatelliteGroupCandidate.satellite has it.
+   * The satellite's MAC, as `SatelliteGroupCandidate.satellite` has it.
    *
    * @generated from field: string mac = 1;
    */
@@ -1501,8 +1635,8 @@ export const AddGroupMemberResponseSchema: GenMessage<AddGroupMemberResponse> = 
  */
 export type RemoveGroupMemberRequest = Message<"pinna.v1.RemoveGroupMemberRequest"> & {
   /**
-   * The member's MAC, as SatelliteGroupMember has it. Not this satellite's:
-   * it leaves by switching Satellite group off.
+   * The member's MAC, as `SatelliteGroupMember.mac` has it. Not this
+   * satellite's: it leaves by switching Satellite group off.
    *
    * @generated from field: string mac = 1;
    */
@@ -1540,7 +1674,7 @@ export const RemoveGroupMemberResponseSchema: GenMessage<RemoveGroupMemberRespon
  */
 export type SatelliteGroupView = Message<"pinna.v1.SatelliteGroupView"> & {
   /**
-   * The Satellite group switch.
+   * The Satellite group switch. Off by default.
    *
    * @generated from field: bool on = 1;
    */
@@ -1554,7 +1688,7 @@ export type SatelliteGroupView = Message<"pinna.v1.SatelliteGroupView"> & {
   inGroup: boolean;
 
   /**
-   * The Control from the group switch.
+   * The Control from the group switch. On by default.
    *
    * @generated from field: bool control = 3;
    */
@@ -1574,8 +1708,8 @@ export type SatelliteGroupView = Message<"pinna.v1.SatelliteGroupView"> & {
    * doesn't name this group and it refused this satellite's call as not in
    * this group after the latest search, since a record can be older than
    * the member's Add. Such a member is in both lists: here, and in
-   * `members`. It is STATE_IN_ANOTHER_GROUP when its record names another
-   * group, and STATE_LEFT_THE_GROUP otherwise. Empty while the switch is
+   * `members`. It is `STATE_IN_ANOTHER_GROUP` when its record names another
+   * group, and `STATE_LEFT_THE_GROUP` otherwise. Empty while the switch is
    * off.
    *
    * @generated from field: repeated pinna.v1.SatelliteGroupCandidate candidates = 5;
@@ -1597,7 +1731,7 @@ export const SatelliteGroupViewSchema: GenMessage<SatelliteGroupView> = /*@__PUR
  */
 export type SatelliteGroupMember = Message<"pinna.v1.SatelliteGroupMember"> & {
   /**
-   * In lowercase colon form.
+   * The member's MAC, in lowercase colon form.
    *
    * @generated from field: string mac = 1;
    */
@@ -1636,8 +1770,8 @@ export type SatelliteGroupMember = Message<"pinna.v1.SatelliteGroupMember"> & {
   lastSeenUnixMs: bigint;
 
   /**
-   * It has a dashboard password, from its last signed call or answer (ADR
-   * 0029). Unset until one arrived, and for this satellite.
+   * It has a dashboard password, from its last signed call or answer. Unset
+   * until one arrived, and for this satellite.
    *
    * @generated from field: optional bool has_password = 6;
    */
@@ -1666,6 +1800,8 @@ export type SatelliteGroupCandidate = Message<"pinna.v1.SatelliteGroupCandidate"
   satellite?: Satellite | undefined;
 
   /**
+   * Whether it can be added, and if not, why.
+   *
    * @generated from field: pinna.v1.SatelliteGroupCandidate.State state = 2;
    */
   state: SatelliteGroupCandidate_State;
@@ -1703,6 +1839,8 @@ export const SatelliteGroupCandidateSchema: GenMessage<SatelliteGroupCandidate> 
   messageDesc(file_pinna_v1_assistant, 50);
 
 /**
+ * Whether and why a satellite can be added.
+ *
  * @generated from enum pinna.v1.SatelliteGroupCandidate.State
  */
 export enum SatelliteGroupCandidate_State {
@@ -1750,7 +1888,7 @@ export const SatelliteGroupCandidate_StateSchema: GenEnum<SatelliteGroupCandidat
   enumDesc(file_pinna_v1_assistant, 50, 0);
 
 /**
- * What a ListChoices request asks for.
+ * What a `ListChoices` request asks for.
  *
  * @generated from enum pinna.v1.ChoiceKind
  */
@@ -1761,8 +1899,8 @@ export enum ChoiceKind {
   UNSPECIFIED = 0,
 
   /**
-   * The slot's model: the brain's, speech-to-text's, or the one that
-   * speaks the text-to-speech voice.
+   * The slot's model: the brain's, speech-to-text's, or the one that speaks
+   * the text-to-speech voice.
    *
    * @generated from enum value: CHOICE_KIND_MODEL = 1;
    */
@@ -1794,16 +1932,22 @@ export enum AssistantSlot {
   UNSPECIFIED = 0,
 
   /**
+   * Speech-to-text, which turns what you say into text.
+   *
    * @generated from enum value: ASSISTANT_SLOT_STT = 1;
    */
   STT = 1,
 
   /**
+   * The brain, which answers the text.
+   *
    * @generated from enum value: ASSISTANT_SLOT_BRAIN = 2;
    */
   BRAIN = 2,
 
   /**
+   * Text-to-speech, which speaks the answer.
+   *
    * @generated from enum value: ASSISTANT_SLOT_TTS = 3;
    */
   TTS = 3,
@@ -1864,14 +2008,15 @@ export enum History {
   UNSPECIFIED = 0,
 
   /**
-   * The last `history_limit` turns, 1 to 10.
+   * The last `BrainOverride.history_limit` turns, 1 to 10.
    *
    * @generated from enum value: HISTORY_TURNS = 1;
    */
   TURNS = 1,
 
   /**
-   * Up to `history_limit` bytes of text, at most 65536, oldest dropped first.
+   * Up to `BrainOverride.history_limit` bytes of text, at most 65536, oldest
+   * dropped first.
    *
    * @generated from enum value: HISTORY_BYTES = 2;
    */
@@ -1906,21 +2051,29 @@ export enum Reasoning {
   UNSPECIFIED = 0,
 
   /**
+   * Sends `none`.
+   *
    * @generated from enum value: REASONING_NONE = 1;
    */
   NONE = 1,
 
   /**
+   * Sends `low`.
+   *
    * @generated from enum value: REASONING_LOW = 2;
    */
   LOW = 2,
 
   /**
+   * Sends `medium`.
+   *
    * @generated from enum value: REASONING_MEDIUM = 3;
    */
   MEDIUM = 3,
 
   /**
+   * Sends `high`.
+   *
    * @generated from enum value: REASONING_HIGH = 4;
    */
   HIGH = 4,
@@ -1933,6 +2086,8 @@ export const ReasoningSchema: GenEnum<Reasoning> = /*@__PURE__*/
   enumDesc(file_pinna_v1_assistant, 4);
 
 /**
+ * How an MCP server's credential is sent.
+ *
  * @generated from enum pinna.v1.McpCredentialKind
  */
 export enum McpCredentialKind {
@@ -1970,24 +2125,34 @@ export const McpCredentialKindSchema: GenEnum<McpCredentialKind> = /*@__PURE__*/
   enumDesc(file_pinna_v1_assistant, 5);
 
 /**
- * Standalone mode's setup (ADR 0017): the provider connections, the
- * speech-to-text, brain and text-to-speech slots, the conversation, the tools
- * and the owner's MCP servers. Served with the dashboard, without
- * authentication, like DeviceService.
+ * Sets up standalone mode (ADR 0017): the connections to your services, the
+ * speech-to-text, brain and text-to-speech slots that use them, the
+ * conversation, the tools and your MCP servers. The dashboard's Assistant and
+ * Satellite group pages call it. The satellite serves it on port 80 with the
+ * dashboard, not on `127.0.0.1:7470`, in either mode, so you can set up
+ * standalone mode before you switch to it.
  *
- * Keys and MCP server addresses are write-only: no response carries them. A
- * key shows as set, with its last four characters; an MCP server by its host.
+ * Keys and MCP server addresses are write-only: no response contains them. A
+ * connection shows only whether a key is set and its last four characters. An
+ * MCP server shows only its host, because its address can carry a token. A key
+ * belongs to the address it was entered for: a new address without a new key
+ * removes the stored key.
  *
- * An edit is refused with INVALID_ARGUMENT when it is wrong in itself,
- * FAILED_PRECONDITION when a provider's check or the satellite refuses it
- * now, and ABORTED when it names a revision that changed meanwhile. Every
- * refusal is one sentence for the owner, and a refused edit changes nothing.
+ * A refused edit changes nothing. Its message is one sentence for the owner,
+ * with one of these codes:
+ * - `invalid_argument`: the request is wrong in itself, for example an empty
+ *   model or a prompt over 4,000 characters.
+ * - `failed_precondition`: a service's check failed, or the satellite refuses
+ *   the edit now.
+ * - `aborted`: the request names a revision that changed meanwhile. Read the
+ *   setup again with `GetAssistant`, then retry.
  *
  * @generated from service pinna.v1.AssistantService
  */
 export const AssistantService: GenService<{
   /**
-   * Everything the Assistant pages show.
+   * Returns everything the Assistant pages show: the connections, the slots,
+   * the conversation settings, the tools, the MCP servers and the presets.
    *
    * @generated from rpc pinna.v1.AssistantService.GetAssistant
    */
@@ -1997,8 +2162,12 @@ export const AssistantService: GenService<{
     output: typeof GetAssistantResponseSchema;
   },
   /**
-   * Add or change a connection. The slots that use it are checked again
-   * with the new address and key; in standalone mode each one must pass.
+   * Adds or changes a connection. The slots that use it are checked again
+   * with the new address and key. In standalone mode each one must pass, or
+   * the edit is refused with `failed_precondition`. In Home Assistant mode the
+   * edit is saved, and a slot isn't ready until it passes. At most 16
+   * connections. Refused with `invalid_argument` when `key` and `clear_key`
+   * are both set.
    *
    * @generated from rpc pinna.v1.AssistantService.SetConnection
    */
@@ -2008,8 +2177,9 @@ export const AssistantService: GenService<{
     output: typeof SetConnectionResponseSchema;
   },
   /**
-   * Remove a connection and its key. In standalone mode one that a slot uses
-   * can't be removed; in Home Assistant mode those slots are cleared with it.
+   * Removes a connection and its key. In standalone mode a connection that a
+   * slot uses can't be removed: the edit is refused with `failed_precondition`.
+   * In Home Assistant mode the slots that use it are cleared with it.
    *
    * @generated from rpc pinna.v1.AssistantService.DeleteConnection
    */
@@ -2019,8 +2189,10 @@ export const AssistantService: GenService<{
     output: typeof DeleteConnectionResponseSchema;
   },
   /**
-   * Point a slot at a connection. It is saved only when its check passes,
-   * and is then ready. A check never sends a prompt.
+   * Points a slot at a connection. The slot is saved only when its check
+   * passes, and is then ready. The check asks for the model list, transcribes
+   * half a second of silence, or speaks one word. It never sends a prompt. A
+   * failed check is refused with `failed_precondition` and the reason.
    *
    * @generated from rpc pinna.v1.AssistantService.SetSlot
    */
@@ -2030,7 +2202,10 @@ export const AssistantService: GenService<{
     output: typeof SetSlotResponseSchema;
   },
   /**
-   * Change the settings that need no provider check.
+   * Changes the settings that need no provider check. Refused with
+   * `invalid_argument` when `prompt` and `default_prompt` are both set, or
+   * when the place isn't found. Refused with `aborted` when the prompt
+   * changed since `prompt_revision`; the prompt then stays as it is.
    *
    * @generated from rpc pinna.v1.AssistantService.UpdateAssistant
    */
@@ -2040,8 +2215,12 @@ export const AssistantService: GenService<{
     output: typeof UpdateAssistantResponseSchema;
   },
   /**
-   * Add or change one of the owner's MCP servers, whose tools the brain may
-   * call. At most 8.
+   * Adds or changes one of your MCP servers, whose tools the brain may call as
+   * `<name>_<tool>`. At most 8. Afterwards the satellite asks each enabled
+   * server for its tools; `McpServer.tools`, `McpServer.listed` and
+   * `McpServer.problem` say how it answered. Refused with `invalid_argument`
+   * when `credential` and `clear_credential` are both set, or when the
+   * satellite refuses the credential, such as a header it sets itself.
    *
    * @generated from rpc pinna.v1.AssistantService.SetMcpServer
    */
@@ -2051,7 +2230,7 @@ export const AssistantService: GenService<{
     output: typeof SetMcpServerResponseSchema;
   },
   /**
-   * Remove an MCP server and its address.
+   * Removes an MCP server and its address.
    *
    * @generated from rpc pinna.v1.AssistantService.DeleteMcpServer
    */
@@ -2061,10 +2240,13 @@ export const AssistantService: GenService<{
     output: typeof DeleteMcpServerResponseSchema;
   },
   /**
-   * Speak a text with the text-to-speech slot, in either mode. Refused while a
-   * request runs, a timer alarm rings or the satellite is already saying
-   * something (a reply, a chime, an announcement or another sample); music
-   * ducks under it. Answers at the first audio or with why it failed.
+   * Says a text with the text-to-speech slot, in either mode. Answers once the
+   * text sounds, or with why it couldn't. Music gets quieter under it.
+   * Refused with `invalid_argument` when the text is empty or too long. Refused
+   * with `failed_precondition` while a request runs, a timer alarm rings or
+   * the satellite is already saying something (a reply, a chime, an
+   * announcement or another sample), before text-to-speech is set up, and on a
+   * satellite without a working speaker.
    *
    * @generated from rpc pinna.v1.AssistantService.PlaySample
    */
@@ -2074,8 +2256,12 @@ export const AssistantService: GenService<{
     output: typeof PlaySampleResponseSchema;
   },
   /**
-   * Ask the brain a typed question, as if it was spoken. Standalone mode
-   * only; the reply is spoken.
+   * Asks the brain a typed question, as if it was spoken. The reply plays on
+   * the satellite, and no follow-up comes after it. Refused with
+   * `invalid_argument` when the question is empty or too long. Refused with
+   * `failed_precondition` in Home Assistant mode, while a request runs or a
+   * timer alarm rings, while the microphones are off, and until all three
+   * slots have passed their check.
    *
    * @generated from rpc pinna.v1.AssistantService.AskText
    */
@@ -2085,9 +2271,11 @@ export const AssistantService: GenService<{
     output: typeof AskTextResponseSchema;
   },
   /**
-   * What a connection's service offers for a slot, as it lists them now:
-   * suggestions for the model and voice fields. Empty when it lists none;
-   * a failure is `failed_precondition` with the check's sentence.
+   * Lists what a connection's service offers for a slot, as it lists them
+   * now: suggestions for the model and voice fields. Empty when the service
+   * lists none for the slot. Refused with `invalid_argument` when `slot` or
+   * `kind` isn't set. A list that fails is refused with `failed_precondition`
+   * and the check's sentence.
    *
    * @generated from rpc pinna.v1.AssistantService.ListChoices
    */
@@ -2097,7 +2285,7 @@ export const AssistantService: GenService<{
     output: typeof ListChoicesResponseSchema;
   },
   /**
-   * The satellite group (ADR 0026): its switches, its members and the
+   * Returns the satellite group (ADR 0026): its switches, its members and the
    * satellites the search found. The group's key is never returned.
    *
    * @generated from rpc pinna.v1.AssistantService.GetSatelliteGroup
@@ -2108,8 +2296,9 @@ export const AssistantService: GenService<{
     output: typeof GetSatelliteGroupResponseSchema;
   },
   /**
-   * Turn Satellite group or Control from the group on or off. Turning
-   * Satellite group off leaves the group: the other members are told first.
+   * Turns Satellite group or Control from the group on or off. Turning
+   * Satellite group off leaves the group: the other members the search lists
+   * are told first, then this satellite forgets the group.
    *
    * @generated from rpc pinna.v1.AssistantService.SetSatelliteGroup
    */
@@ -2119,14 +2308,18 @@ export const AssistantService: GenService<{
     output: typeof SetSatelliteGroupResponseSchema;
   },
   /**
-   * Add a satellite the search found to this satellite's group, or start a
+   * Adds a satellite the search found to this satellite's group, or starts a
    * group of the two. The satellite added takes the group first, which it
-   * does only while its Satellite group switch is on and it is in no group;
-   * the other members hear of it after. A refusal is `failed_precondition`
-   * with the reason, `aborted` when the group changed meanwhile,
-   * `invalid_argument` when the satellite's entry in the member list can't
-   * change any more, and `unavailable` while the satellite group isn't
-   * running.
+   * does only while its Satellite group switch is on and it is in no group.
+   * Then this satellite saves it, and the other members hear of it. If this
+   * satellite can't save it, the satellite added is told to forget the group.
+   * A refusal is `failed_precondition` with the reason: the switch is off on
+   * either satellite, the satellite is in another group, its name can't be
+   * added (`SatelliteGroupCandidate.name_refusal`), it doesn't answer, or it
+   * is adding a satellite itself. Other refusals are `aborted` when the group
+   * changed meanwhile, `invalid_argument` when the satellite's entry in the
+   * member list can't change any more, and `unavailable` while the satellite
+   * group isn't running.
    *
    * @generated from rpc pinna.v1.AssistantService.AddGroupMember
    */
@@ -2136,12 +2329,13 @@ export const AssistantService: GenService<{
     output: typeof AddGroupMemberResponseSchema;
   },
   /**
-   * Remove a member from the group. Every member is told, the removed one
-   * too, so it forgets the group. A group left with one member ends.
-   * Refused with `invalid_argument` for this satellite's own MAC or when the
-   * member's entry can't change any more, `failed_precondition` when this
-   * satellite is in no group or the satellite isn't a member, and
-   * `unavailable` while the satellite group isn't running.
+   * Removes a member from the group. Every member the search lists is told,
+   * the removed one too, so it forgets the group. A group left with one member
+   * ends. To take this satellite out, turn Satellite group off. Refused with
+   * `invalid_argument` for this satellite's own MAC or when the member's entry
+   * can't change any more, `failed_precondition` when this satellite is in no
+   * group or the satellite isn't a member, and `unavailable` while the
+   * satellite group isn't running.
    *
    * @generated from rpc pinna.v1.AssistantService.RemoveGroupMember
    */

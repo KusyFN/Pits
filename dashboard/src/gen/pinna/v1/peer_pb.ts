@@ -70,27 +70,26 @@ export const PeerEnvelopeSchema: GenMessage<PeerEnvelope> = /*@__PURE__*/
  */
 export type PeerSender = Message<"pinna.v1.PeerSender"> & {
   /**
-   * Its dashboard's port: a new member may not be in the receiver's search
-   * yet, and the receiver calls back at the address the call came from.
+   * Its dashboard's port. The receiver calls back at the address the call
+   * came from, on this port.
    *
    * @generated from field: uint32 web_port = 1;
    */
   webPort: number;
 
   /**
-   * Its mode, here and not in the mDNS record, so a mode change doesn't
-   * restart systemd-resolved (ADR 0024). A member in Home Assistant mode
-   * takes messages and calls, except timers, and sends none; a sender that
-   * leaves it out reads as Home Assistant mode.
+   * Its mode. A member in Home Assistant mode takes messages and calls,
+   * except timers, and sends none. A sender that leaves it out reads as Home
+   * Assistant mode.
    *
    * @generated from field: pinna.v1.Mode mode = 2;
    */
   mode: Mode;
 
   /**
-   * It has a dashboard password (ADR 0029). A satellite with a password
-   * refuses Call and Deliver from a member without one; a sender that leaves
-   * it out, an older Pinna, reads as without.
+   * It has a dashboard password. A satellite with a password refuses `Call`
+   * and `Deliver` from a member without one. A sender that leaves it out, an
+   * older Pinna, reads as without.
    *
    * @generated from field: bool has_password = 3;
    */
@@ -105,12 +104,15 @@ export const PeerSenderSchema: GenMessage<PeerSender> = /*@__PURE__*/
   messageDesc(file_pinna_v1_peer, 1);
 
 /**
- * The body of a call that carries nothing else, and of PutGroup's answer.
+ * The body of a call that carries nothing else, and of the answer to
+ * `PutGroup`.
  *
  * @generated from message pinna.v1.PeerHello
  */
 export type PeerHello = Message<"pinna.v1.PeerHello"> & {
   /**
+   * The sender's facts.
+   *
    * @generated from field: pinna.v1.PeerSender sender = 1;
    */
   sender?: PeerSender | undefined;
@@ -138,7 +140,7 @@ export type PeerMember = Message<"pinna.v1.PeerMember"> & {
 
   /**
    * The last friendly name the search heard. A rename doesn't raise the
-   * version, since each member hears it for itself.
+   * version.
    *
    * @generated from field: string name = 2;
    */
@@ -167,18 +169,20 @@ export const PeerMemberSchema: GenMessage<PeerMember> = /*@__PURE__*/
   messageDesc(file_pinna_v1_peer, 3);
 
 /**
- * The sender's member list, with this satellite's own entry.
+ * The sender's member list, with its own entry.
  *
  * @generated from message pinna.v1.PeerMemberList
  */
 export type PeerMemberList = Message<"pinna.v1.PeerMemberList"> & {
   /**
+   * The sender's facts.
+   *
    * @generated from field: pinna.v1.PeerSender sender = 1;
    */
   sender?: PeerSender | undefined;
 
   /**
-   * Sorted by MAC.
+   * The entries, sorted by MAC.
    *
    * @generated from field: repeated pinna.v1.PeerMember members = 2;
    */
@@ -199,12 +203,14 @@ export const PeerMemberListSchema: GenMessage<PeerMemberList> = /*@__PURE__*/
  */
 export type PeerMessage = Message<"pinna.v1.PeerMessage"> & {
   /**
+   * The sender's facts.
+   *
    * @generated from field: pinna.v1.PeerSender sender = 1;
    */
   sender?: PeerSender | undefined;
 
   /**
-   * At most 500 characters, as for the speak tool (ADR 0017).
+   * The text to say, at most 500 characters. Empty is refused.
    *
    * @generated from field: string text = 2;
    */
@@ -225,17 +231,21 @@ export const PeerMessageSchema: GenMessage<PeerMessage> = /*@__PURE__*/
  */
 export type PeerDelivery = Message<"pinna.v1.PeerDelivery"> & {
   /**
+   * The sender's facts.
+   *
    * @generated from field: pinna.v1.PeerSender sender = 1;
    */
   sender?: PeerSender | undefined;
 
   /**
+   * What the receiver did with the message.
+   *
    * @generated from field: pinna.v1.PeerDelivery.Outcome outcome = 2;
    */
   outcome: PeerDelivery_Outcome;
 
   /**
-   * One sentence for the brain to say when refused, e.g. that the
+   * One sentence for the brain to say when refused, such as that the
    * receiver's Group messages switch is off. Empty otherwise.
    *
    * @generated from field: string reason = 3;
@@ -251,6 +261,8 @@ export const PeerDeliverySchema: GenMessage<PeerDelivery> = /*@__PURE__*/
   messageDesc(file_pinna_v1_peer, 6);
 
 /**
+ * What became of a message.
+ *
  * @generated from enum pinna.v1.PeerDelivery.Outcome
  */
 export enum PeerDelivery_Outcome {
@@ -267,7 +279,7 @@ export enum PeerDelivery_Outcome {
   PLAYED = 1,
 
   /**
-   * It plays once the receiver is idle again and not muted.
+   * It plays once the receiver is idle again and the microphones are on.
    *
    * @generated from enum value: OUTCOME_HELD = 2;
    */
@@ -294,13 +306,15 @@ export const PeerDelivery_OutcomeSchema: GenEnum<PeerDelivery_Outcome> = /*@__PU
  */
 export type PeerToolCall = Message<"pinna.v1.PeerToolCall"> & {
   /**
+   * The sender's facts.
+   *
    * @generated from field: pinna.v1.PeerSender sender = 1;
    */
   sender?: PeerSender | undefined;
 
   /**
-   * One of the device tools a member may run for another (ADR 0026). Never
-   * with a `satellite` argument, so a call is never passed on.
+   * The name of one of the device tools a member may run for another. A call
+   * never passes on: arguments that name a `satellite` are refused.
    *
    * @generated from field: string tool = 2;
    */
@@ -328,11 +342,15 @@ export const PeerToolCallSchema: GenMessage<PeerToolCall> = /*@__PURE__*/
  */
 export type PeerToolResult = Message<"pinna.v1.PeerToolResult"> & {
   /**
+   * The sender's facts.
+   *
    * @generated from field: pinna.v1.PeerSender sender = 1;
    */
   sender?: PeerSender | undefined;
 
   /**
+   * The result, as text.
+   *
    * @generated from field: string text = 2;
    */
   text: string;
@@ -364,8 +382,8 @@ export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
   groupId: string;
 
   /**
-   * The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN
-   * (ADR 0026). The receiver keeps it in secrets.toml and never shows it.
+   * The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN.
+   * The receiver keeps it and never shows it.
    *
    * @generated from field: bytes key = 2;
    */
@@ -420,34 +438,40 @@ export const PeerJoinResponseSchema: GenMessage<PeerJoinResponse> = /*@__PURE__*
   messageDesc(file_pinna_v1_peer, 10);
 
 /**
- * Calls between the satellites of a group (ADR 0026). Served with the
- * dashboard, beside DeviceService and AssistantService (ADR 0005). Its
- * callers are other satellites, not browsers, and they call by IP address.
+ * The calls the satellites of a group (ADR 0026) make to each other. Only
+ * those satellites call it, by IP address, on the dashboard's port, with the
+ * group's key; browsers and scripts don't need it. The satellite serves it on
+ * port 80 with the dashboard, beside `DeviceService`, `AssistantService` and
+ * `PeopleService` (ADR 0005), not on `127.0.0.1:7470`.
  *
- * Every call and answer except Join is a PeerEnvelope, signed with the
- * group's key: a handler never sees the bytes that were sent, so the tag
+ * Every call and answer except `Join` is a `PeerEnvelope`, signed with the
+ * group's key. A handler never sees the bytes that were sent, so the tag
  * covers the inner message's bytes, carried in the envelope. The receiver
- * checks the tag on those bytes before it decodes them.
+ * checks the tag on those bytes before it decodes them. There is no replay
+ * protection: the LAN is trusted. A call from another satellite doesn't keep
+ * a new Wi-Fi network on trial: only opening the dashboard does.
  *
  * A refusal is an unsigned Connect error, so it never makes a satellite
  * forget the group:
- * - UNAUTHENTICATED: the tag is wrong.
- * - FAILED_PRECONDITION: the receiver is in no group, or in another one,
- *   with "This satellite is not in this group."; or it refuses a Join now.
- * - PERMISSION_DENIED: the sender is still not a member after the receiver
+ * - `unauthenticated`: the tag is wrong.
+ * - `failed_precondition`: the receiver is in no group, or in another one,
+ *   with "This satellite is not in this group."; or it refuses a `Join` now.
+ * - `permission_denied`: the sender is still not a member after the receiver
  *   fetched and merged its list.
- * - UNAVAILABLE: a Join while the receiver is adding a satellite itself.
- *
- * There is no replay protection: the LAN is trusted (ADR 0005).
+ * - `unavailable`: a `Join` while the receiver is adding a satellite itself.
+ * - `invalid_argument`: the body isn't the message the call takes, or the
+ *   key in a `Join` isn't 32 bytes.
  *
  * @generated from service pinna.v1.PeerService
  */
 export const PeerService: GenService<{
   /**
-   * Add the receiver to the sender's group: the group id, its key and its
+   * Adds the receiver to the sender's group: the group id, its key and its
    * member list. The only unsigned call, since the receiver has no key yet.
-   * Accepted only while the receiver's Satellite group switch is on and it
-   * is in no group.
+   * Accepted only while the receiver's Satellite group switch is on and it is
+   * in no group. With a dashboard password set, the receiver also needs
+   * `AllowGroupJoin` in the last 10 minutes. The answer is the receiver's own
+   * entry.
    *
    * @generated from rpc pinna.v1.PeerService.Join
    */
@@ -457,8 +481,13 @@ export const PeerService: GenService<{
     output: typeof PeerJoinResponseSchema;
   },
   /**
-   * The receiver's member list. Body PeerHello, answer PeerMemberList. Needs
-   * only a valid tag, so a member can learn that it was removed.
+   * Returns the receiver's member list. Body `PeerHello`, answer
+   * `PeerMemberList`. Needs only a valid tag, so a member can learn that it
+   * was removed. After each search for other satellites, which runs once a
+   * minute, a member asks every other member the search lists for its list
+   * and merges them. A member that the others' lists mark removed forgets the
+   * group. When every other member has answered two searches in a row outside
+   * the group and refused its `GetGroup`, it leaves the group too.
    *
    * @generated from rpc pinna.v1.PeerService.GetGroup
    */
@@ -468,8 +497,8 @@ export const PeerService: GenService<{
     output: typeof PeerEnvelopeSchema;
   },
   /**
-   * Member list entries for the receiver to merge. Body PeerMemberList,
-   * answer PeerHello.
+   * Hands over member list entries for the receiver to merge. Body
+   * `PeerMemberList`, answer `PeerHello`.
    *
    * @generated from rpc pinna.v1.PeerService.PutGroup
    */
@@ -479,8 +508,16 @@ export const PeerService: GenService<{
     output: typeof PeerEnvelopeSchema;
   },
   /**
-   * A message for the receiver to say. Body PeerMessage, answer
-   * PeerDelivery, sent once the receiver has taken it, before it plays.
+   * Hands the receiver a message to say in its own voice, such as "Message
+   * from Kitchen: dinner is ready." Body `PeerMessage`, answer `PeerDelivery`,
+   * sent once the receiver has taken the message, before it plays. The
+   * receiver takes messages in either mode. It refuses one when its Group
+   * messages switch is off, before its text-to-speech has passed its check,
+   * without a working speaker, when the text is empty or longer than 500
+   * characters, and when it is busy: its queue is nearly full, or it doesn't
+   * take the message within 2 seconds. A message it didn't take in time never
+   * plays later. A receiver with a dashboard password refuses a sender
+   * without one.
    *
    * @generated from rpc pinna.v1.PeerService.Deliver
    */
@@ -490,8 +527,24 @@ export const PeerService: GenService<{
     output: typeof PeerEnvelopeSchema;
   },
   /**
-   * A device tool for the receiver to run, as its /mcp would. Body
-   * PeerToolCall, answer PeerToolResult.
+   * Has the receiver run one of its device tools for the sender's brain, as
+   * its /mcp would. Body `PeerToolCall`, answer `PeerToolResult`. The tools
+   * are the volume (`set_volume`, `change_volume`), the reply volume, the
+   * ring, the media player (`play_url`, `pause_media`, `resume_media`,
+   * `stop_media`), radio (`play_station`, `list_stations`), timers
+   * (`set_timer`, `list_timers`, `cancel_timer`) and `cancel_request`. A tool
+   * switched off with `UpdateAssistant` is refused, and the call counts among
+   * the two that run at once. A call that takes longer than 7 seconds from its
+   * arrival ends with an error, though what it started may still happen; the
+   * sender waits 9.5 seconds in all. For a call from a member it doesn't list
+   * yet, the receiver first fetches that member's list, and when that takes
+   * all 7 seconds the tool doesn't run. `cancel_request` also stops a message
+   * or `speak` that plays, and drops the message. The receiver refuses, as a
+   * result with `is_error` set and one sentence, when Control from the group
+   * is off, for any other tool, for the timer tools in Home Assistant mode
+   * (Home Assistant owns its timers), and for arguments that name a
+   * `satellite`: it never passes a call on. A receiver with a dashboard
+   * password refuses a sender without one.
    *
    * @generated from rpc pinna.v1.PeerService.Call
    */

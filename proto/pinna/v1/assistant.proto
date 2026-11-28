@@ -4,106 +4,152 @@ package pinna.v1;
 
 import "pinna/v1/device.proto";
 
-// Standalone mode's setup (ADR 0017): the provider connections, the
-// speech-to-text, brain and text-to-speech slots, the conversation, the tools
-// and the owner's MCP servers. Served with the dashboard, without
-// authentication, like DeviceService.
+// Sets up standalone mode (ADR 0017): the connections to your services, the
+// speech-to-text, brain and text-to-speech slots that use them, the
+// conversation, the tools and your MCP servers. The dashboard's Assistant and
+// Satellite group pages call it. The satellite serves it on port 80 with the
+// dashboard, not on `127.0.0.1:7470`, in either mode, so you can set up
+// standalone mode before you switch to it.
 //
-// Keys and MCP server addresses are write-only: no response carries them. A
-// key shows as set, with its last four characters; an MCP server by its host.
+// Keys and MCP server addresses are write-only: no response contains them. A
+// connection shows only whether a key is set and its last four characters. An
+// MCP server shows only its host, because its address can carry a token. A key
+// belongs to the address it was entered for: a new address without a new key
+// removes the stored key.
 //
-// An edit is refused with INVALID_ARGUMENT when it is wrong in itself,
-// FAILED_PRECONDITION when a provider's check or the satellite refuses it
-// now, and ABORTED when it names a revision that changed meanwhile. Every
-// refusal is one sentence for the owner, and a refused edit changes nothing.
+// A refused edit changes nothing. Its message is one sentence for the owner,
+// with one of these codes:
+// - `invalid_argument`: the request is wrong in itself, for example an empty
+//   model or a prompt over 4,000 characters.
+// - `failed_precondition`: a service's check failed, or the satellite refuses
+//   the edit now.
+// - `aborted`: the request names a revision that changed meanwhile. Read the
+//   setup again with `GetAssistant`, then retry.
 service AssistantService {
-  // Everything the Assistant pages show.
+  // Returns everything the Assistant pages show: the connections, the slots,
+  // the conversation settings, the tools, the MCP servers and the presets.
   rpc GetAssistant(GetAssistantRequest) returns (GetAssistantResponse);
-  // Add or change a connection. The slots that use it are checked again
-  // with the new address and key; in standalone mode each one must pass.
+  // Adds or changes a connection. The slots that use it are checked again
+  // with the new address and key. In standalone mode each one must pass, or
+  // the edit is refused with `failed_precondition`. In Home Assistant mode the
+  // edit is saved, and a slot isn't ready until it passes. At most 16
+  // connections. Refused with `invalid_argument` when `key` and `clear_key`
+  // are both set.
   rpc SetConnection(SetConnectionRequest) returns (SetConnectionResponse);
-  // Remove a connection and its key. In standalone mode one that a slot uses
-  // can't be removed; in Home Assistant mode those slots are cleared with it.
+  // Removes a connection and its key. In standalone mode a connection that a
+  // slot uses can't be removed: the edit is refused with `failed_precondition`.
+  // In Home Assistant mode the slots that use it are cleared with it.
   rpc DeleteConnection(DeleteConnectionRequest) returns (DeleteConnectionResponse);
-  // Point a slot at a connection. It is saved only when its check passes,
-  // and is then ready. A check never sends a prompt.
+  // Points a slot at a connection. The slot is saved only when its check
+  // passes, and is then ready. The check asks for the model list, transcribes
+  // half a second of silence, or speaks one word. It never sends a prompt. A
+  // failed check is refused with `failed_precondition` and the reason.
   rpc SetSlot(SetSlotRequest) returns (SetSlotResponse);
-  // Change the settings that need no provider check.
+  // Changes the settings that need no provider check. Refused with
+  // `invalid_argument` when `prompt` and `default_prompt` are both set, or
+  // when the place isn't found. Refused with `aborted` when the prompt
+  // changed since `prompt_revision`; the prompt then stays as it is.
   rpc UpdateAssistant(UpdateAssistantRequest) returns (UpdateAssistantResponse);
-  // Add or change one of the owner's MCP servers, whose tools the brain may
-  // call. At most 8.
+  // Adds or changes one of your MCP servers, whose tools the brain may call as
+  // `<name>_<tool>`. At most 8. Afterwards the satellite asks each enabled
+  // server for its tools; `McpServer.tools`, `McpServer.listed` and
+  // `McpServer.problem` say how it answered. Refused with `invalid_argument`
+  // when `credential` and `clear_credential` are both set, or when the
+  // satellite refuses the credential, such as a header it sets itself.
   rpc SetMcpServer(SetMcpServerRequest) returns (SetMcpServerResponse);
-  // Remove an MCP server and its address.
+  // Removes an MCP server and its address.
   rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
-  // Speak a text with the text-to-speech slot, in either mode. Refused while a
-  // request runs, a timer alarm rings or the satellite is already saying
-  // something (a reply, a chime, an announcement or another sample); music
-  // ducks under it. Answers at the first audio or with why it failed.
+  // Says a text with the text-to-speech slot, in either mode. Answers once the
+  // text sounds, or with why it couldn't. Music gets quieter under it.
+  // Refused with `invalid_argument` when the text is empty or too long. Refused
+  // with `failed_precondition` while a request runs, a timer alarm rings or
+  // the satellite is already saying something (a reply, a chime, an
+  // announcement or another sample), before text-to-speech is set up, and on a
+  // satellite without a working speaker.
   rpc PlaySample(PlaySampleRequest) returns (PlaySampleResponse);
-  // Ask the brain a typed question, as if it was spoken. Standalone mode
-  // only; the reply is spoken.
+  // Asks the brain a typed question, as if it was spoken. The reply plays on
+  // the satellite, and no follow-up comes after it. Refused with
+  // `invalid_argument` when the question is empty or too long. Refused with
+  // `failed_precondition` in Home Assistant mode, while a request runs or a
+  // timer alarm rings, while the microphones are off, and until all three
+  // slots have passed their check.
   rpc AskText(AskTextRequest) returns (AskTextResponse);
-  // What a connection's service offers for a slot, as it lists them now:
-  // suggestions for the model and voice fields. Empty when it lists none;
-  // a failure is `failed_precondition` with the check's sentence.
+  // Lists what a connection's service offers for a slot, as it lists them
+  // now: suggestions for the model and voice fields. Empty when the service
+  // lists none for the slot. Refused with `invalid_argument` when `slot` or
+  // `kind` isn't set. A list that fails is refused with `failed_precondition`
+  // and the check's sentence.
   rpc ListChoices(ListChoicesRequest) returns (ListChoicesResponse);
-  // The satellite group (ADR 0026): its switches, its members and the
+  // Returns the satellite group (ADR 0026): its switches, its members and the
   // satellites the search found. The group's key is never returned.
   rpc GetSatelliteGroup(GetSatelliteGroupRequest) returns (GetSatelliteGroupResponse);
-  // Turn Satellite group or Control from the group on or off. Turning
-  // Satellite group off leaves the group: the other members are told first.
+  // Turns Satellite group or Control from the group on or off. Turning
+  // Satellite group off leaves the group: the other members the search lists
+  // are told first, then this satellite forgets the group.
   rpc SetSatelliteGroup(SetSatelliteGroupRequest) returns (SetSatelliteGroupResponse);
-  // Add a satellite the search found to this satellite's group, or start a
+  // Adds a satellite the search found to this satellite's group, or starts a
   // group of the two. The satellite added takes the group first, which it
-  // does only while its Satellite group switch is on and it is in no group;
-  // the other members hear of it after. A refusal is `failed_precondition`
-  // with the reason, `aborted` when the group changed meanwhile,
-  // `invalid_argument` when the satellite's entry in the member list can't
-  // change any more, and `unavailable` while the satellite group isn't
-  // running.
+  // does only while its Satellite group switch is on and it is in no group.
+  // Then this satellite saves it, and the other members hear of it. If this
+  // satellite can't save it, the satellite added is told to forget the group.
+  // A refusal is `failed_precondition` with the reason: the switch is off on
+  // either satellite, the satellite is in another group, its name can't be
+  // added (`SatelliteGroupCandidate.name_refusal`), it doesn't answer, or it
+  // is adding a satellite itself. Other refusals are `aborted` when the group
+  // changed meanwhile, `invalid_argument` when the satellite's entry in the
+  // member list can't change any more, and `unavailable` while the satellite
+  // group isn't running.
   rpc AddGroupMember(AddGroupMemberRequest) returns (AddGroupMemberResponse);
-  // Remove a member from the group. Every member is told, the removed one
-  // too, so it forgets the group. A group left with one member ends.
-  // Refused with `invalid_argument` for this satellite's own MAC or when the
-  // member's entry can't change any more, `failed_precondition` when this
-  // satellite is in no group or the satellite isn't a member, and
-  // `unavailable` while the satellite group isn't running.
+  // Removes a member from the group. Every member the search lists is told,
+  // the removed one too, so it forgets the group. A group left with one member
+  // ends. To take this satellite out, turn Satellite group off. Refused with
+  // `invalid_argument` for this satellite's own MAC or when the member's entry
+  // can't change any more, `failed_precondition` when this satellite is in no
+  // group or the satellite isn't a member, and `unavailable` while the
+  // satellite group isn't running.
   rpc RemoveGroupMember(RemoveGroupMemberRequest) returns (RemoveGroupMemberResponse);
 }
 
-// What a ListChoices request asks for.
+// What a `ListChoices` request asks for.
 enum ChoiceKind {
   CHOICE_KIND_UNSPECIFIED = 0;
-  // The slot's model: the brain's, speech-to-text's, or the one that
-  // speaks the text-to-speech voice.
+  // The slot's model: the brain's, speech-to-text's, or the one that speaks
+  // the text-to-speech voice.
   CHOICE_KIND_MODEL = 1;
   // Text-to-speech voices.
   CHOICE_KIND_VOICE = 2;
 }
 
 message ListChoicesRequest {
+  // The slot to list choices for. Required.
   AssistantSlot slot = 1;
-  // One of Assistant.connections, by id.
+  // The id of one of `Assistant.connections`.
   string connection = 2;
+  // Whether to list models or voices. Required.
   ChoiceKind kind = 3;
 }
 
 message ListChoicesResponse {
-  // At most 500, in the service's order or by name.
+  // The suggestions, at most 500. Empty when the service lists none.
   repeated Choice choices = 1;
 }
 
 // One suggestion: what goes into the field, and what to show for it.
 message Choice {
+  // What goes into the model or voice field.
   string id = 1;
+  // What to show for it.
   string label = 2;
 }
 
 // The slots of a standalone request.
 enum AssistantSlot {
   ASSISTANT_SLOT_UNSPECIFIED = 0;
+  // Speech-to-text, which turns what you say into text.
   ASSISTANT_SLOT_STT = 1;
+  // The brain, which answers the text.
   ASSISTANT_SLOT_BRAIN = 2;
+  // Text-to-speech, which speaks the answer.
   ASSISTANT_SLOT_TTS = 3;
 }
 
@@ -122,9 +168,10 @@ enum Delegation {
 enum History {
   // The preset's choice.
   HISTORY_UNSPECIFIED = 0;
-  // The last `history_limit` turns, 1 to 10.
+  // The last `BrainOverride.history_limit` turns, 1 to 10.
   HISTORY_TURNS = 1;
-  // Up to `history_limit` bytes of text, at most 65536, oldest dropped first.
+  // Up to `BrainOverride.history_limit` bytes of text, at most 65536, oldest
+  // dropped first.
   HISTORY_BYTES = 2;
   // Only the new turn.
   HISTORY_NEW_TURN_ONLY = 3;
@@ -135,20 +182,30 @@ enum History {
 enum Reasoning {
   // Nothing is sent: the service's default.
   REASONING_UNSPECIFIED = 0;
+  // Sends `none`.
   REASONING_NONE = 1;
+  // Sends `low`.
   REASONING_LOW = 2;
+  // Sends `medium`.
   REASONING_MEDIUM = 3;
+  // Sends `high`.
   REASONING_HIGH = 4;
 }
 
+// The whole standalone setup, as every edit returns it.
 message Assistant {
   // All three slots are ready: standalone mode can be switched on.
   bool ready = 1;
+  // The connections to your services, shared by the slots that use them. At
+  // most 16.
   repeated ProviderConnection connections = 2;
-  // Each unset until chosen.
+  // The speech-to-text slot. Unset until chosen.
   SlotChoice stt = 3;
+  // The brain slot. Unset until chosen.
   SlotChoice brain = 4;
+  // The text-to-speech slot. Unset until chosen.
   SlotChoice tts = 5;
+  // The brain's Advanced settings. Unset when none is changed.
   BrainOverride brain_override = 6;
   // A BCP 47 tag such as de or en-US; empty when unset.
   string language = 7;
@@ -159,11 +216,15 @@ message Assistant {
   optional string prompt = 9;
   // Listen for a follow-up after every reply.
   bool follow_ups = 10;
+  // What the satellite says while a slow agent thinks.
   Acknowledgment ack = 11;
-  // Per-tool switches, for the brain and MCP clients alike; a tool without
-  // an entry is on, unless its DeviceTool.off_by_default is set.
+  // Per-tool switches, for the brain and MCP clients alike, by tool name. A
+  // tool without an entry is on, unless its `DeviceTool.off_by_default` is
+  // set.
   map<string, bool> tools = 12;
+  // The radio stations the owner added, at most 50.
   repeated Station stations = 13;
+  // The owner's MCP servers, at most 8.
   repeated McpServer mcp_servers = 14;
   // MCP clients that called this satellite's /mcp since pinnad started, the
   // most recent first; at most 8.
@@ -181,7 +242,8 @@ message Assistant {
   // them.
   repeated DeviceTool device_tools = 19;
   // Names the prompt as it is now (the owner's text or the voice rules). An
-  // edit sends the one it started from (UpdateAssistantRequest).
+  // edit sends the one it started from, in
+  // `UpdateAssistantRequest.prompt_revision`.
   string prompt_revision = 20;
   // When someone else speaks within a conversation's 5 minutes, keep the
   // conversation. Off starts a new one for the new speaker (ADR 0038).
@@ -190,9 +252,12 @@ message Assistant {
 
 // A provider's address and key, shared by the slots that use it.
 message ProviderConnection {
+  // The connection's id, which the slots and edits name it by.
   string id = 1;
-  // One of Assistant.presets, by id.
+  // The id of one of `Assistant.presets`.
   string preset = 2;
+  // The address the satellite calls: the preset's, or the one the owner
+  // entered.
   string base_url = 3;
   // Goes up when the address or the key changes; edits name the revision
   // they were made on.
@@ -205,56 +270,73 @@ message ProviderConnection {
 
 // A slot's connection and its model, or for text-to-speech its voice.
 message SlotChoice {
+  // The id of the connection the slot uses.
   string connection = 1;
+  // The model, or for text-to-speech the voice.
   string model = 2;
   // It passed its check at the connection's current revision.
   bool ready = 3;
   // Text-to-speech only: the model that speaks the voice; empty is the
-  // preset's (Preset.tts_model).
+  // preset's (`Preset.tts_model`).
   string speech_model = 4;
 }
 
 // The brain's Advanced settings. Each one unset keeps the preset's.
 message BrainOverride {
+  // Who runs the tools.
   Delegation delegation = 1;
+  // How much of the conversation the brain gets.
   History history = 2;
-  // The turns or bytes of HISTORY_TURNS and HISTORY_BYTES.
+  // The turns or bytes of `HISTORY_TURNS` and `HISTORY_BYTES`: 1 to 10 turns,
+  // or at most 65536 bytes. Not used with the other values.
   uint32 history_limit = 3;
-  // How long the brain may take to its first text, 1 to 300 seconds.
+  // How long the brain may take to its first text, 1 to 300 seconds. Unset
+  // keeps the preset's.
   optional uint32 first_text_seconds = 4;
-  // Only a preset with `thinking` sends it.
+  // How long a reasoning model thinks. Only a preset with `Preset.thinking`
+  // sends it.
   Reasoning reasoning = 5;
 }
 
+// A place the owner set, which the weather and the brain's context use.
 message Place {
+  // The place's name, such as a town.
   string name = 1;
+  // Degrees north of the equator, negative in the south.
   double latitude = 2;
+  // Degrees east of the prime meridian, negative in the west.
   double longitude = 3;
-  // Its IANA time zone, such as "Europe/Berlin", when the search knew it.
+  // Its IANA time zone, such as "Europe/Berlin", when the search knew it;
+  // empty otherwise.
   string time_zone = 4;
 }
 
 // What a slow agent says while it thinks.
 message Acknowledgment {
+  // The satellite says the phrase while a slow agent thinks.
   bool enabled = 1;
-  // At most 100 characters.
+  // What it says, at most 100 characters. Empty keeps the language's own.
   string phrase = 2;
 }
 
 // A radio station the owner added.
 message Station {
+  // The station's name, at most 60 characters.
   string name = 1;
+  // The stream's address, which starts with `http://` or `https://`.
   string url = 2;
 }
 
-// An MCP server the brain may call tools on, as <name>_<tool>.
+// An MCP server the brain may call tools on, as `<name>_<tool>`.
 message McpServer {
+  // The server's id, which edits name it by.
   string id = 1;
-  // 1 to 24 lowercase letters, digits and hyphens.
+  // 1 to 24 lowercase letters, digits and hyphens. No other server uses it.
   string name = 2;
   // The host, and the port when it has one. The address may carry a token,
   // so it is never returned.
   string host = 3;
+  // The brain may call the server's tools.
   bool enabled = 4;
   // Goes up with every change; edits name the revision they were made on.
   uint64 revision = 5;
@@ -267,7 +349,7 @@ message McpServer {
   string problem = 7;
   // The tools it listed when last asked, by the name the brain calls them
   // (`<name>_<tool>`), which is also the name of their switch in
-  // Assistant.tools.
+  // `Assistant.tools`.
   repeated McpServerTool listed = 8;
   // The credential sent with every request to it, without its secret;
   // unset without one.
@@ -280,6 +362,7 @@ message McpServer {
 // What tells a stored credential apart. The token, password or value itself
 // is never returned.
 message McpServerCredential {
+  // How the credential is sent.
   McpCredentialKind kind = 1;
   // The user name, or the header's name; empty for a token.
   string label = 2;
@@ -289,6 +372,7 @@ message McpServerCredential {
   string last4 = 3;
 }
 
+// How an MCP server's credential is sent.
 enum McpCredentialKind {
   MCP_CREDENTIAL_KIND_UNSPECIFIED = 0;
   // Sent as `Authorization: Bearer <token>`.
@@ -299,30 +383,44 @@ enum McpCredentialKind {
   MCP_CREDENTIAL_KIND_HEADER = 3;
 }
 
-// A credential as the owner types it.
+// A credential as the owner types it. Set exactly one of its fields.
 message McpCredential {
   oneof kind {
+    // A token, sent as a bearer token.
     McpBearer bearer = 1;
+    // A user name and password.
     McpBasic basic = 2;
+    // A header's name and value.
     McpHeader header = 3;
   }
 }
 
+// A bearer token.
 message McpBearer {
+  // The token. Write-only: it is never returned.
   string token = 1;
 }
 
+// A user name and password.
 message McpBasic {
+  // The user name.
   string user = 1;
+  // The password. Write-only: it is never returned.
   string password = 2;
 }
 
+// A header the satellite sends with every request to the server.
 message McpHeader {
+  // The header's name, such as `X-API-Key`. The satellite refuses a header it
+  // sets itself.
   string name = 1;
+  // The header's value. Write-only: it is never returned.
   string value = 2;
 }
 
+// A tool an MCP server listed.
 message McpServerTool {
+  // The name the brain calls it by, `<name>_<tool>`.
   string name = 1;
   // As the server describes it.
   string description = 2;
@@ -345,15 +443,17 @@ message Preset {
   // The address it fills in. The owner enters what `<host>` and `<port>`
   // stand for, or for an empty one the whole address.
   string base_url = 2;
-  // The slots it can serve.
+  // It can serve the speech-to-text slot.
   bool stt = 3;
+  // It can serve the brain slot.
   bool brain = 4;
+  // It can serve the text-to-speech slot.
   bool tts = 5;
   // The brain model it always uses; empty when the owner chooses one.
   string model = 6;
-  // Its brain is an agent (DELEGATION_HAND_OFF).
+  // Its brain is an agent (`DELEGATION_HAND_OFF`).
   bool hand_off = 7;
-  // Its brain takes BrainOverride.reasoning (the OpenAI-compatible protocol).
+  // Its brain takes `BrainOverride.reasoning` (the OpenAI-compatible protocol).
   bool thinking = 8;
   // The text-to-speech model it uses while the slot names none; empty
   // without text-to-speech.
@@ -371,7 +471,7 @@ message DeviceTool {
   // Pinna's MCP server offers it.
   bool mcp = 4;
   // It is off until the owner turns it on: a tool without an entry in
-  // Assistant.tools is on only when this is false.
+  // `Assistant.tools` is on only when this is false.
   bool off_by_default = 5;
 }
 
@@ -382,17 +482,20 @@ message GetAssistantResponse {
 }
 
 message SetConnectionRequest {
-  // Empty adds a connection.
+  // The connection to change. Empty adds a connection.
   string id = 1;
-  // The revision the edit was made on; ignored when adding.
+  // The revision the edit was made on; ignored when adding. A connection that
+  // changed since is refused with `aborted`.
   uint64 revision = 2;
-  // One of Assistant.presets, by id.
+  // The id of one of `Assistant.presets`, such as `openai` or `ollama`.
   string preset = 3;
   // Empty for the preset's address. For a server on the network, its host
-  // is enough: the preset adds the port and path.
+  // is enough: the preset adds the port and path. The `custom` preset takes
+  // the whole address.
   string base_url = 4;
   // A key typed for this address. Unset keeps the stored key, unless the
-  // address changes: a key belongs to the address it was typed for.
+  // address changes: a key belongs to the address it was typed for. Refused
+  // together with `clear_key`.
   optional string key = 5;
   // Remove the key; refused together with `key`.
   bool clear_key = 6;
@@ -403,7 +506,10 @@ message SetConnectionResponse {
 }
 
 message DeleteConnectionRequest {
+  // The id of the connection to remove.
   string id = 1;
+  // The revision the edit was made on. A connection that changed since is
+  // refused with `aborted`.
   uint64 revision = 2;
 }
 
@@ -412,8 +518,9 @@ message DeleteConnectionResponse {
 }
 
 message SetSlotRequest {
+  // The slot to set. Required.
   AssistantSlot slot = 1;
-  // A connection whose preset serves the slot.
+  // The id of a connection whose preset serves the slot.
   string connection = 2;
   // The model, or for text-to-speech the voice. Empty for a preset with a
   // fixed brain model.
@@ -429,33 +536,43 @@ message SetSlotResponse {
 
 // Each field unset leaves its setting as it is.
 message UpdateAssistantRequest {
-  // A BCP 47 tag; empty clears it.
+  // A BCP 47 tag such as `de` or `en-US`; empty clears it.
   optional string language = 1;
-  // At most 4,000 characters; empty keeps only the context.
+  // The owner's prompt, at most 4,000 characters; empty keeps only the
+  // context. Refused together with `default_prompt`.
   optional string prompt = 2;
   // Go back to the voice rules; refused together with `prompt`.
   bool default_prompt = 3;
+  // Listen for a follow-up after every reply.
   optional bool follow_ups = 4;
+  // What the satellite says while a slow agent thinks. At most 100 characters
+  // in the phrase.
   Acknowledgment ack = 5;
   // Replaces every switch.
   ToolSwitches tools = 6;
   // Replaces every Advanced setting.
   BrainOverride brain_override = 7;
-  // A place name to look up, such as a town; empty clears it.
+  // A place name to look up, such as a town; empty clears it. A place the
+  // search doesn't find is refused with `invalid_argument`.
   optional string place = 8;
   // Replaces every station.
   StationList stations = 9;
-  // With `prompt` or `default_prompt`: the Assistant.prompt_revision the
+  // With `prompt` or `default_prompt`: the `Assistant.prompt_revision` the
   // edit started from. If the prompt changed since (another window), the
   // edit is refused with `aborted`. Empty doesn't check.
   string prompt_revision = 10;
+  // When someone else speaks within a conversation's 5 minutes, keep the
+  // conversation instead of starting a new one.
   optional bool keep_conversation_on_new_speaker = 11;
 }
 
+// A list of radio stations.
 message StationList {
+  // At most 50 stations.
   repeated Station stations = 1;
 }
 
+// The switches of the tools.
 message ToolSwitches {
   // Tool name to on or off.
   map<string, bool> on = 1;
@@ -466,18 +583,22 @@ message UpdateAssistantResponse {
 }
 
 message SetMcpServerRequest {
-  // Empty adds a server.
+  // The server to change. Empty adds a server.
   string id = 1;
-  // The revision the edit was made on; ignored when adding.
+  // The revision the edit was made on; ignored when adding. A server that
+  // changed since is refused with `aborted`.
   uint64 revision = 2;
+  // 1 to 24 lowercase letters, digits and hyphens, not used by another
+  // server.
   string name = 3;
   // The whole address, with any token it carries. Unset keeps the stored
   // one; needed when adding.
   optional string url = 4;
+  // The brain may call the server's tools.
   bool enabled = 5;
   // A credential typed for this address. Unset keeps the stored one, unless
   // the address changes: a credential belongs to the address it was typed
-  // for.
+  // for. Refused together with `clear_credential`.
   McpCredential credential = 6;
   // Remove the credential; refused together with `credential`.
   bool clear_credential = 7;
@@ -488,7 +609,10 @@ message SetMcpServerResponse {
 }
 
 message DeleteMcpServerRequest {
+  // The id of the server to remove.
   string id = 1;
+  // The revision the edit was made on. A server that changed since is
+  // refused with `aborted`.
   uint64 revision = 2;
 }
 
@@ -497,13 +621,14 @@ message DeleteMcpServerResponse {
 }
 
 message PlaySampleRequest {
-  // At most 500 characters.
+  // The text to say, at most 500 characters. Empty is refused.
   string text = 1;
 }
 
 message PlaySampleResponse {}
 
 message AskTextRequest {
+  // The question, at most 1,000 characters. Empty is refused.
   string text = 1;
 }
 
@@ -529,7 +654,7 @@ message SetSatelliteGroupResponse {
 }
 
 message AddGroupMemberRequest {
-  // The satellite's MAC, as SatelliteGroupCandidate.satellite has it.
+  // The satellite's MAC, as `SatelliteGroupCandidate.satellite` has it.
   string mac = 1;
 }
 
@@ -538,8 +663,8 @@ message AddGroupMemberResponse {
 }
 
 message RemoveGroupMemberRequest {
-  // The member's MAC, as SatelliteGroupMember has it. Not this satellite's:
-  // it leaves by switching Satellite group off.
+  // The member's MAC, as `SatelliteGroupMember.mac` has it. Not this
+  // satellite's: it leaves by switching Satellite group off.
   string mac = 1;
 }
 
@@ -549,11 +674,11 @@ message RemoveGroupMemberResponse {
 
 // The satellite group as the dashboard's Satellite group page shows it.
 message SatelliteGroupView {
-  // The Satellite group switch.
+  // The Satellite group switch. Off by default.
   bool on = 1;
   // This satellite is in a group.
   bool in_group = 2;
-  // The Control from the group switch.
+  // The Control from the group switch. On by default.
   bool control = 3;
   // The group's members, this satellite included, by name. Empty in no
   // group.
@@ -563,15 +688,15 @@ message SatelliteGroupView {
   // doesn't name this group and it refused this satellite's call as not in
   // this group after the latest search, since a record can be older than
   // the member's Add. Such a member is in both lists: here, and in
-  // `members`. It is STATE_IN_ANOTHER_GROUP when its record names another
-  // group, and STATE_LEFT_THE_GROUP otherwise. Empty while the switch is
+  // `members`. It is `STATE_IN_ANOTHER_GROUP` when its record names another
+  // group, and `STATE_LEFT_THE_GROUP` otherwise. Empty while the switch is
   // off.
   repeated SatelliteGroupCandidate candidates = 5;
 }
 
 // A member of this satellite's group.
 message SatelliteGroupMember {
-  // In lowercase colon form.
+  // The member's MAC, in lowercase colon form.
   string mac = 1;
   // The last friendly name the search heard; this satellite's own name for
   // itself.
@@ -585,8 +710,8 @@ message SatelliteGroupMember {
   // Unix epoch; 0 when it hasn't since pinnad started, and for this
   // satellite. Kept in memory only.
   uint64 last_seen_unix_ms = 5;
-  // It has a dashboard password, from its last signed call or answer (ADR
-  // 0029). Unset until one arrived, and for this satellite.
+  // It has a dashboard password, from its last signed call or answer. Unset
+  // until one arrived, and for this satellite.
   optional bool has_password = 6;
 }
 
@@ -596,6 +721,7 @@ message SatelliteGroupCandidate {
   // the link to its dashboard.
   Satellite satellite = 1;
 
+  // Whether and why a satellite can be added.
   enum State {
     STATE_UNSPECIFIED = 0;
     // Its Satellite group switch is on and it is in no group.
@@ -610,6 +736,7 @@ message SatelliteGroupCandidate {
     // turned off, or it was reset. It is listed in `members` too.
     STATE_LEFT_THE_GROUP = 4;
   }
+  // Whether it can be added, and if not, why.
   State state = 2;
   // Add is offered: its switch is on and it is in no group. Its name may
   // still refuse it (`name_refusal`).

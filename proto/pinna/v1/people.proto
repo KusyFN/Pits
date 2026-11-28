@@ -3,32 +3,55 @@ syntax = "proto3";
 package pinna.v1;
 
 // The people the satellite recognizes by voice (ADR 0038): their names, the
-// extra instructions each one gets, and the state of their voiceprints. Served
-// with the dashboard, behind the same sign-in as AssistantService.
+// extra instructions each one gets, and the state of their voiceprints. The
+// dashboard's **Voice & sound > People** page uses it. The satellite serves it
+// on port 80 with the dashboard, behind the same sign-in as
+// `AssistantService`, in either mode. Voiceprints never leave the satellite:
+// no response carries one.
 //
-// Voiceprints never leave the satellite: no response carries one.
-//
-// An edit is refused with INVALID_ARGUMENT when it is wrong in itself, and
-// ABORTED when it names a revision that changed meanwhile. Every refusal is
-// one sentence for the owner, and a refused edit changes nothing.
+// A refused change changes nothing. Its message is one sentence for the
+// owner, with one of these codes:
+// - `invalid_argument`: the request is wrong in itself, for example an empty
+//   name, a name used by another person or by Everyone else, a name over 40
+//   characters or instructions over 1,000.
+// - `aborted`: the request names a `revision` that changed meanwhile, or a
+//   person who was removed meanwhile. Read the list again with `GetPeople`,
+//   then retry.
+// - `failed_precondition`: the satellite refuses now, for example an
+//   enrollment while the microphones are off or the satellite isn't idle.
+// - `not_found`: the person isn't on the list.
+// - `permission_denied`: the `grant` of `Enroll` has expired, was already
+//   used or belongs to another session.
+// - `unavailable`: the speaker model can't be loaded, or the satellite can't
+//   enroll voices.
 service PeopleService {
-  // Everyone else, the people, the state of recognition and the limits.
+  // Returns Everyone else, the people, whether the satellite can recognize
+  // voices now, and the limits.
   rpc GetPeople(GetPeopleRequest) returns (GetPeopleResponse);
-  // Add a person, or change a person's name and extra instructions.
+  // Adds a person, or changes a person's name and extra instructions, and
+  // returns the person as saved. Past `Limits.max_people`, adding fails with
+  // `invalid_argument`.
   rpc SetPerson(SetPersonRequest) returns (SetPersonResponse);
-  // Remove a person and their voiceprint. A request that is running keeps
-  // the profile it started with.
+  // Removes a person and their voiceprint. An `id` that isn't on the list
+  // succeeds and changes nothing. A request that is running keeps the profile
+  // it started with.
   rpc DeletePerson(DeletePersonRequest) returns (DeletePersonResponse);
-  // Change the extra instructions of everyone who isn't a person on the list.
+  // Changes the extra instructions of everyone who isn't on the list, and
+  // returns them.
   rpc SetEveryoneElse(SetEveryoneElseRequest) returns (SetEveryoneElseResponse);
-  // Record a person's voice for 30 seconds and keep its voiceprint. The
-  // person stands at the satellite and has pressed Action for a confirmation
-  // with the purpose ENROLL; the grant it gave starts this call. The audio
-  // stays on the satellite and is kept only in memory. The call is refused
-  // with FAILED_PRECONDITION and a sentence while the microphones are muted,
-  // a calibration, a recording or another enrollment runs, or the satellite
-  // isn't idle, and with NOT_FOUND for a person who isn't on the list. The
-  // stream ends with `done` or `failed`; ending the call stores nothing.
+  // Records a person's voice for 30 seconds and keeps its voiceprint. The
+  // `grant` comes from a `StartConfirmation` with
+  // `CONFIRMATION_PURPOSE_ENROLL` that a press of the Action button
+  // confirmed, so the person enrolling is at the satellite. The audio stays on
+  // the satellite, in memory only. The stream sends `started`, then `progress`
+  // about every 200 ms, and ends with `done` or `failed`. Ending the call
+  // stores nothing, and neither does `StopRecording` from another browser,
+  // which ends a running enrollment. Fails with `failed_precondition` while
+  // the microphones are off, a calibration, a recording or another enrollment
+  // runs, or the satellite isn't idle, with `not_found` for a person who isn't
+  // on the list, with `permission_denied` for a grant that has expired, was
+  // already used or belongs to another session, and with `unavailable` while
+  // the speaker model can't be loaded.
   rpc Enroll(EnrollRequest) returns (stream EnrollEvent);
 }
 
@@ -37,8 +60,8 @@ enum VoiceState {
   VOICE_STATE_UNSPECIFIED = 0;
   // There is no voiceprint: the person hasn't enrolled.
   VOICE_STATE_NONE = 1;
-  // The voiceprint is from the installed model and the current microphone
-  // processing.
+  // The voiceprint is from the installed speaker model and the current
+  // microphone processing.
   VOICE_STATE_ENROLLED = 2;
   // The voiceprint is from another speaker model. It is ignored: the person
   // counts as not enrolled and has to enroll again.
@@ -64,10 +87,10 @@ enum RecognitionState {
 
 // The profile for everyone who isn't on the list.
 message EveryoneElse {
-  // Extra instructions for the brain, at most Limits.max_instructions
+  // Extra instructions for the brain, at most `Limits.max_instructions`
   // characters.
   string instructions = 1;
-  // Goes up with every change; edits name the revision they were made on.
+  // Goes up with every change. An edit names the revision it was made on.
   uint64 revision = 2;
 }
 
@@ -75,13 +98,13 @@ message EveryoneElse {
 message Person {
   // Assigned by the satellite, such as `p1`. Never reused.
   string id = 1;
-  // At most Limits.max_name characters. The "Last speaker" entity in Home
+  // At most `Limits.max_name` characters. The **Last speaker** entity in Home
   // Assistant shows it.
   string name = 2;
-  // Extra instructions for the brain, at most Limits.max_instructions
+  // Extra instructions for the brain, at most `Limits.max_instructions`
   // characters.
   string instructions = 3;
-  // Goes up with every change; edits name the revision they were made on.
+  // Goes up with every change. An edit names the revision it was made on.
   uint64 revision = 4;
   // What this person's voiceprint is worth now.
   VoiceState voice = 5;
@@ -90,39 +113,47 @@ message Person {
   repeated string close_to = 6;
 }
 
-// Whether recognition can run.
+// Whether the satellite can recognize voices.
 message Recognition {
+  // Whether the speaker model is loaded, and why not.
   RecognitionState state = 1;
-  // Why the model is unavailable, as a sentence; empty otherwise.
+  // Why the speaker model is unavailable, as a sentence. Empty otherwise.
   string reason = 2;
 }
 
 // What the satellite accepts.
 message Limits {
-  // The most people on the list.
+  // The most people on the list: 10.
   uint32 max_people = 1;
-  // The most characters of extra instructions in a profile.
+  // The most characters of extra instructions in a profile: 1,000.
   uint32 max_instructions = 2;
-  // The most characters in a name.
+  // The most characters in a name: 40.
   uint32 max_name = 3;
 }
 
 message GetPeopleRequest {}
 
 message GetPeopleResponse {
+  // The profile for everyone who isn't on the list.
   EveryoneElse everyone_else = 1;
+  // The people on the list.
   repeated Person people = 2;
+  // Whether the satellite can recognize voices now.
   Recognition recognition = 3;
+  // What the satellite accepts.
   Limits limits = 4;
 }
 
 message SetPersonRequest {
-  // Empty adds a person.
+  // The person to change. Empty adds a person.
   string id = 1;
-  // The revision the edit was made on; ignored when adding.
+  // The revision the edit was made on. Ignored when adding.
   uint64 revision = 2;
-  // Unique among the people, ignoring case, and not "Everyone else".
+  // At most `Limits.max_name` characters, unique among the people, ignoring
+  // case, and not "Everyone else".
   string name = 3;
+  // Extra instructions for the brain, at most `Limits.max_instructions`
+  // characters.
   string instructions = 4;
 }
 
@@ -132,24 +163,29 @@ message SetPersonResponse {
 }
 
 message DeletePersonRequest {
+  // The person to remove.
   string id = 1;
 }
 
 message DeletePersonResponse {}
 
 message SetEveryoneElseRequest {
+  // Extra instructions for the brain, at most `Limits.max_instructions`
+  // characters.
   string instructions = 1;
   // The revision the edit was made on.
   uint64 revision = 2;
 }
 
 message SetEveryoneElseResponse {
+  // The profile as saved.
   EveryoneElse everyone_else = 1;
 }
 
 message EnrollRequest {
+  // The person whose voice to record.
   string id = 1;
-  // From a confirmation with the purpose ENROLL.
+  // From a confirmation with `CONFIRMATION_PURPOSE_ENROLL`.
   string grant = 2;
 }
 
@@ -157,7 +193,7 @@ message EnrollEvent {
   oneof event {
     // First.
     EnrollStarted started = 1;
-    // About every 200 ms while it listens.
+    // About every 200 ms while the satellite listens.
     EnrollProgress progress = 2;
     // Last, when the voiceprint is saved.
     EnrollDone done = 3;
@@ -166,39 +202,47 @@ message EnrollEvent {
   }
 }
 
+// The enrollment has started.
 message EnrollStarted {
   // How long the satellite listens.
   uint32 seconds = 1;
 }
 
+// How the enrollment is going.
 message EnrollProgress {
-  // How much it has heard.
+  // How much the satellite has heard.
   float seconds_heard = 1;
   // How much of that is speech, which is what a voiceprint is made from.
   float seconds_of_speech = 2;
-  // The level of the last 200 ms in dBFS.
+  // The level of the last 200 ms, in dBFS.
   float level_dbfs = 3;
 }
 
+// The voiceprint is saved.
 message EnrollDone {
-  // The person as saved, as GetPeople shows them.
+  // The person as saved, as `GetPeople` shows them.
   Person person = 1;
+  // How much speech the voiceprint was made from.
   float seconds_of_speech = 2;
-  // The ids of the people whose voiceprints are close to this one: the
+  // The ids of the people whose voiceprints are close to this one, so the
   // satellite may mix them up.
   repeated string close_to = 3;
 }
 
+// Why an enrollment saved nothing.
 enum EnrollFailure {
   ENROLL_FAILURE_UNSPECIFIED = 0;
   // Under 10 seconds of speech.
   ENROLL_FAILURE_TOO_SHORT = 1;
+  // The speech was too quiet. Stand within 1 m of the satellite.
   ENROLL_FAILURE_TOO_QUIET = 2;
+  // Part of the speech was at full volume. Speak more softly or stand farther
+  // away.
   ENROLL_FAILURE_CLIPPED = 3;
   // Part of the recording doesn't sound like the rest.
   ENROLL_FAILURE_INCONSISTENT = 4;
-  // Muting, a press of Action, an announcement, an alarm, the person's
-  // removal or pinnad stopping ended it.
+  // Muting, a press of the Action button, an announcement, an alarm, the
+  // person's removal or `pinnad` stopping ended it.
   ENROLL_FAILURE_ENDED = 5;
   // The speaker model is busy with other voiceprints. Try again.
   ENROLL_FAILURE_BUSY = 6;
@@ -206,9 +250,10 @@ enum EnrollFailure {
   ENROLL_FAILURE_UNAVAILABLE = 7;
 }
 
+// The enrollment saved nothing. An earlier voiceprint is kept.
 message EnrollFailed {
+  // Why the enrollment failed.
   EnrollFailure reason = 1;
-  // One sentence for the owner: the cause and what to do. Nothing was saved,
-  // and an earlier voiceprint is kept.
+  // One sentence for the owner: the cause and what to do.
   string message = 2;
 }

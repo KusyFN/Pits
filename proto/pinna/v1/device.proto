@@ -2,247 +2,428 @@ syntax = "proto3";
 
 package pinna.v1;
 
-// Control API of pinnad. Served on 127.0.0.1:7470 for pinnactl, without
-// authentication: anyone who can reach it is on the device. Served with the
-// dashboard on the LAN (`[web]`, ADR 0005) too, where a dashboard password
-// (ADR 0029) makes every call except GetSecurity, StartConfirmation,
-// WatchConfirmation, CancelConfirmation and SetDashboardPassword need a
-// session cookie; without a
-// password anyone who can reach it can control the device. A call without a
-// session fails with the `unauthenticated` code.
+// The control API of a satellite. It reads and changes what the dashboard and
+// `pinnactl` show: the state, the settings, the network, updates, the
+// dashboard password and debugging. [pinnactl and the control
+// API](/docs/control-api/) says where the satellite serves it, which calls
+// need a session and how to sign in. With a dashboard password set, a call
+// without a session fails with `unauthenticated`, except `GetSecurity`,
+// `StartConfirmation`, `WatchConfirmation`, `CancelConfirmation` and
+// `SetDashboardPassword`.
 service DeviceService {
-  // Current state of the device.
+  // Returns the state of the satellite.
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
-  // Set the speaker volume.
+  // Sets the speaker volume. A `percent` above 100 fails with
+  // `invalid_argument`.
   rpc SetVolume(SetVolumeRequest) returns (SetVolumeResponse);
-  // Set the volume of live streams: the sender volume of the AirPlay and
-  // Bluetooth bridges (ADR 0011). Accepted only from the device itself.
+  // Sets the volume of live audio on the stream socket, on the same curve as
+  // the speaker volume and under it. The AirPlay and Bluetooth bridges use it
+  // for the sender's volume (ADR 0011). Only programs on the satellite itself
+  // can call it, on `127.0.0.1`: a call from the network fails with
+  // `permission_denied`. A `percent` above 100 fails with `invalid_argument`.
   rpc SetStreamVolume(SetStreamVolumeRequest) returns (SetStreamVolumeResponse);
-  // Set the track a bridge's live stream plays, under the source name its
-  // stream header gives (ADR 0011). Accepted only from the device itself.
+  // Sets the track that one program's live audio plays, under the source name
+  // that the program gives in the first line it sends to the stream socket
+  // (ADR 0011). The call works before and after the program connects. The
+  // track stays until the program sets another, and empty fields clear it.
+  // `Status.media` shows it only while audio with that source name plays.
+  // Only programs on the satellite itself can call it, on `127.0.0.1`: a call
+  // from the network fails with `permission_denied`. A `source` that breaks
+  // its rule fails with `invalid_argument`.
   rpc SetStreamMetadata(SetStreamMetadataRequest) returns (SetStreamMetadataResponse);
-  // Set the software microphone mute (the hardware latch is read-only).
+  // Turns the software microphone mute on or off. The hardware switch isn't
+  // affected, so `muted: false` doesn't turn the microphones on after the
+  // **Microphone off** button or a request by voice closed it.
   rpc SetMute(SetMuteRequest) returns (SetMuteResponse);
-  // Start a voice conversation, like pressing the action button.
+  // Starts a request, like pressing the Action button. Fails with
+  // `failed_precondition` when Home Assistant has no Assist pipeline for the
+  // satellite (in standalone mode: when speech-to-text, the brain and
+  // text-to-speech haven't all passed their check), the microphones are off,
+  // a timer alarm rings, or a request, a reply or an announcement is already
+  // running.
   rpc StartConversation(StartConversationRequest) returns (StartConversationResponse);
-  // Stop the current conversation, announcement or timer alarm.
+  // Stops a request, a reply, an announcement or a timer alarm.
   rpc StopConversation(StopConversationRequest) returns (StopConversationResponse);
-  // Run a short LED animation cycle.
+  // Runs the ring's test pattern: one second each of Listening, Thinking,
+  // Speaking and Muted, above everything else. `Status.led_test` is true
+  // while it runs.
   rpc LedTest(LedTestRequest) returns (LedTestResponse);
-  // Clear a pending notification, like pressing the action button while the
-  // ring shows it: Home Assistant sees the switch turn off and a `cleared` event.
+  // Clears a pending notification, like pressing the Action button while the
+  // ring shows it, even when the ring shows something else. Home Assistant
+  // sees its **Notification** switch turn off and a `cleared` event. Does
+  // nothing when no notification is pending.
   rpc ClearNotification(ClearNotificationRequest) returns (ClearNotificationResponse);
-  // Current state, then again on every change.
+  // Streams the state of the satellite: the current `Status`, then a new one
+  // after each change. The uptime and the timers' countdowns going on don't
+  // count as a change: each `Status` has them as they are when it is sent.
   rpc WatchStatus(WatchStatusRequest) returns (stream WatchStatusResponse);
-  // The LED ring as the satellite shows it: the current frame, then the
-  // latest one at most 25 times a second while it changes.
+  // Streams the ring as the satellite shows it: the current frame first, then
+  // the latest one at most 25 times a second while the ring changes.
   rpc WatchRing(WatchRingRequest) returns (stream WatchRingResponse);
-  // Change settings; the same as changing them in Home Assistant. Fails when
-  // the satellite can't save them, so a restart would undo them.
+  // Changes the settings that are set in the request, through the same paths
+  // as Home Assistant's entities. `friendly_name`, `hostname`, `time_zone`,
+  // `url` and `mode` have no entity in Home Assistant. Fails when the
+  // satellite can't save the settings, so a restart would undo them. A value
+  // that is out of range or invalid fails with `invalid_argument`; a setting
+  // that the satellite can't take now fails with `failed_precondition`. Each
+  // field says which.
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
-  // The time zones UpdateSettings accepts.
+  // Returns the time zones that `UpdateSettings` accepts as `time_zone`.
   rpc ListTimeZones(ListTimeZonesRequest) returns (ListTimeZonesResponse);
-  // The other satellites on the network (ADR 0021), as pinnad's background
-  // search last found them. Returns at once: it sends no query.
+  // Returns the other satellites on the network, as the satellite's
+  // background search last found them, at once: the call sends no query. The
+  // satellite searches once a minute with a one-shot mDNS query over IPv4 and
+  // IPv6 and follow-ups for missing records, each sent three times. It lists
+  // a satellite once the satellite's dashboard accepts a connection, and keeps
+  // it listed until it misses two searches in a row: it isn't found, its
+  // dashboard doesn't answer, or the search fails. After that, it stays listed
+  // while its dashboard still accepts a connection at the addresses it was
+  // last listed with, until it has missed ten searches in a row. Fails with
+  // `unavailable` when the last search failed and nothing is listed.
   rpc ListSatellites(ListSatellitesRequest) returns (ListSatellitesResponse);
-  // Start tuning the wake word sensitivity with the satellite's + and −
-  // buttons. Fails while the microphones are muted, the wake word is off, or
-  // a request or timer alarm is active.
+  // Starts tuning the wake word sensitivity with the satellite's + and −
+  // buttons. Fails with `failed_precondition` while the microphones are muted,
+  // the wake word is off, or a request or a timer alarm is active.
   rpc StartCalibration(StartCalibrationRequest) returns (StartCalibrationResponse);
-  // Stop it, keeping the sensitivity as it is; UpdateSettings undoes a change.
+  // Stops tuning and keeps the sensitivity as it is. Does nothing when no
+  // calibration runs. `UpdateSettings` undoes a change.
   rpc StopCalibration(StopCalibrationRequest) returns (StopCalibrationResponse);
-  // Add a custom wake word (ADR 0013): a phrase and an openWakeWord model,
-  // `.onnx` or `.tflite`, at most 2 MiB; at most 8 custom words. The
-  // satellite tests the model in a separate process first (on silence,
-  // noise and time) and saves it only if it passes; a refusal says why. The
-  // word is then on offer like the built-in ones. Home Assistant sees it once
-  // the satellite is quiet: pinnad asks it to reconnect.
+  // Adds a custom wake word (ADR 0013). The satellite tests the model in a
+  // separate process first, at the lowest CPU priority, with at most 256 MiB
+  // of memory, 30 seconds of processor time and 60 seconds in all. The model
+  // must load as a classifier from 16 embeddings to one score, take at most
+  // 8 ms per 80 ms block, and stay below the wake threshold at the current
+  // sensitivity on generated silence and noise. A model that passes is saved.
+  // The word is then on offer like the built-in ones, in
+  // `Status.wake_word.available` with `custom` set, and isn't active. When
+  // Home Assistant is connected, the satellite makes it reconnect once no
+  // request, reply, announcement, music or timer alarm plays, so it reads the
+  // new list. A phrase that breaks a rule, an empty or too large model, a
+  // model that fails the test, and a test that the satellite can't stage or
+  // start fail with `invalid_argument` and say why. More than 8 custom words,
+  // a second upload while one is tested, and a model that the satellite can't
+  // save after the test fail with `failed_precondition`.
   rpc AddWakeWord(AddWakeWordRequest) returns (AddWakeWordResponse);
-  // Remove a custom wake word. It leaves the active words if it was one.
+  // Removes a custom wake word and its model. When the satellite listens for
+  // it, it stops. Home Assistant reconnects as after `AddWakeWord`. An id that
+  // isn't a custom word fails with `failed_precondition`.
   rpc RemoveWakeWord(RemoveWakeWordRequest) returns (RemoveWakeWordResponse);
-  // Network interfaces, addresses and Wi-Fi link.
+  // Returns the hostname, the network interfaces with their addresses, and the
+  // Wi-Fi link. Fails with `unavailable` when the satellite can't read its
+  // interfaces.
   rpc GetNetwork(GetNetworkRequest) returns (GetNetworkResponse);
-  // pinnad's recent log lines, then new ones as they are written.
+  // Streams the last 1000 lines of the journal of `pinnad` and of the AirPlay
+  // and Bluetooth services, then new lines as they are written. Debug and
+  // trace lines are left out. Fails with `unavailable` when `journalctl` isn't
+  // available.
   rpc WatchLogs(WatchLogsRequest) returns (stream WatchLogsResponse);
-  // The A/B slots, the running version, and the release the last check
-  // found on the update channel (ADR 0022).
+  // Returns the A/B slots, the running version, the last install, and the
+  // release that the last check found on the update channel (ADR 0022).
   rpc GetUpdates(GetUpdatesRequest) returns (GetUpdatesResponse);
-  // Check the update channel now and answer when the check has finished;
-  // GetUpdates shows what it found. Refused while Updates is off or an
-  // install runs.
+  // Checks the update channel now and answers when the check has finished.
+  // `GetUpdates` shows what it found. A failed check isn't an error here:
+  // `GetUpdates.check.error` says why. Fails with `failed_precondition` while
+  // Updates is off or an install runs.
   rpc CheckForUpdates(CheckForUpdatesRequest) returns (CheckForUpdatesResponse);
-  // Start installing a release into the inactive slot (`pinnactl update`):
-  // the one the last check found, or one from a manifest URL. pinnad runs
-  // the install; it goes on when the caller goes away.
+  // Starts installing a release into the inactive slot, as `pinnactl update`
+  // does: the release that the last check found, or one from a manifest URL.
+  // `pinnad` runs the install, and it goes on when the caller goes away.
+  // `WatchInstall` follows it. With `manifest`, the install checks the
+  // signature and then installs it, an older version too. Without `manifest`,
+  // the call acts on `GetUpdates.release` by its `action`, and only when
+  // `version` is the release's version. `RELEASE_ACTION_INSTALL` installs it
+  // with the channel's rules. `RELEASE_ACTION_START` makes the other slot,
+  // which already holds it, boot next. `RELEASE_ACTION_OLDER` installs it only
+  // with `older` set. `RELEASE_ACTION_RESTART` (already installed) does
+  // nothing. A manifest that isn't an `http://` or `https://` URL fails with
+  // `invalid_argument`. Other actions, a different `version`, and another
+  // install that runs fail with `failed_precondition`.
   rpc InstallUpdate(InstallUpdateRequest) returns (InstallUpdateResponse);
-  // Progress of the running (or last) install: its lines so far, then new ones,
-  // ending after the line marked done.
+  // Streams the progress of the running install, or of the last one: its lines
+  // so far, then new ones, each with its stage. The stream ends after the
+  // line marked `done`.
   rpc WatchInstall(WatchInstallRequest) returns (stream WatchInstallResponse);
-  // Choose the slot that boots next. The other slot: its image is checked as
-  // pinna-init checks it, it becomes active as a trial (ADR 0003) and the
-  // satellite restarts; if the restart fails, the slot state is put back.
-  // Only a slot that is good or hasn't been started yet. The running slot: it
-  // boots next again, which cancels a pending update; no restart. Refused
-  // while an install runs or the running slot is on trial.
+  // Chooses the slot that boots next. For the other slot, the satellite
+  // checks the slot's image as pinna-init checks it, makes the slot active as
+  // a trial (ADR 0003) and restarts; when the restart fails, it puts the slot
+  // state back. It accepts only a slot that is good or hasn't been started
+  // yet. For the running slot, it boots next again, which cancels a pending
+  // update, and the satellite doesn't restart. The call fails with
+  // `failed_precondition` while an install runs or the running slot is on
+  // trial, and with `invalid_argument` for a slot name that isn't `a` or `b`.
   rpc SetActiveSlot(SetActiveSlotRequest) returns (SetActiveSlotResponse);
-  // Restart the satellite.
+  // Restarts the satellite. Fails with `internal` when the restart can't
+  // start.
   rpc Reboot(RebootRequest) returns (RebootResponse);
-  // Forget everything set on this satellite and restart it as it was
-  // installed (ADR 0010): settings, Wi-Fi networks, the Home Assistant
-  // encryption key, SSH keys added on it, its SSH host key. The log stays.
+  // Forgets everything that was set on this satellite and restarts it as it
+  // was installed (ADR 0010): the settings, standalone mode's setup and keys,
+  // the dashboard password, its sessions and the tokens, the saved Wi-Fi
+  // networks, the encryption key that Home Assistant set, SSH keys added on
+  // the satellite and its SSH host key. The log stays. A `name` that doesn't
+  // match fails with `invalid_argument`.
   rpc FactoryReset(FactoryResetRequest) returns (FactoryResetResponse);
-  // Wi-Fi networks in range, from a fresh scan (a few seconds; ADR 0008).
+  // Scans for Wi-Fi networks, which takes a few seconds. Networks that hide
+  // their name and the setup hotspots of satellites are left out. While the
+  // satellite runs its own setup hotspot and the scan finds nothing, the call
+  // returns the networks from the last scan before the hotspot. Fails with
+  // `failed_precondition` while a join runs or the satellite has no Wi-Fi, and
+  // with `unavailable` when the scan fails.
   rpc ScanWifi(ScanWifiRequest) returns (ScanWifiResponse);
-  // The saved networks, whether a join runs, and how the last one ended.
+  // Returns the saved networks, whether a join runs, and how the last join
+  // ended. A saved network's passphrase never leaves the satellite.
   rpc ListWifi(ListWifiRequest) returns (ListWifiResponse);
-  // Try a network: back to the previous one unless it gives an address
-  // within 45 s. Streams the steps, ending with TRIAL or FAILED; the join
-  // goes on when the caller goes away. One at a time.
+  // Tries a network and streams the steps: `JOIN_STAGE_CONNECTING`,
+  // `JOIN_STAGE_ADDRESS`, then `JOIN_STAGE_TRIAL` or `JOIN_STAGE_FAILED` with
+  // the `failure`. When the network gives no address within 45 seconds, the
+  // satellite goes back to the network it was on. On trial, the satellite
+  // keeps the network once the dashboard is opened at the new `address` or
+  // `KeepWifi` keeps it, and goes back after `keep_seconds` (5 minutes)
+  // otherwise. The join goes on when the caller goes away. A request that
+  // breaks a rule, such as a WPA password that is too short, fails with
+  // `invalid_argument`. The call fails with `failed_precondition` while
+  // another join runs or a network is on trial, or when the satellite has no
+  // Wi-Fi, and with `unavailable` when its Wi-Fi client isn't running. A join
+  // that fails later ends the stream with `JOIN_STAGE_FAILED` and its
+  // `failure`, not with an error.
   rpc JoinWifi(JoinWifiRequest) returns (stream JoinWifiResponse);
-  // Keep the network on trial (save it), or go back now. Opening the
-  // dashboard at the trial's address keeps it too.
+  // Keeps and saves the network that is on trial, or with `keep` false goes
+  // back to the previous network now. Opening the dashboard at the trial's
+  // address keeps the network too. Returns the final step of the join. Fails
+  // with `failed_precondition` when no trial runs.
   rpc KeepWifi(KeepWifiRequest) returns (KeepWifiResponse);
-  // Forget a saved network. Forgetting the one in use disconnects.
+  // Forgets a saved network and returns the networks that remain. Forgetting
+  // the network in use disconnects the satellite. A network that isn't saved
+  // fails with `not_found`. The call fails with `failed_precondition` while a
+  // join runs or a network is on trial.
   rpc ForgetWifi(ForgetWifiRequest) returns (ForgetWifiResponse);
-  // Let phones pair over Bluetooth for two minutes (ADR 0011): the satellite
-  // is discoverable, and the window closes when a phone pairs. Fails unless
+  // Lets phones pair over Bluetooth for two minutes (ADR 0011), like the
+  // **Pair a phone** button: the satellite is discoverable, and the window
+  // closes when a phone pairs. Fails with `failed_precondition` unless
   // Bluetooth is on and ready.
   rpc StartBluetoothPairing(StartBluetoothPairingRequest) returns (StartBluetoothPairingResponse);
-  // Close the pairing window early.
+  // Closes the pairing window early. Does nothing when it is closed.
   rpc StopBluetoothPairing(StopBluetoothPairingRequest) returns (StopBluetoothPairingResponse);
-  // Forget a paired phone: it has to pair again to play.
+  // Forgets a paired phone, which has to pair again to play. An address that
+  // is not in the form `44:63:B6:7A:85:8B` fails with `invalid_argument`. The
+  // call fails with `failed_precondition` while Bluetooth is off.
   rpc ForgetBluetoothDevice(ForgetBluetoothDeviceRequest) returns (ForgetBluetoothDeviceResponse);
-  // The Bluetooth bridge reports the adapter and the paired phones. Accepted
-  // only from the device itself.
+  // Lets the Bluetooth bridge, `pinna-bt`, report the adapter and the paired
+  // phones. Only programs on the satellite itself can call it, on
+  // `127.0.0.1`: a call from the network fails with `permission_denied`.
   rpc ReportBluetooth(ReportBluetoothRequest) returns (ReportBluetoothResponse);
-  // Change the ring light, like Home Assistant's "LED ring" light.
+  // Changes the ring light, like Home Assistant's **LED ring** light. An
+  // out-of-range value or an unknown effect fails with `invalid_argument`.
   rpc SetRingLight(SetRingLightRequest) returns (SetRingLightResponse);
-  // Resume, pause, stop, mute or unmute the media player, like Home
-  // Assistant's media player controls.
+  // Resumes, pauses or stops the media player, or mutes or unmutes it, or sets
+  // its volume, like Home Assistant's media player controls. Fails with
+  // `invalid_argument` when `command` is not set and `volume` is not set
+  // either, and when `volume` is above 100.
   rpc ControlMedia(ControlMediaRequest) returns (ControlMediaResponse);
-  // Play a URL on the media player, like Home Assistant's "Play media".
+  // Plays a URL on the media player, like Home Assistant's **Play media**.
+  // What plays keeps playing until the audio of the URL starts. When the
+  // audio can't play, the earlier music keeps playing, and `Status.media.error`
+  // says why. A URL that isn't an `http://` or `https://` URL of at most 2048
+  // bytes fails with `invalid_argument`.
   rpc PlayMedia(PlayMediaRequest) returns (PlayMediaResponse);
-  // What the dashboard needs to decide between its login form, its offer of a
-  // password and the dashboard itself (ADR 0029). Needs no session.
+  // Returns what the dashboard needs to decide between its login form, its
+  // offer of a password and the dashboard itself (ADR 0029). Needs no
+  // session. With a password set and no session, it returns only
+  // `password_set` and the waits (`login_retry_after_s`,
+  // `confirmation_cooldown_s`); the failures, the tokens' last four
+  // characters, the names of agents, the windows and the waiting confirmation
+  // are for a signed-in caller.
   rpc GetSecurity(GetSecurityRequest) returns (GetSecurityResponse);
-  // Set or change the dashboard password. Needs no session, because it checks
-  // its own credentials: with a password set, the current one or a grant; with
-  // none set, a grant. Ends every session, so the browser signs in again
-  // afterwards with POST /auth/login.
+  // Sets or changes the dashboard password. Needs no session, because it
+  // checks its own credentials: with a password set, the current password or
+  // a grant; with none set, a grant from a confirmation. A wrong current
+  // password fails with `permission_denied` and counts as a failed sign-in. A
+  // grant that has expired or was already used fails with `permission_denied`
+  // too. While sign-ins wait, the call fails with `resource_exhausted`. A
+  // password that is not 8 to 128 characters fails with `invalid_argument`, as
+  // does a call with a password set and neither credential. Setting the first
+  // password without a grant fails with `failed_precondition`. The call ends
+  // every session, so the browser signs in again afterwards with `POST
+  // /auth/login`.
   rpc SetDashboardPassword(SetDashboardPasswordRequest) returns (SetDashboardPasswordResponse);
-  // Remove the dashboard password. Needs a session and the current password
-  // or a grant. Ends every session.
+  // Removes the dashboard password. Needs a session and the current password
+  // or a grant. Ends every session. Fails with `failed_precondition` when no
+  // password is set.
   rpc RemoveDashboardPassword(RemoveDashboardPasswordRequest) returns (RemoveDashboardPasswordResponse);
-  // The owner chooses "Leave it open": stop offering a password. Fails when
-  // a password is set.
+  // Records that the owner chose **Leave it open**, so the dashboard stops
+  // offering a password. Fails with `failed_precondition` when a password is
+  // set.
   rpc LeaveDashboardOpen(LeaveDashboardOpenRequest) returns (LeaveDashboardOpenResponse);
-  // Ask for someone at the satellite: for 60 seconds the ring shows the
-  // confirm pattern, and the next press of the Action button confirms.
-  // Needs no session, except for a recording (ADR 0030). Refused while
-  // another confirmation waits or ran in the last 60 seconds.
+  // Asks for someone at the satellite: for 60 seconds the ring shows the
+  // confirm pattern, and the next press of the Action button confirms. The
+  // call records the address of the caller. Without a `purpose` it needs no
+  // session. With `CONFIRMATION_PURPOSE_RECORDING` (ADR 0030) or
+  // `CONFIRMATION_PURPOSE_DEBUGGING_TEXT` (ADR 0036), it needs a dashboard
+  // password and a session: without a password it fails with
+  // `failed_precondition`, and without a session with `unauthenticated`.
+  // With `CONFIRMATION_PURPOSE_ENROLL`, for `PeopleService.Enroll`, it needs
+  // neither.
+  // Fails with `resource_exhausted` while another confirmation waits or one
+  // ended in the last 60 seconds (10 seconds after a cancel), and says how
+  // long to wait. Returns the `id` to pass to `WatchConfirmation`.
   rpc StartConfirmation(StartConfirmationRequest) returns (StartConfirmationResponse);
-  // Follow a confirmation: waiting, then confirmed with a grant, expired or
-  // canceled. Needs no session.
+  // Streams a confirmation: `CONFIRMATION_STATE_WAITING` with the seconds
+  // left, then `CONFIRMATION_STATE_CONFIRMED` with a one-time grant,
+  // `CONFIRMATION_STATE_EXPIRED` or `CONFIRMATION_STATE_CANCELED`. The stream
+  // ends with the last of these. Needs no session. An unknown or ended `id`
+  // fails with `not_found`.
   rpc WatchConfirmation(WatchConfirmationRequest) returns (stream WatchConfirmationResponse);
-  // End a confirmation: the ring stops at once, its watchers see CANCELED,
-  // and the next one may start 10 seconds later. With its id, needs no
-  // session (the id is the capability); with an empty id, ends whichever
-  // confirmation waits, and needs a session. Ending one that is not waiting
-  // is not an error.
+  // Ends a confirmation: the ring stops at once, its watchers see
+  // `CONFIRMATION_STATE_CANCELED`, and the next confirmation can start 10
+  // seconds later. With the `id` of the confirmation, it needs no session: the
+  // `id` is the capability. With an empty `id`, it ends whichever confirmation
+  // waits and needs a session; without one it fails with `unauthenticated`. An
+  // unknown `id` fails with `not_found`. Ending a confirmation that is not
+  // waiting is not an error.
   rpc CancelConfirmation(CancelConfirmationRequest) returns (CancelConfirmationResponse);
-  // Record from the microphones for up to 30 seconds (ADR 0030): what the
-  // wake word hears and, on the Echo's PipeWire graph, every microphone
-  // lane, the echo canceller's output before pinnad's gain and the echo
+  // Records from the microphones for 1 to 30 seconds (ADR 0030): what the wake
+  // word hears and, on the Echo's PipeWire graph, every microphone lane, the
+  // echo canceller's output before the gain of `pinnad` and the echo
   // reference. Needs a dashboard password, a session, and the grant of a
-  // RECORDING confirmation that this session asked for, at most 10 seconds
-  // old. Streams the audio as it is recorded; nothing is stored on the
-  // satellite. Ends when the time is up, at StopRecording, at mute, when the
-  // caller falls more than 2 seconds behind or goes away. One at a time.
+  // `CONFIRMATION_PURPOSE_RECORDING` confirmation that this session asked
+  // for, at most 10 seconds old. Streams the audio as it is recorded; nothing
+  // is stored on the satellite. The stream ends when the time is up, at
+  // `StopRecording`, at mute, when the caller falls more than 2 seconds
+  // behind, or when the caller goes away. One recording runs at a time. Fails
+  // with `invalid_argument` for `seconds` outside 1 to 30, with
+  // `failed_precondition` while the microphones are muted, a calibration runs
+  // or another recording runs, or when no password is set, with
+  // `unauthenticated` without a session, with `permission_denied` for a grant
+  // that has expired, was already used or belongs to another browser, and with
+  // `unavailable` on a satellite that can't record.
   rpc RecordAudio(RecordAudioRequest) returns (stream RecordAudioResponse);
-  // End the running recording, from any signed-in dashboard. Nothing
-  // running is not an error.
+  // Ends the running recording or voice enrollment, from any signed-in
+  // dashboard. Does nothing when neither runs.
   rpc StopRecording(StopRecordingRequest) returns (StopRecordingResponse);
-  // Turn debugging on for a time, or replace what it records while it runs
-  // (ADR 0036). The audio levels need a password and a session; what was
-  // said needs a grant from a DEBUGGING_TEXT confirmation this session asked for.
+  // Turns debugging on for a time, or replaces the time and what it records
+  // while it runs (ADR 0036). Debugging records the phases and events, and the
+  // metadata of every request that the satellite sends to a service. With
+  // `levels`, it adds the audio levels in 100 ms buckets. With `text_grant`,
+  // it adds the text of the requests. Both need a dashboard password and a
+  // session, stop after an hour at most and when the microphones are turned
+  // off. A `minutes` other than 15, 60 or 480 fails with `invalid_argument`.
+  // Levels or text without a password, or while the microphones are off, fail
+  // with `failed_precondition`, and without a session with `unauthenticated`.
+  // A `text_grant` that has expired, was already used or belongs to another
+  // browser fails with `permission_denied`.
   rpc StartDebugging(StartDebuggingRequest) returns (StartDebuggingResponse);
-  // Turn debugging off and clear what it kept, here and in every open page.
+  // Turns debugging off and clears what it kept, here and in every open page
+  // that follows `WatchTimeline`.
   rpc StopDebugging(StopDebuggingRequest) returns (StopDebuggingResponse);
-  // The state, what debugging kept (at most 10 minutes), then what it records next.
+  // Streams the debugging state (`TimelineState`), what debugging kept in the
+  // last 10 minutes as `TimelineBatch` messages of events, requests and audio
+  // levels, then what it records next. A request comes again each time it
+  // changes, whole. While debugging is off, the stream sends the state and
+  // what is still kept, then waits. A state with `cleared` set means that
+  // `StopDebugging`, a new password or `SignOutEverywhere` cleared what was
+  // kept. A follower that falls behind is cut off.
   rpc WatchTimeline(WatchTimelineRequest) returns (stream WatchTimelineResponse);
-  // Create the token for /metrics or for /mcp. It is returned once and
-  // replaces the old one.
+  // Creates the token for `/metrics` or for `/mcp`. It returns the token once,
+  // and the new token replaces the old one, which stops working at once. The
+  // satellite keeps only the SHA-256 of a token. A `kind` that is not set
+  // fails with `invalid_argument`.
   rpc CreateToken(CreateTokenRequest) returns (CreateTokenResponse);
-  // End every session, and close the streams they hold open.
+  // Ends every session, in every browser, and closes the streams they hold
+  // open. Tokens keep working.
   rpc SignOutEverywhere(SignOutEverywhereRequest) returns (SignOutEverywhereResponse);
-  // Let Home Assistant add this satellite for 15 minutes: with a password set
+  // Lets Home Assistant add this satellite for 15 minutes. With a password set
   // and no ESPHome key yet, the ESPHome API refuses connections otherwise
-  // (ADR 0029). Refused with a sentence when no password is set or Home
-  // Assistant has set its key.
+  // (ADR 0029). Fails with `failed_precondition` when no password is set or
+  // Home Assistant has set its key already. The `Security` state returned
+  // counts the seconds left in `home_assistant_window_left_s`.
   rpc OpenHomeAssistantWindow(OpenHomeAssistantWindowRequest) returns (OpenHomeAssistantWindowResponse);
-  // Allow another satellite to add this one to its group for 10 minutes. With
-  // a password set, a Join is accepted only then (ADR 0029). Refused with a
-  // sentence when no password is set: the Satellite group switch is consent
-  // then.
+  // Allows another satellite to add this one to its satellite group for 10
+  // minutes. With a password set, a `Join` is refused otherwise (ADR 0029).
+  // Fails with `failed_precondition` when no password is set: the Satellite
+  // group switch is consent then. The `Security` state returned counts the
+  // seconds left in `group_join_left_s`.
   rpc AllowGroupJoin(AllowGroupJoinRequest) returns (AllowGroupJoinResponse);
 }
 
+// What the satellite does with a voice request.
 enum Phase {
   PHASE_UNSPECIFIED = 0;
+  // Nothing is happening. The satellite waits for the wake word or a press of
+  // the Action button.
   PHASE_IDLE = 1;
+  // A request starts, or the satellite listens to it.
   PHASE_LISTENING = 2;
+  // The satellite has heard the request and waits for the answer.
   PHASE_THINKING = 3;
+  // The satellite plays a reply or an announcement.
   PHASE_SPEAKING = 4;
 }
 
+// Which service answers voice requests.
 enum Mode {
+  // Home Assistant answers voice requests, through its Assist pipeline.
   MODE_HOME_ASSISTANT = 0;
+  // The satellite answers voice requests itself, with the services set up in
+  // `AssistantService`.
   MODE_STANDALONE = 1;
 }
 
+// A timer that the satellite runs.
 message Timer {
+  // The timer's id, which identifies it among the timers in `Status.timers`.
   string id = 1;
+  // The timer's name. It is empty when the timer has none.
   string name = 2;
+  // The seconds left when this `Status` was sent. A timer that is not `active`
+  // keeps its value.
   uint32 seconds_left = 3;
+  // The length the timer was set to, in seconds.
   uint32 total_seconds = 4;
+  // The timer counts down. It is false while the timer is paused.
   bool active = 5;
 }
 
+// The state of the wake word detector.
 message WakeWord {
-  // The active words' phrases for display, e.g. "Alexa" or "Alexa or Hey
-  // Jarvis"; empty when none is active.
+  // The phrases of the active words, for display, such as "Alexa" or "Alexa or
+  // Hey Jarvis". It is empty when no word is active.
   string phrase = 1;
-  // Wake word detection is currently armed (idle, unmuted, voice subscribed).
+  // The satellite listens for a wake word now: it is Idle, the microphones are
+  // on and voice is subscribed.
   bool enabled = 2;
-  // The score a wake needs at the current sensitivity, 0..1.
+  // The score that a wake needs at the current sensitivity, 0 to 1.
   float threshold = 3;
-  // Wakes and near misses while detection was armed, since pinnad started:
-  // oldest first, at most 20.
+  // The wakes and near misses while detection was armed, since `pinnad`
+  // started, oldest first. At most 20.
   repeated WakeEvent recent = 4;
-  // Tuning with the satellite's buttons, while it runs.
+  // The calibration with the satellite's buttons. It is unset unless a
+  // calibration runs.
   Calibration calibration = 5;
-  // Every word the satellite can listen for (ADR 0013).
+  // Every word that the satellite can listen for (ADR 0013), including custom
+  // words and words that failed to load.
   repeated WakeWordOption available = 6;
 }
 
+// A wake word that the satellite offers.
 message WakeWordOption {
-  // Stable id, as Home Assistant knows it (e.g. "alexa_v0.1").
+  // The word's stable id, as Home Assistant knows it, such as `alexa_v0.1`.
   string id = 1;
-  // What to say, e.g. "Alexa".
+  // What to say, such as "Alexa".
   string phrase = 2;
-  // Added with AddWakeWord, so RemoveWakeWord can remove it.
+  // The word was added with `AddWakeWord`, so `RemoveWakeWord` can remove it.
   bool custom = 3;
-  // Why the satellite can't listen for this word, e.g. its model failed to
-  // load at start; empty when it can. Such a word can't be chosen, and Home
-  // Assistant isn't offered it.
+  // Why the satellite can't listen for this word, such as a model that failed
+  // to load at start. It is empty when the satellite can. A word with an error
+  // can't be chosen, and Home Assistant isn't offered it.
   string error = 4;
 }
 
 message AddWakeWordRequest {
-  // What to say: 2 to 40 characters, unlike every other word's phrase
-  // (ignoring case).
+  // What to say: 2 to 40 characters, without control characters, and different
+  // from every other word's phrase when you ignore case, spaces and
+  // punctuation. The satellite saves it with single spaces.
   string phrase = 1;
-  // The model file as it was uploaded.
+  // The bytes of an openWakeWord model, `.onnx` or `.tflite`, at most 2 MiB, as
+  // it was uploaded.
   bytes model = 2;
 }
 
@@ -252,161 +433,200 @@ message AddWakeWordResponse {
 }
 
 message RemoveWakeWordRequest {
+  // The id of the custom word to remove, from `WakeWordOption.id`.
   string id = 1;
 }
 
 message RemoveWakeWordResponse {}
 
-// A list of wake word ids, so that UpdateSettingsRequest can tell "unchanged"
-// from "none".
+// A list of wake word ids. In `UpdateSettingsRequest`, a list that is not set
+// leaves the active words unchanged, and an empty list activates none.
 message WakeWordIds {
+  // The wake word ids, in order.
   repeated string ids = 1;
 }
 
-// Sensitivity calibration from the satellite's + and − buttons, started from
-// the dashboard or Home Assistant. The buttons are volume buttons outside one.
+// A tuning of the wake word sensitivity with the satellite's + and − buttons,
+// started from the dashboard or Home Assistant. Outside a calibration, the
+// buttons are volume buttons.
 message Calibration {
-  // The sensitivity when calibration started, which Undo restores.
+  // The sensitivity when the calibration started. Setting the sensitivity back
+  // to it with `UpdateSettings` undoes the changes.
   uint32 started_from = 1;
-  // What happened so far, oldest first, at most 10.
+  // What happened so far, oldest first. At most 10.
   repeated CalibrationEvent events = 2;
 }
 
+// One press of a button, or a wake, during a calibration.
 message CalibrationEvent {
-  // Counts up from 1 within a calibration.
+  // The event's number, which counts up from 1 within a calibration.
   uint32 id = 1;
+  // What the event was and what it did.
   CalibrationEventKind kind = 2;
-  // The + (raise) or − button; false for a wake.
+  // True for the + (raise) button, false for the − (lower) button and for a
+  // wake.
   bool raise = 3;
-  // The wake's or near miss's score, when the press referred to one.
+  // The score of the wake or near miss that the press referred to. It is unset
+  // when the press referred to none.
   optional float score = 4;
-  // Sensitivity before and after; equal for an event that changed nothing.
+  // The sensitivity before the event, 0 to 100. It equals `to` for an event
+  // that changed nothing.
   uint32 from = 5;
+  // The sensitivity after the event, 0 to 100. It equals `from` for an event
+  // that changed nothing.
   uint32 to = 6;
 }
 
+// What a calibration event was.
 enum CalibrationEventKind {
   CALIBRATION_EVENT_KIND_UNSPECIFIED = 0;
-  // The detector woke; no request started.
+  // The detector woke, and no request started.
   CALIBRATION_EVENT_KIND_WOKE = 1;
-  // + raised the sensitivity, to catch a near miss.
+  // The + button raised the sensitivity, to catch a near miss.
   CALIBRATION_EVENT_KIND_RAISED = 2;
-  // − lowered it, to ignore a false wake.
+  // The − button lowered the sensitivity, to ignore a false wake.
   CALIBRATION_EVENT_KIND_LOWERED = 3;
-  // A press with nothing heard in the feedback window.
+  // A press with nothing heard in the feedback window. The sensitivity didn't
+  // change.
   CALIBRATION_EVENT_KIND_NOTHING_HEARD = 4;
-  // A press no setting can fix: a near miss below what 100 catches, or one that
-  // reached the threshold and was rejected for another reason (+); a wake
-  // every setting accepts (−).
+  // A press that no setting can fix, so the sensitivity didn't change. For +,
+  // it is a near miss below what 100 catches, or one that reached the threshold
+  // and was rejected for another reason. For −, it is a wake that every setting
+  // accepts.
   CALIBRATION_EVENT_KIND_NO_SETTING_HELPS = 5;
-  // Refused: the change would undo a press the other way, because the real wake
-  // and the false one score about the same here.
+  // A press that the satellite refused, because the change would undo a press
+  // the other way: the real wake and the false one score about the same here.
   CALIBRATION_EVENT_KIND_WOULD_UNDO = 6;
 }
 
 // A wake, or a near miss: speech that scored at least 0.20 without waking the
 // satellite.
 message WakeEvent {
-  // Milliseconds since the Unix epoch.
+  // When it happened, in milliseconds since the Unix epoch.
   uint64 unix_ms = 1;
+  // True for a wake, false for a near miss.
   bool woke = 2;
-  // The detector's peak score, 0..1.
+  // The detector's peak score, 0 to 1.
   float score = 3;
-  // The lowest sensitivity at which this score wakes the satellite; unset when
-  // even 100 doesn't.
+  // The lowest sensitivity at which this score wakes the satellite, 0 to 100.
+  // It is unset when even 100 doesn't.
   optional uint32 wakes_from = 4;
-  // A near miss whose score reached the threshold, rejected by the detector's
-  // other rules (too quiet against the background noise, or too short). The
-  // sensitivity doesn't change that.
+  // True for a near miss whose score reached the threshold and was rejected by
+  // the detector's other rules, such as too quiet against the background noise,
+  // or too short. The sensitivity doesn't change that.
   bool reached_threshold = 5;
-  // The phrase of the wake word that woke it; empty for a near miss. Home
-  // Assistant's "Last wake word" shows it too when the wake starts a request,
-  // not when it stops an alarm or calibration takes it.
+  // The phrase of the wake word that woke the satellite. It is empty for a near
+  // miss. Home Assistant's "Last wake word" shows it too when the wake starts a
+  // request, not when it stops an alarm or a calibration takes it.
   string phrase = 6;
 }
 
+// The state of the satellite.
 message Status {
+  // The running version: the image version that pinna-init booted, or the
+  // version of `pinnad` where no image was booted.
   string version = 1;
-  // ESPHome node name, which is also the hostname (ADR 0010).
+  // The ESPHome node name, which is also the hostname (ADR 0010), such as
+  // `pinna-2a914e`.
   string name = 2;
+  // The Wi-Fi MAC address, in lowercase.
   string mac = 3;
+  // The seconds since `pinnad` started.
   uint64 uptime_seconds = 4;
+  // What the satellite does with a voice request.
   Phase phase = 5;
-  // Muted by either source.
+  // The microphones are off, by either the hardware switch or the software
+  // mute.
   bool muted = 6;
+  // The hardware switch turned the microphones off.
   bool hardware_muted = 7;
+  // The software mute is on.
   bool software_muted = 8;
-  // Logical volume 0..=100.
+  // The speaker volume, 0 to 100.
   uint32 volume = 9;
   // Home Assistant is connected to the ESPHome API.
   bool ha_connected = 10;
-  // Home Assistant subscribed to voice assistant runs.
+  // Home Assistant subscribed to voice assistant runs, so it has an Assist
+  // pipeline for the satellite.
   bool voice_subscribed = 11;
+  // The wake word detector.
   WakeWord wake_word = 12;
+  // The timers that the satellite runs.
   repeated Timer timers = 13;
-  // Resolved audio backend ("echodot", "echodot-pipewire", "pipewire", "wav",
-  // "none").
+  // The audio backend in use: `echodot-pipewire` (the normal value on every
+  // supported Echo), `echodot`, `pipewire`, `wav` or `none`.
   string audio_backend = 14;
-  // LED backend ("is31", "mock", "virtual", "none").
+  // The LED backend in use: `is31`, `mock`, `virtual` (the virtual Echo Dot) or
+  // `none`.
   string led_backend = 15;
-  // A finished timer's alarm is sounding; StopConversation silences it.
+  // The alarm of a finished timer rings. `StopConversation` stops it.
   bool alarm_ringing = 16;
+  // The settings.
   Settings settings = 17;
   // Which hardware this is, as a stable id for the dashboard's drawing:
-  // "echo-dot-2" for the Echo Dot (2nd gen), "echo-2" for the Echo
-  // (2nd gen), "echo-dot-5" for the Echo Dot (5th gen); empty when unknown
-  // (QEMU, a PC).
+  // `echo-dot-2` for the Echo Dot (2nd gen), `echo-2` for the Echo (2nd gen),
+  // `echo-dot-5` for the Echo Dot (5th gen). It is empty when the hardware is
+  // unknown, such as in QEMU or on a PC.
   string model = 18;
-  // A notification is pending (Home Assistant's "Notification" switch); the ring
-  // pulses while idle. ClearNotification clears it.
+  // A notification is pending (Home Assistant's **Notification** switch), and
+  // the ring pulses while the satellite is Idle. `ClearNotification` clears it.
   bool notification = 19;
-  // A virtual Echo Dot in the development VM (ADR 0014): its microphone,
-  // speaker, buttons and microphone switch are on the /virtual-device socket.
+  // The satellite is the virtual Echo Dot of the development VM (ADR 0014): its
+  // microphone, speaker, buttons and microphone switch are on the
+  // `/virtual-device` socket.
   bool virtual_device = 20;
   // How the boot before this one ended, from pstore (ADR 0012).
   LastBoot last_boot = 21;
-  // The ESPHome API to Home Assistant is encrypted (Noise).
+  // The ESPHome API connection to Home Assistant is encrypted (Noise).
   bool api_encrypted = 22;
-  // The image carries the key (a builder's `secrets/device/esphome-key` or
-  // `[esphome] encryption_key`): a factory reset keeps it (ADR 0018).
+  // The image carries the ESPHome encryption key, so a factory reset keeps it
+  // (ADR 0018). A builder sets it with `secrets/device/esphome-key` or
+  // `[esphome] encryption_key`.
   bool api_key_from_image = 23;
-  // The ring runs its test pattern (LedTest, the dashboard's Identify): one
-  // second each of listening, thinking, speaking and muted, above everything else.
+  // The ring runs its test pattern (`LedTest`, or **Identify** on the
+  // dashboard): one second each of Listening, Thinking, Speaking and Muted,
+  // above everything else.
   bool led_test = 24;
-  // The AirPlay receiver as it is, not only as switched (ADR 0011).
+  // The AirPlay receiver as it runs, not only as switched (ADR 0011).
   AirPlay airplay = 25;
   // Bluetooth as it runs, not only as switched (ADR 0011).
   Bluetooth bluetooth = 26;
-  // The ring as a light (Home Assistant's "LED ring" light).
+  // The ring as a light (Home Assistant's **LED ring** light).
   RingLight ring_light = 27;
-  // The media player (Home Assistant's "Media player").
+  // The media player (Home Assistant's media player).
   Media media = 28;
-  // Which service runs voice requests (ADR 0017).
+  // Which service answers voice requests (ADR 0017). Always the same as
+  // `Settings.mode`.
   Mode mode = 29;
-  // Standalone mode's services, whichever mode runs (ADR 0017).
+  // The state of standalone mode's services, in either mode (ADR 0017).
   AssistantStatus assistant = 30;
-  // Messages from other members of the satellite group waiting to be said
-  // (ADR 0026): they play once the satellite is idle and not muted. At most
-  // 5, kept in memory only.
+  // The messages from other members of the satellite group that wait to be said
+  // (ADR 0026). They play once the satellite is Idle and the microphones are
+  // on. At most 5. They are kept in memory only, so a restart of `pinnad` loses
+  // them.
   uint32 held_messages = 31;
-  // The Sendspin player as it is, not only as switched (ADR 0027).
+  // The Sendspin player as it runs, not only as switched (ADR 0027).
   Sendspin sendspin = 32;
-  // The running recording (ADR 0030); unset when none runs.
+  // The running recording (ADR 0030). It is unset when none runs.
   Recording recording = 33;
-  // Debugging (ADR 0036); unset while it is off.
+  // Debugging (ADR 0036). It is unset while debugging is off.
   Debugging debugging = 34;
 }
 
-// Debugging as it runs. The seconds left of each part; 0 = not recorded.
+// Debugging as it runs: the seconds left of each part.
 message Debugging {
+  // The seconds until debugging stops.
   uint32 seconds_left = 1;
+  // The seconds until the audio levels stop. 0 when they are not recorded.
   uint32 levels_seconds_left = 2;
+  // The seconds until what was said stops. 0 when it is not recorded.
   uint32 text_seconds_left = 3;
 }
 
 // A recording from the microphones (ADR 0030). The phase doesn't change while
-// it runs; the ring shows Listening whenever nothing else shows.
+// it runs, and the ring shows Listening whenever nothing else shows.
 message Recording {
+  // The seconds until the recording ends.
   uint32 seconds_left = 1;
   // The address of the browser that records.
   string from = 2;
@@ -414,6 +634,7 @@ message Recording {
   RecordingKind kind = 3;
 }
 
+// What a recording from the microphones is for.
 enum RecordingKind {
   // A recording the dashboard streams (ADR 0030).
   RECORDING_KIND_AUDIO = 0;
@@ -422,193 +643,250 @@ enum RecordingKind {
   RECORDING_KIND_ENROLLMENT = 1;
 }
 
-// Whether standalone mode can run, and how its last request ended. Set up
-// under AssistantService.
+// Whether standalone mode can run, and how its last request ended.
+// `AssistantService` sets it up.
 message AssistantStatus {
   // Speech-to-text, the brain and text-to-speech are each set up and passed
-  // their check: standalone mode can be switched on.
+  // their check, so you can switch standalone mode on.
   bool ready = 1;
+  // Speech-to-text is set up and passed its check.
   bool stt_ready = 2;
+  // The brain is set up and passed its check.
   bool brain_ready = 3;
+  // Text-to-speech is set up and passed its check.
   bool tts_ready = 4;
-  // The brain as the owner reads it, such as "openai: gpt-4o-mini"; empty
-  // until one is set up.
+  // The brain as the owner reads it, such as `openai: gpt-4o-mini`. It is empty
+  // until speech-to-text, the brain and text-to-speech are all set up.
   string label = 5;
-  // Why the last standalone request failed, as one sentence for the owner,
-  // such as "No credit is left on this account."; empty when none has since
-  // pinnad started, or a request has been answered since. It never carries a
-  // key, an address or what was said.
+  // Why the last standalone request failed, as one sentence for the owner, such
+  // as "No credit is left on this account." It is empty when no request has
+  // failed since `pinnad` started, or when a request has been answered since.
+  // It never carries a key, an address or what was said.
   string last_error = 6;
-  // The slot that failed: "stt", "brain", "tts" or "tool".
+  // The slot that failed: `stt`, `brain`, `tts` or `tool`. It is empty when
+  // `last_error` is.
   string last_error_slot = 7;
-  // The preset of the connection that failed, one of Assistant.presets.
+  // The preset of the connection that failed, one of the presets in
+  // `Assistant.presets`, such as `openrouter`. It is empty when `last_error`
+  // is.
   string last_error_preset = 8;
+  // When the last request failed, in milliseconds since the Unix epoch. It is 0
+  // when `last_error` is empty.
   uint64 last_error_unix_ms = 9;
 }
 
+// What the media player does.
 enum MediaState {
   MEDIA_STATE_UNSPECIFIED = 0;
+  // Nothing plays.
   MEDIA_STATE_IDLE = 1;
-  // Playing, or waiting for the stream's data.
+  // Music plays, or the player waits for the stream's data.
   MEDIA_STATE_PLAYING = 2;
+  // The music is paused.
   MEDIA_STATE_PAUSED = 3;
-  // An announcement plays; the music waits under it.
+  // An announcement plays, and the music waits under it.
   MEDIA_STATE_ANNOUNCING = 4;
 }
 
-// Music on the media lane, from Home Assistant, AirPlay, Bluetooth or
-// PlayMedia, and Home Assistant's announcements.
+// Music on the media lane, from Home Assistant, AirPlay, Bluetooth, Sendspin or
+// `PlayMedia`, and Home Assistant's announcements.
 message Media {
+  // What the media player does.
   MediaState state = 1;
-  // What plays, or the play that is opening while nothing plays; empty for
-  // AirPlay and Bluetooth.
+  // What plays, or the URL that is opening while nothing plays. It is empty for
+  // AirPlay, Bluetooth and Sendspin.
   string url = 2;
-  // AirPlay or Bluetooth plays. Pausing ends their session, like stopping.
+  // AirPlay, Bluetooth or Sendspin plays. Pausing ends the session of AirPlay
+  // and Bluetooth, like stopping.
   bool stream = 3;
-  // The music is muted (not the microphones), until unmuted.
+  // The music is muted, not the microphones, until it is unmuted.
   bool muted = 4;
-  // Why the last media ended badly, or why a play failed to open; cleared
-  // by the next play or a stop. A play that fails to open leaves what
-  // played before playing (ADR 0011).
+  // Why the last media ended badly, or why a play failed to open. The next play
+  // or a stop clears it. A play that fails to open leaves what played before
+  // playing (ADR 0011).
   string error = 5;
-  // The satellite has a working speaker: without one, nothing plays.
+  // The satellite has a working speaker. Without one, nothing plays.
   bool available = 6;
-  // 0..=100: the stream's own volume while AirPlay or Bluetooth plays,
-  // Volume otherwise.
+  // The volume, 0 to 100: the stream's own volume while AirPlay or Bluetooth
+  // plays, the Sendspin player's volume while Sendspin plays, and
+  // `Status.volume` otherwise.
   uint32 volume = 7;
-  // What plays, as its source names it (ADR 0011): the bridge's track, or a
-  // URL's tags or radio title. Empty when the source doesn't say, and while
-  // nothing plays.
+  // What plays, as its source names it (ADR 0011): the bridge's track, a file's
+  // tags or a radio station's title. It is empty when the source doesn't say,
+  // while nothing plays, and for media that Home Assistant plays.
   string title = 8;
+  // The artist of what plays, as its source names it. It is empty when the
+  // source doesn't say, while nothing plays, and for media that Home Assistant
+  // plays.
   string artist = 9;
+  // The album of what plays, as its source names it. It is empty when the
+  // source doesn't say, while nothing plays, and for media that Home Assistant
+  // plays.
   string album = 10;
-  // An internet radio station's name, from its ICY metadata.
+  // An internet radio station's name, from its ICY metadata. It is empty when
+  // none is known.
   string station = 11;
-  // While a stream plays: the source its header names, `airplay` or
-  // `bluetooth`.
+  // While a stream plays, the source that its header names: `airplay`,
+  // `bluetooth` or `sendspin`. `sendspin` also shows while its group waits
+  // paused after a pause from the satellite, when `state` is
+  // `MEDIA_STATE_PAUSED` and the track is the one it last played. It is empty
+  // otherwise.
   string source = 12;
-  // With `error`: the URL that failed. `url` is what still plays, if anything.
+  // With `error`, the URL that failed. `url` is what still plays, if anything.
   string error_url = 13;
 }
 
-// The ring as a light. The ring shows it while idle, below a running timer and
-// a notification and above music. It starts off when the satellite starts.
+// The ring as a light. The ring shows it while the satellite is Idle, below a
+// running timer and a notification and above music. It starts off when the
+// satellite starts.
 message RingLight {
+  // The light is on.
   bool on = 1;
-  // 0..=100, under the LED brightness setting.
+  // The light's brightness, 0 to 100, scaled by `Settings.led_brightness`.
   uint32 brightness = 2;
-  // 0xRRGGBB.
+  // The colour as `0xRRGGBB`.
   uint32 rgb = 3;
-  // One of `effects`.
+  // The current effect, one of `effects`.
   string effect = 4;
+  // Every effect that the light takes.
   repeated string effects = 5;
 }
 
+// Bluetooth audio as it runs.
 message Bluetooth {
+  // The state of Bluetooth.
   BluetoothState state = 1;
-  // The name phones list it under, while it is on.
+  // The name that phones list the satellite under, while Bluetooth is on.
   string name = 2;
-  // The controller's address, while it is on.
+  // The controller's address, while Bluetooth is on.
   string address = 3;
-  // While the pairing window is open: when it closes, in Unix milliseconds.
-  // 0 when it is closed.
+  // While the pairing window is open: when it closes, in milliseconds since the
+  // Unix epoch. It is 0 when the window is closed.
   uint64 pairing_until_ms = 4;
-  // The paired phones, while it is ready.
+  // The paired phones, while Bluetooth is ready.
   repeated BluetoothDevice devices = 5;
-  // Why it failed, or why it is unavailable.
+  // Why Bluetooth failed, or why it is unavailable.
   string reason = 6;
-  // pairing_until_ms as seconds left when this Status was sent: count down
-  // from when it arrived, whatever the clocks say.
+  // `pairing_until_ms` as the seconds left when this `Status` was sent. Count
+  // down from when the message arrived, whatever the clocks say.
   uint32 pairing_seconds_left = 7;
 }
 
+// A paired phone.
 message BluetoothDevice {
-  // Like "68:37:E9:41:FF:4F".
+  // The phone's address, such as `68:37:E9:41:FF:4F`.
   string address = 1;
+  // The phone's name.
   string name = 2;
+  // The phone is connected.
   bool connected = 3;
 }
 
+// The state of Bluetooth audio.
 enum BluetoothState {
   BLUETOOTH_STATE_UNSPECIFIED = 0;
+  // Bluetooth is switched off.
   BLUETOOTH_STATE_OFF = 1;
-  // Switched on; the adapter isn't ready yet.
+  // Bluetooth is switched on, and the adapter isn't ready yet.
   BLUETOOTH_STATE_STARTING = 2;
+  // Phones can pair and play.
   BLUETOOTH_STATE_READY = 3;
+  // Bluetooth failed. `Bluetooth.reason` says why.
   BLUETOOTH_STATE_FAILED = 4;
-  // No Bluetooth adapter or no working speaker: the switch is refused.
+  // The satellite has no Bluetooth adapter or no working speaker, so it refuses
+  // the switch.
   BLUETOOTH_STATE_UNAVAILABLE = 5;
 }
 
+// The AirPlay receiver as it runs.
 message AirPlay {
+  // The state of the AirPlay receiver.
   AirPlayState state = 1;
-  // The name senders list it under, while it is on.
+  // The name that senders list the receiver under, while it is on.
   string name = 2;
-  // Why it failed: systemd's result for the bridge, e.g. "exit-code".
+  // Why the receiver failed: systemd's result for the bridge, such as
+  // `exit-code`. It is empty unless `state` is `AIRPLAY_STATE_FAILED`.
   string reason = 3;
 }
 
+// The state of the AirPlay receiver.
 enum AirPlayState {
   AIRPLAY_STATE_UNSPECIFIED = 0;
+  // AirPlay is switched off.
   AIRPLAY_STATE_OFF = 1;
-  // Switched on; the receiver isn't running yet.
+  // AirPlay is switched on, and the receiver isn't running yet.
   AIRPLAY_STATE_STARTING = 2;
+  // The receiver runs, and senders can play to it.
   AIRPLAY_STATE_READY = 3;
+  // The receiver failed. `AirPlay.reason` says why.
   AIRPLAY_STATE_FAILED = 4;
-  // No working speaker: the switch is refused.
+  // The satellite has no working speaker, so it refuses the switch.
   AIRPLAY_STATE_UNAVAILABLE = 5;
 }
 
+// The Sendspin player as it runs.
 message Sendspin {
+  // The state of the Sendspin player.
   SendspinState state = 1;
-  // The name Music Assistant lists it under, while it is on.
+  // The name that Music Assistant lists the player under, while it is on.
   string name = 2;
-  // The name of the server it is connected to, while one is.
+  // The name of the server that the player is connected to, while one is.
   string server = 3;
-  // Why it failed, e.g. "port 8928 is in use"; or, while it is Ready, why
-  // the last server was turned away, e.g. that Music Assistant must be
-  // 2.10.7 or later.
+  // Why the player failed, such as "port 8928 is in use". While the player is
+  // ready, why the last server was turned away, such as that Music Assistant
+  // must be 2.10.7 or later. It is a lower-case phrase without a full stop, and
+  // empty otherwise.
   string reason = 4;
-  // The speaker's hardware clock is read, so it plays in step with the
-  // group. False on a virtual device or a laptop: it plays, not in step.
+  // The speaker's hardware clock times the audio, so it plays in step with the
+  // group. It is false on the virtual Echo Dot and on other computers: they
+  // play, but not in step.
   bool exact_timing = 5;
 }
 
+// The state of the Sendspin player.
 enum SendspinState {
   SENDSPIN_STATE_UNSPECIFIED = 0;
+  // Sendspin is switched off.
   SENDSPIN_STATE_OFF = 1;
-  // Switched on and listening; no server is connected.
+  // Sendspin is switched on and listening, and no server is connected.
   SENDSPIN_STATE_READY = 2;
-  // A server is connected; nothing plays.
+  // A server is connected, and nothing plays.
   SENDSPIN_STATE_CONNECTED = 3;
-  // A server is connected and its stream plays.
+  // A server is connected, and its stream plays.
   SENDSPIN_STATE_PLAYING = 4;
+  // The player failed. `Sendspin.reason` says why.
   SENDSPIN_STATE_FAILED = 5;
-  // No working speaker: the switch is refused.
+  // The satellite has no working speaker, so it refuses the switch.
   SENDSPIN_STATE_UNAVAILABLE = 6;
 }
 
-// How the previous boot ended, as pinnad read it back from the pstore records
+// How the previous boot ended, as `pinnad` read it back from the pstore records
 // of the boot before this one.
 enum LastBootOutcome {
   LAST_BOOT_OUTCOME_UNSPECIFIED = 0;
   // No records: this is the first start, or the power was lost.
   LAST_BOOT_OUTCOME_COLD_START = 1;
-  // A recorded, clean restart; `reason` says why ("update", "user", ...).
+  // A recorded, clean restart. `LastBoot.reason` says why, such as `update` or
+  // `user`.
   LAST_BOOT_OUTCOME_RESTARTED = 2;
-  // The boot ended in rescue mode; `reason` says why ("no-root", ...).
+  // The boot ended in rescue mode. `LastBoot.reason` says why, such as
+  // `no-root`.
   LAST_BOOT_OUTCOME_RESCUE = 3;
   // A kernel panic or oops.
   LAST_BOOT_OUTCOME_CRASHED = 4;
-  // Records without a shutdown marker: reset by the watchdog (or a power cut).
+  // Records without a shutdown marker: the watchdog reset the satellite, or the
+  // power was cut.
   LAST_BOOT_OUTCOME_RESET = 5;
 }
 
+// How the boot before this one ended.
 message LastBoot {
+  // How the boot ended.
   LastBootOutcome outcome = 1;
-  // The recorded reason where there is one, e.g. "update", "no-root".
+  // The recorded reason where there is one, such as `update` or `no-root`. It
+  // is empty otherwise.
   string reason = 2;
-  // One line for people, e.g. "restarted (update)".
+  // One line for people, such as `restarted (update)`.
   string summary = 3;
 }
 
@@ -617,72 +895,79 @@ message Settings {
   // 1 was a reply volume that could not say it follows `volume`;
   // `reply_volume` replaced it.
   reserved 1;
-  // Wake word detection on or off.
+  // Wake word detection is on.
   bool wake_word = 2;
-  // Wake word sensitivity 0..=100: higher wakes more easily.
+  // The wake word sensitivity, 0 to 100. A higher value wakes more easily.
   uint32 wake_sensitivity = 3;
-  // LED ring brightness 0..=100.
+  // The brightness of everything the ring shows, the ring light included,
+  // 0 to 100. Home Assistant shows it as **LED brightness**.
   uint32 led_brightness = 4;
-  // The active wake words' ids, at most two, in Home Assistant's order.
+  // The ids of the active wake words, at most two, in Home Assistant's order.
   repeated string wake_words = 5;
-  // The name Home Assistant shows (ADR 0007).
+  // The name that Home Assistant shows (ADR 0007).
   string friendly_name = 6;
-  // Nobody chose a name yet: `friendly_name` is the model and the last three
-  // bytes of the MAC, e.g. "Echo Dot 2a914e".
+  // Nobody chose a name yet, so `friendly_name` is the model and the last three
+  // bytes of the MAC address, such as `Echo Dot 2a914e`.
   bool default_name = 7;
-  // A chime when listening starts.
+  // The satellite plays a chime when listening starts.
   bool wake_sound = 8;
-  // The dashboard address (ADR 0021), e.g. "https://dot.example.com/"; empty
-  // when none is set.
+  // The dashboard address (ADR 0021), such as `https://dot.example.com/`. It is
+  // empty when none is set.
   string url = 13;
-  // The AirPlay receiver on or off (ADR 0011). Off by default.
+  // The AirPlay receiver is on (ADR 0011). It is off by default.
   bool airplay = 10;
-  // Bluetooth audio from phones on or off (ADR 0011). Off by default.
+  // Bluetooth audio from phones is on (ADR 0011). It is off by default.
   bool bluetooth = 11;
-  // The IANA time zone name, e.g. "Europe/Berlin"; "UTC" until one is set
-  // (ADR 0007).
+  // The IANA time zone name, such as `Europe/Berlin`. It is `UTC` until one is
+  // set (ADR 0007).
   string time_zone = 12;
   // 9 was allowed_hosts, replaced by `url` (ADR 0021).
   reserved 9;
-  // The volume of replies and announcements 0..=100, never louder than
-  // `volume`. Unset: they follow `volume`.
+  // The volume of replies and announcements, 0 to 100, never louder than
+  // `Status.volume`. It is unset while replies follow the speaker volume.
   optional uint32 reply_volume = 14;
-  // The listening ring points at the talker.
+  // The ring shows the Listening phase pointing at the talker.
   bool listening_direction = 15;
-  // Where the satellite looks for releases (ADR 0022). Ignored while
-  // pinnad.toml sets `[update] manifest` (GetUpdates.manifest_override).
+  // Where the satellite looks for releases (ADR 0022). `pinnad.toml` can
+  // replace it with `[update] manifest`, and then this setting is ignored
+  // (`GetUpdates.manifest_override`).
   UpdateChannel update_channel = 16;
-  // Which service runs voice requests (ADR 0017).
+  // Which service answers voice requests (ADR 0017).
   Mode mode = 17;
-  // The satellite takes messages from the other members of its satellite
-  // group (ADR 0026), Home Assistant's "Group messages" switch. On by
-  // default, in either mode. It does nothing outside a group.
+  // The satellite takes messages from the other members of its satellite group
+  // (ADR 0026): Home Assistant's "Group messages" switch. It is on by default,
+  // in either mode, and does nothing outside a group.
   bool group_messages = 18;
-  // The Sendspin player for Music Assistant on or off (ADR 0027). Off by
+  // The Sendspin player for Music Assistant is on (ADR 0027). It is off by
   // default.
   bool sendspin = 19;
-  // Whether releases the satellite finds install by themselves (ADR 0022).
-  // Manually until 1.0.
+  // Whether releases that the satellite finds install by themselves (ADR 0022).
+  // It is manually until Pinna 1.0.
   InstallUpdates install_updates = 20;
-  // The install window's start and end, "HH:MM" in the satellite's time zone
-  // (`time_zone`); 03:00 and 05:00 until they are set. The window crosses
-  // midnight when the end is before the start. They matter only while
-  // `install_updates` is automatically.
+  // The start of the install window, as `HH:MM` in the satellite's time zone
+  // (`time_zone`). It is `03:00` until it is set. The window crosses midnight
+  // when its end is before its start. It matters only while `install_updates`
+  // is automatically.
   string install_window_start = 21;
+  // The end of the install window, as `HH:MM` in the satellite's time zone
+  // (`time_zone`). It is `05:00` until it is set. The window crosses midnight
+  // when the end is before the start. It matters only while `install_updates`
+  // is automatically.
   string install_window_end = 22;
-  // Once a day the update check also names the satellite's hardware, so that
-  // getpinna.dev counts satellites for its public statistics (ADR 0039).
-  // Home Assistant's "Include in the statistics" switch. On by default.
+  // Once a day, the update check also names the satellite's hardware, so that
+  // getpinna.dev counts satellites for its public statistics (ADR 0039). This
+  // is Home Assistant's "Include in the statistics" switch. It is on by
+  // default.
   bool include_in_statistics = 23;
 }
 
 // Whether releases install by themselves (ADR 0022).
 enum InstallUpdates {
   INSTALL_UPDATES_UNSPECIFIED = 0;
-  // The owner installs: from the dashboard or from Home Assistant.
+  // The owner installs, from the dashboard or from Home Assistant.
   INSTALL_UPDATES_MANUALLY = 1;
-  // A release the satellite finds installs at a random minute in the install
-  // window, and the satellite restarts in the window once it is idle.
+  // A release that the satellite finds installs at a random minute in the
+  // install window, and the satellite restarts in the window once it is Idle.
   INSTALL_UPDATES_AUTOMATICALLY = 2;
 }
 
@@ -693,7 +978,7 @@ enum UpdateChannel {
   UPDATE_CHANNEL_STABLE = 1;
   // Betas and full releases, whichever is newer.
   UPDATE_CHANNEL_BETA = 2;
-  // No checks: releases are installed by hand.
+  // No checks: you install releases by hand.
   UPDATE_CHANNEL_OFF = 3;
 }
 
@@ -704,7 +989,7 @@ message GetStatusResponse {
 }
 
 message SetVolumeRequest {
-  // 0..=100.
+  // The volume, 0 to 100.
   uint32 percent = 1;
 }
 
@@ -713,7 +998,7 @@ message SetVolumeResponse {
 }
 
 message SetStreamVolumeRequest {
-  // 0..=100, on the speaker volume's curve.
+  // The volume, 0 to 100, on the speaker volume's curve.
   uint32 percent = 1;
 }
 
@@ -722,12 +1007,18 @@ message SetStreamVolumeResponse {
 }
 
 message SetStreamMetadataRequest {
-  // The bridge's name, as its stream header gives it: `airplay` or
-  // `bluetooth`, up to 16 of a-z, 0-9 and -.
+  // The name of the program's live audio, as the program's stream header gives
+  // it: `airplay` or `bluetooth`, or another name of 1 to 16 characters from
+  // `a-z`, `0-9` and `-`.
   string source = 1;
-  // Empty when the sender doesn't say. Each is cut to 256 bytes.
+  // The track's title. It is empty when the sender doesn't say. The satellite
+  // cuts it to 256 bytes, at a character boundary.
   string title = 2;
+  // The track's artist. It is empty when the sender doesn't say. The satellite
+  // cuts it to 256 bytes, at a character boundary.
   string artist = 3;
+  // The track's album. It is empty when the sender doesn't say. The satellite
+  // cuts it to 256 bytes, at a character boundary.
   string album = 4;
 }
 
@@ -736,6 +1027,7 @@ message SetStreamMetadataResponse {
 }
 
 message SetMuteRequest {
+  // True turns the software mute on, false turns it off.
   bool muted = 1;
 }
 
@@ -774,77 +1066,120 @@ message WatchStatusResponse {
 message WatchRingRequest {}
 
 message WatchRingResponse {
-  // The 12 pixels in ring order (pixels 10 and 11 straddle the front), 3
-  // bytes each: red, green, blue, with the LED brightness setting applied.
+  // One frame of the ring: 36 bytes, 3 for each of the 12 pixels in ring order
+  // (pixels 10 and 11 straddle the front), as red, green and blue, with the LED
+  // brightness setting applied.
   bytes frame = 1;
 }
 
 // Only the fields that are set change.
 message UpdateSettingsRequest {
   reserved 1;
+  // Turns wake word detection on or off.
   optional bool wake_word = 2;
+  // The wake word sensitivity, 0 to 100. A value above 100 fails with
+  // `invalid_argument`.
   optional uint32 wake_sensitivity = 3;
+  // The brightness of everything the ring shows, the ring light included,
+  // 0 to 100. Home Assistant shows it as **LED brightness**. A value above 100
+  // fails with `invalid_argument`.
   optional uint32 led_brightness = 4;
-  // At most two ids from Status.wake_word.available. Refused while Home
-  // Assistant is connected: it chooses the wake words then.
+  // The ids of the active wake words: at most two ids from
+  // `Status.wake_word.available`, without repeats, each one a word that can
+  // listen. An unknown or repeated id, a word with an error, or more than two
+  // ids fails with `invalid_argument`. The call fails with
+  // `failed_precondition` while Home Assistant is connected in Home Assistant
+  // mode: it chooses the wake words then.
   WakeWordIds wake_words = 5;
-  // 1 to 64 characters (at most 200 bytes), no control characters; trimmed.
-  // Home Assistant reads it when it next connects: pinnad makes it reconnect
-  // once the satellite is idle.
+  // The name that Home Assistant shows: 1 to 64 characters (at most 200 bytes),
+  // without control characters. The satellite trims it. An empty or too long
+  // name fails with `invalid_argument`. Home Assistant reads the name when it
+  // next connects: the satellite makes it reconnect once no request, reply,
+  // announcement, music or timer alarm plays.
   optional string friendly_name = 6;
+  // Turns the chime when listening starts on or off.
   optional bool wake_sound = 7;
-  // Refused on a device without a speaker or stream socket.
+  // Turns the AirPlay receiver on or off. It fails with `failed_precondition`
+  // on a satellite without a working speaker or stream socket.
   optional bool airplay = 9;
-  // Refused on a device without Bluetooth or a working speaker.
+  // Turns Bluetooth audio on or off. It fails with `failed_precondition` on a
+  // satellite without Bluetooth or a working speaker.
   optional bool bluetooth = 10;
-  // The hostname, also the ESPHome node name (ADR 0010): one DNS label, 1 to 63
-  // letters, digits and hyphens, stored lowercase. It applies at once; Home
-  // Assistant reconnects once the satellite is idle.
+  // The hostname, which is also the ESPHome node name (ADR 0010): one DNS label
+  // of 1 to 63 letters, digits and hyphens, stored in lowercase. It applies at
+  // once, and Home Assistant reconnects once the satellite is Idle. An invalid
+  // hostname fails with `invalid_argument`.
   optional string hostname = 11;
-  // One of ListTimeZones; it applies at once.
+  // One of the zones that `ListTimeZones` returns. It applies at once. A zone
+  // that the satellite doesn't have fails with `invalid_argument`.
   optional string time_zone = 12;
-  // The dashboard address (ADR 0021): `http` or `https`, a host and an optional
-  // port, nothing after it; stored with a trailing `/`. Empty clears it. It
-  // applies at once, and other satellites link to it.
+  // The dashboard address (ADR 0021): `http` or `https`, a host that other
+  // devices can reach and an optional port, with nothing after it. The
+  // satellite stores it with a trailing `/`. An empty string clears it. It
+  // applies at once, and other satellites link to it. An invalid address fails
+  // with `invalid_argument`.
   optional string url = 13;
   // 8 was allowed_hosts, replaced by `url`.
   reserved 8;
-  // 0..=100: replies stop following `volume`.
+  // The volume of replies and announcements, 0 to 100: replies stop following
+  // `Status.volume`. A value above 100 fails with `invalid_argument`.
   optional uint32 reply_volume = 14;
-  // true: replies follow `volume` again; refused together with
-  // `reply_volume`. false: they keep the current volume, until `reply_volume`
-  // changes it.
+  // True makes replies follow `Status.volume` again. False keeps the current
+  // level, until `reply_volume` changes it. True together with `reply_volume`
+  // fails with `invalid_argument`.
   optional bool reply_follows_volume = 15;
+  // Turns the ring that points at the talker on or off.
   optional bool listening_direction = 16;
-  // Not UNSPECIFIED. Refused while pinnad.toml sets `[update] manifest`. A
-  // change checks the new channel at once.
+  // Where the satellite looks for releases. `UPDATE_CHANNEL_UNSPECIFIED` fails
+  // with `invalid_argument`. The call fails with `failed_precondition` while
+  // `pinnad.toml` sets `[update] manifest`. A change checks the new channel at
+  // once.
   optional UpdateChannel update_channel = 17;
-  // Standalone mode is refused until its services are configured (ADR 0017).
+  // Which service answers voice requests (ADR 0017). `MODE_STANDALONE` fails
+  // with `failed_precondition` until `Status.assistant.ready` is true. A change
+  // of mode stops a running request and a ringing timer alarm, deletes every
+  // timer and forgets the conversation. Music keeps playing. When Home
+  // Assistant is connected, the satellite makes it reconnect once no request
+  // runs, no alarm rings and nothing but music plays, so it reads the new voice
+  // features.
   optional Mode mode = 18;
-  // Off: messages from the satellite group are refused. Messages already
-  // held still play.
+  // False refuses messages from the other members of the satellite group.
+  // Messages that are already held still play.
   optional bool group_messages = 19;
-  // Refused on a device without a working speaker.
+  // Turns the Sendspin player on or off. It fails with `failed_precondition` on
+  // a satellite without a working speaker.
   optional bool sendspin = 20;
-  // Not UNSPECIFIED. Turning it on plans an install for a release a check
-  // already found; turning it off cancels one that hasn't started.
+  // Whether releases install by themselves. `INSTALL_UPDATES_UNSPECIFIED` fails
+  // with `invalid_argument`. Turning it on plans an install for a release that
+  // a check already found. Turning it off cancels an install that hasn't
+  // started.
   optional InstallUpdates install_updates = 21;
-  // "HH:MM", 24 hours. Start and end can't be the same time; the result of
-  // both fields together is what counts, so a swap works in one request.
+  // The start of the install window, as `HH:MM` in 24 hours. Start and end
+  // can't be the same time. The satellite checks the result of both fields
+  // together, so a swap works in one request. An invalid time fails with
+  // `invalid_argument`.
   optional string install_window_start = 22;
+  // The end of the install window, as `HH:MM` in 24 hours. Start and end can't
+  // be the same time. The satellite checks the result of both fields together,
+  // so a swap works in one request. An invalid time fails with
+  // `invalid_argument`.
   optional string install_window_end = 23;
-  // Off: the daily update check doesn't name the hardware.
+  // False stops the daily update check from naming the hardware.
   optional bool include_in_statistics = 24;
 }
 
 // Only the fields that are set change.
 message SetRingLightRequest {
+  // Turns the light on or off.
   optional bool on = 1;
-  // 0..=100.
+  // The light's brightness, 0 to 100, scaled by `Settings.led_brightness`. A
+  // value above 100 fails with `invalid_argument`.
   optional uint32 brightness = 2;
-  // 0xRRGGBB.
+  // The colour as `0xRRGGBB`, from `0x000000` to `0xFFFFFF`. A larger value
+  // fails with `invalid_argument`.
   optional uint32 rgb = 3;
-  // One of RingLight.effects.
+  // One of `RingLight.effects`. An unknown effect fails with
+  // `invalid_argument`.
   optional string effect = 4;
 }
 
@@ -852,24 +1187,30 @@ message SetRingLightResponse {
   Status status = 1;
 }
 
+// A command for the media player.
 enum MediaCommand {
   MEDIA_COMMAND_UNSPECIFIED = 0;
-  // Resume what is paused.
+  // Resumes what is paused.
   MEDIA_COMMAND_PLAY = 1;
+  // Pauses the music.
   MEDIA_COMMAND_PAUSE = 2;
-  // Stop the music, or the announcement that plays.
+  // Stops the music, or the announcement that plays.
   MEDIA_COMMAND_STOP = 3;
+  // Mutes the music, not the microphones.
   MEDIA_COMMAND_MUTE = 4;
+  // Unmutes the music.
   MEDIA_COMMAND_UNMUTE = 5;
 }
 
-// Refused on a satellite without a working speaker.
+// A satellite without a working speaker refuses it with `failed_precondition`.
 message ControlMediaRequest {
-  // Unspecified with `volume` set: only the volume changes.
+  // What to do. It can be unset when `volume` is set: only the volume changes.
   MediaCommand command = 1;
-  // 0..=100, as Home Assistant's media player volume: the stream's own volume
-  // while AirPlay or Bluetooth plays (the sender isn't told), Volume
-  // otherwise.
+  // The volume, 0 to 100, as Home Assistant's media player sets it: the
+  // stream's own volume while AirPlay or Bluetooth plays (the sender isn't
+  // told), `Status.volume` otherwise. While Sendspin plays, it sets the
+  // Sendspin player's volume, which Music Assistant shows. A value above 100
+  // fails with `invalid_argument`.
   optional uint32 volume = 2;
 }
 
@@ -877,11 +1218,11 @@ message ControlMediaResponse {
   Status status = 1;
 }
 
-// Refused on a satellite without a working speaker.
+// A satellite without a working speaker refuses it with `failed_precondition`.
 message PlayMediaRequest {
-  // An http:// or https:// URL, at most 2048 bytes, of MP3, FLAC, Ogg or WAV
-  // audio. It replaces what plays; a voice request or an announcement plays
-  // over it. The satellite fetches it from its own network, following
+  // An `http://` or `https://` URL of at most 2048 bytes, of MP3, FLAC, Ogg or
+  // WAV audio. It replaces what plays. A voice request or an announcement plays
+  // over it. The satellite fetches it from its own network and follows
   // redirects.
   string url = 1;
 }
@@ -893,49 +1234,61 @@ message PlayMediaResponse {
 message ListTimeZonesRequest {}
 
 message ListTimeZonesResponse {
-  // The IANA zones this satellite has, from tzdata's zone1970.tab, plus UTC.
+  // The IANA time zones that this satellite has, from tzdata's `zone1970.tab`,
+  // plus `UTC`.
   repeated string zones = 1;
 }
 
 message ListSatellitesRequest {}
 
 message ListSatellitesResponse {
-  // Other satellites whose dashboard answered, by friendly name. Not this one.
+  // The other satellites whose dashboard answered, one per MAC address. Not
+  // this one.
   repeated Satellite satellites = 1;
-  // This satellite has an address on a network, not only the USB link. When
+  // This satellite has an address on a network, not only on the USB link. When
   // false, nothing was asked and the list is empty.
   bool on_network = 2;
-  // A search has finished since pinnad started. Until then the list is empty
+  // A search has finished since `pinnad` started. Until then the list is empty
   // because nothing has been asked yet.
   bool searched = 3;
 }
 
 // A satellite found by its ESPHome mDNS record (ADR 0021).
 message Satellite {
-  // Its ESPHome instance name: the node name, unless systemd-resolved
-  // renamed the instance after a name conflict (ADR 0024). Links use `host`.
+  // Its ESPHome instance name: the node name, unless systemd-resolved renamed
+  // the instance after a name conflict (ADR 0024). Links use `host`.
   string name = 1;
+  // The name that Home Assistant shows for it.
   string friendly_name = 2;
-  // The model, e.g. "Echo Dot (2nd Gen)".
+  // The model, such as `Echo Dot (2nd Gen)`.
   string board = 3;
+  // Its MAC address.
   string mac = 4;
+  // The Pinna version that it runs.
   string version = 5;
-  // The dashboard's port; 80 when the record has none (older firmware).
+  // The port of its dashboard. It is 80 when the record has none (older
+  // firmware).
   uint32 web_port = 6;
-  // Its dashboard address, when it has one set.
+  // Its dashboard address. It is empty when it has none set.
   string url = 7;
-  // Addresses without the USB link's 10.42.0.0/24.
+  // Its IPv4 addresses, without those of the USB link's `10.42.0.0/24`.
   repeated string ipv4 = 8;
-  // Addresses without link-local ones.
+  // Its IPv6 addresses, without link-local ones.
   repeated string ipv6 = 9;
-  // The host its SRV record names, without `.local`: the name that
-  // resolves. Usually `name`, but systemd-resolved may rename either after
-  // a name conflict (ADR 0024).
+  // The host that its SRV record names, without `.local`: the name that
+  // resolves. It is usually `name`, but systemd-resolved may rename either
+  // after a name conflict (ADR 0024).
   string host = 10;
-  // A member of this satellite's group (ADR 0029): the entry carries a
-  // member's MAC, announces the address that member's last signed call came
-  // from, and has no dashboard address of its own, which the key can't vouch
-  // for. Every other entry is only what the network announced.
+
+  // An announcement is unsigned: anyone can copy a member's MAC address. The
+  // group key vouches for a member only at the address that its last signed
+  // call came from, and not for a dashboard address of its own, which a link
+  // would follow (ADR 0029).
+
+  // The satellite is a member of this satellite's group (ADR 0029). The entry
+  // carries a member's MAC address, announces the address that the member's
+  // last signed call came from, and has no dashboard address of its own. Every
+  // other entry is only what the network announced.
   bool group_member = 11;
 }
 
@@ -957,46 +1310,60 @@ message StopCalibrationResponse {
 
 message GetNetworkRequest {}
 
+// The Wi-Fi link of an interface that is associated.
 message Wifi {
+  // The name of the network.
   string ssid = 1;
-  // Received signal strength in dBm (negative; closer to 0 is stronger).
+  // The received signal strength in dBm. It is negative, and closer to 0 is
+  // stronger.
   int32 signal_dbm = 2;
+  // The frequency of the channel in MHz.
   uint32 frequency_mhz = 3;
-  // As `iw` reports it, e.g. "72.2 MBit/s".
+  // The transmit bit rate as `iw` reports it, such as `72.2 MBit/s`.
   string tx_bitrate = 4;
 }
 
+// A network interface. The loopback interface isn't listed.
 message Interface {
+  // The interface's name, such as `wlan0`.
   string name = 1;
+  // The interface's MAC address.
   string mac = 2;
+  // The interface is up.
   bool up = 3;
-  // Addresses with prefix length, e.g. "192.168.1.20/24".
+  // The interface's addresses with their prefix length, such as
+  // `192.168.1.20/24`. Link-local addresses are left out.
   repeated string addresses = 4;
-  // Set for a wireless interface that is associated.
+  // The Wi-Fi link. It is set for a wireless interface that is associated.
   Wifi wifi = 5;
-  // A wireless interface, associated or not.
+  // The interface is wireless, associated or not.
   bool wireless = 6;
 }
 
 message GetNetworkResponse {
+  // The satellite's hostname.
   string hostname = 1;
+  // The network interfaces.
   repeated Interface interfaces = 2;
-  // The name systemd-resolved announces over mDNS, `<mdns_hostname>.local`.
-  // Differs from hostname for a few minutes after resolved lost a name
-  // conflict and picked another (ADR 0024). Empty when unknown.
+  // The name that systemd-resolved announces over mDNS,
+  // `<mdns_hostname>.local`. It differs from `hostname` for a few minutes after
+  // resolved lost a name conflict and picked another (ADR 0024). It is empty
+  // when the satellite doesn't publish its mDNS record, or when it is unknown.
   string mdns_hostname = 3;
 }
 
 message WatchLogsRequest {}
 
+// One line of the journal.
 message LogLine {
-  // Milliseconds since the Unix epoch.
+  // When the line was written, in milliseconds since the Unix epoch.
   uint64 unix_ms = 1;
-  // "ERROR", "WARN", "INFO", "DEBUG" or "TRACE".
+  // The level: `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`.
   string level = 2;
-  // Module the line comes from, e.g. "pinnad::voice".
+  // The module that the line comes from, such as `pinnad::voice`.
   string target = 3;
-  // The message with its fields, e.g. "esphome api listening addr=0.0.0.0:6053".
+  // The message with its fields, such as `esphome api listening
+  // addr=0.0.0.0:6053`.
   string message = 4;
 }
 
@@ -1006,51 +1373,62 @@ message WatchLogsResponse {
 
 message GetUpdatesRequest {}
 
+// One of the two A/B slots.
 message Slot {
-  // "a" or "b".
+  // The slot's name: `a` or `b`.
   string name = 1;
-  // Version of the signed image in the slot; empty when there is none.
+  // The version of the signed image in the slot. It is empty when there is
+  // none.
   string version = 2;
-  // "good", "trial" (tries_left boots before rollback) or "unbootable".
+  // The slot's state: `good`, `trial` (`tries_left` boots before rollback) or
+  // `unbootable`.
   string state = 3;
+  // The boots left before rollback while `state` is `trial`.
   uint32 tries_left = 4;
   // The slot boots next.
   bool active = 5;
   // The running system booted from this slot.
   bool booted = 6;
-  // The slot holds a version older than the running one, by the order
-  // updates use. The dashboard warns before it starts: it may not ask for a
-  // password (ADR 0029).
+  // The slot holds a version older than the running one, by the order that
+  // updates use. The dashboard warns before it starts such a slot: while a
+  // dashboard password is set, starting it may not ask for the password
+  // (ADR 0029).
   bool older_than_running = 7;
 }
 
 message GetUpdatesResponse {
-  // A/B updates work here (started through pinna-init on a slot image).
+  // A/B updates work on this satellite: it started through pinna-init on a slot
+  // image.
   bool available = 1;
-  // Why not, when `available` is false.
+  // Why A/B updates don't work, when `available` is false.
   string unavailable_reason = 2;
+  // The version of the running system.
   string booted_version = 3;
+  // The two slots, `a` and `b`.
   repeated Slot slots = 4;
-  // An install is running (WatchInstall follows it).
+  // An install is running. `WatchInstall` follows it.
   bool installing = 5;
-  // The last install since pinnad started, if any.
+  // The last install since `pinnad` started. It is unset when there has been
+  // none.
   InstallResult last_install = 6;
-  // Where a release is probably served: the browser's own address, port 8000
-  // (`python3 -m http.server` in build/release, as the update docs show).
+  // Where a release is probably served: the caller's own address, port 8000,
+  // such as the one that `python3 -m http.server` serves in `build/release`. It
+  // is empty when the caller's address is unknown.
   string suggested_manifest = 7;
-  // pinnad.toml's `[update] manifest`, checked instead of the channel;
-  // empty when unset.
+  // The `[update] manifest` of `pinnad.toml`, which the satellite checks
+  // instead of the channel. It is empty when unset.
   string manifest_override = 8;
+  // The update channel's checks.
   UpdateCheck check = 9;
-  // The release the last successful check found. Unset before one, while
-  // Updates is off, and while the channel has no release.
+  // The release that the last successful check found. It is unset before one,
+  // while Updates is off, and while the channel has no release.
   Release release = 10;
-  // An install started from Home Assistant, or by asking the satellite, has
-  // finished: pinnad restarts the satellite once it is Idle with no timer set
-  // and nothing playing.
+  // An install started from Home Assistant, or by asking the satellite in
+  // standalone mode, has finished. `pinnad` restarts the satellite once it is
+  // Idle with no timer set and nothing playing.
   bool restart_pending = 11;
-  // A `just push` overlay is active (/var/lib/extensions/pinna-dev):
-  // installs are refused until it is removed.
+  // A `just push` overlay is active (`/var/lib/extensions/pinna-dev`). Installs
+  // are refused until it is removed.
   bool development_overlay = 12;
   // This build compiles in a developer's key: it installs only images signed
   // with that key, and starts with Updates off.
@@ -1061,57 +1439,63 @@ message GetUpdatesResponse {
 message UpdateCheck {
   // A check runs now.
   bool checking = 1;
-  // When the last check finished, in milliseconds since the Unix epoch; 0
-  // when none has since pinnad started.
+  // When the last check finished, in milliseconds since the Unix epoch. It is 0
+  // when none has finished since `pinnad` started.
   uint64 finished_unix_ms = 2;
-  // Why the last check failed, in words for people; empty when it
-  // succeeded. A failed check keeps the release an earlier one found.
+  // Why the last check failed, in words for people. It is empty when the check
+  // succeeded. A failed check keeps the release that an earlier one found.
   string error = 3;
   // The last check succeeded and the channel has no release yet.
   bool no_release = 4;
-  // When the next scheduled check runs; 0 while Updates is off.
+  // When the next scheduled check runs, in milliseconds since the Unix epoch.
+  // It is 0 while Updates is off.
   uint64 next_unix_ms = 5;
 }
 
-// A release a check found.
+// A release that a check found.
 message Release {
+  // The release's version.
   string version = 1;
-  // "stable" or "beta".
+  // The channel that offers it: `stable` or `beta`.
   string channel = 2;
-  // One line, at most 255 characters.
+  // A summary on one line, at most 255 characters.
   string summary = 3;
-  // The release notes; may be empty.
+  // The address of the release notes. It may be empty.
   string notes_url = 4;
-  // What InstallUpdate does with it.
+  // What `InstallUpdate` does with the release.
   ReleaseAction action = 5;
-  // For people: why it can't be installed (BLOCKED, FAILED, OTHER_MODEL);
-  // empty otherwise.
+  // For people: why the release can't be installed (`RELEASE_ACTION_BLOCKED`,
+  // `RELEASE_ACTION_FAILED`) or which models it is for
+  // (`RELEASE_ACTION_OTHER_MODEL`). It is empty otherwise.
   string note = 6;
 }
 
+// What `InstallUpdate` does with a release.
 enum ReleaseAction {
   RELEASE_ACTION_UNSPECIFIED = 0;
-  // Newer than the running version: InstallUpdate installs it.
+  // The release is newer than the running version: `InstallUpdate` installs it.
   RELEASE_ACTION_INSTALL = 1;
-  // The running version.
+  // The release is the running version.
   RELEASE_ACTION_UP_TO_DATE = 2;
-  // Older than the running version: only after the owner confirmed it,
-  // InstallUpdate with `older`. When the other slot holds it, SetActiveSlot
-  // starts it instead.
+  // The release is older than the running version. `InstallUpdate` installs it
+  // only with `older` set, after the owner confirmed it. When the other slot
+  // holds it, `SetActiveSlot` starts it instead.
   RELEASE_ACTION_OLDER = 3;
-  // The other slot holds it, verified, but doesn't boot next (held back):
-  // InstallUpdate makes it boot next without downloading it again.
+  // The other slot holds the release, verified, but it doesn't boot next (held
+  // back). `InstallUpdate` makes it boot next without downloading it again.
   RELEASE_ACTION_START = 4;
-  // Installed in the other slot, which boots next: it runs after a restart.
+  // The release is installed in the other slot, which boots next: it runs after
+  // a restart.
   RELEASE_ACTION_RESTART = 5;
-  // It failed its trial boot and was rolled back; not offered again.
+  // The release failed its trial boot and was rolled back. The satellite
+  // doesn't offer it again.
   RELEASE_ACTION_FAILED = 6;
-  // InstallUpdate would refuse it: a newer boot image is needed, a
+  // `InstallUpdate` would refuse the release: a newer boot image is needed, a
   // `just push` overlay is active, or the running version is still on trial.
-  // `note` says which.
+  // `Release.note` says which.
   RELEASE_ACTION_BLOCKED = 7;
-  // It is for another model: not offered, and not shown in Home Assistant.
-  // `note` names the models it is for.
+  // The release is for another model. The satellite doesn't offer it, and Home
+  // Assistant doesn't show it. `Release.note` names the models it is for.
   RELEASE_ACTION_OTHER_MODEL = 8;
 }
 
@@ -1119,24 +1503,29 @@ message CheckForUpdatesRequest {}
 
 message CheckForUpdatesResponse {}
 
+// How an install ended.
 message InstallResult {
+  // The install succeeded.
   bool ok = 1;
+  // The manifest that the install used.
   string manifest = 2;
-  // Milliseconds since the Unix epoch.
+  // When the install finished, in milliseconds since the Unix epoch.
   uint64 finished_unix_ms = 3;
-  // The last line of output: the error when `ok` is false.
+  // The last line of output. It is the error when `ok` is false.
   string last_line = 4;
 }
 
 message InstallUpdateRequest {
-  // A release's manifest, an http:// or https:// URL: installed as given
-  // after the signature checks, an older version too. Empty: the release in
-  // GetUpdates.release, by its action (INSTALL, START, or OLDER with `older`).
+  // The manifest of a release, an `http://` or `https://` URL. The install
+  // checks its signature and then installs it as given, an older version too.
+  // When it is empty, the call acts on the release in `GetUpdates.release`, by
+  // its action: `RELEASE_ACTION_INSTALL`, `RELEASE_ACTION_START`, or
+  // `RELEASE_ACTION_OLDER` with `older`.
   string manifest = 1;
-  // With an empty manifest: the version the caller shows. Refused when the
-  // last check found another.
+  // With an empty `manifest`: the version that the caller shows. The call fails
+  // with `failed_precondition` when the last check found another.
   string version = 2;
-  // With an empty manifest: install an older release, which the owner
+  // With an empty `manifest`: install an older release, which the owner
   // confirmed.
   bool older = 3;
 }
@@ -1148,10 +1537,12 @@ message WatchInstallRequest {}
 message WatchInstallResponse {
   // One line of progress, as `pinnactl update` prints it.
   string line = 1;
-  // Last message: the install finished, successfully or not.
+  // The install finished, successfully or not. This is the last message.
   bool done = 2;
+  // With `done`: the install succeeded.
   bool ok = 3;
-  // The stage `line` reports; UNSPECIFIED for lines that report none (errors, `done`).
+  // The stage that `line` reports. It is `INSTALL_STAGE_UNSPECIFIED` for lines
+  // that report none, such as errors and the message with `done`.
   InstallStage stage = 4;
 }
 
@@ -1160,18 +1551,19 @@ enum InstallStage {
   INSTALL_STAGE_UNSPECIFIED = 0;
   // The manifest is read and the target slot chosen.
   INSTALL_STAGE_CHECK = 1;
-  // The image is streaming into the target slot.
+  // The image streams into the target slot.
   INSTALL_STAGE_DOWNLOAD = 2;
-  // Written and flushed; sha256 matches.
+  // The image is written and flushed, and its sha256 matches.
   INSTALL_STAGE_WRITE = 3;
-  // Signature and dm-verity checked on the slot.
+  // The signature and dm-verity are checked on the slot.
   INSTALL_STAGE_VERIFY = 4;
   // The slot boots next, with tries before rollback.
   INSTALL_STAGE_INSTALLED = 5;
 }
 
 message SetActiveSlotRequest {
-  // "a" or "b".
+  // The slot to boot next: `a` or `b`. Any other value fails with
+  // `invalid_argument`.
   string slot = 1;
 }
 
@@ -1181,62 +1573,77 @@ message RebootRequest {}
 
 message RebootResponse {}
 
+// How a Wi-Fi network is secured.
 enum WifiSecurity {
   WIFI_SECURITY_UNSPECIFIED = 0;
+  // No password.
   WIFI_SECURITY_OPEN = 1;
-  // WPA/WPA2-Personal.
+  // WPA or WPA2 Personal, with a passphrase.
   WIFI_SECURITY_WPA_PSK = 2;
-  // WPA3-Personal only: listed, this Wi-Fi chip can't join it.
+  // WPA3 Personal only. The network is listed. `JoinWifi` accepts it only on a
+  // satellite whose Wi-Fi chip joins WPA3, and fails with `invalid_argument` on
+  // the others.
   WIFI_SECURITY_SAE = 3;
-  // 802.1X: listed, can't be joined.
+  // 802.1X (Enterprise). The network is listed, but `JoinWifi` can't join it
+  // and fails with `invalid_argument`.
   WIFI_SECURITY_ENTERPRISE = 4;
-  // Listed, can't be joined.
+  // WEP. The network is listed, but `JoinWifi` can't join it and fails with
+  // `invalid_argument`.
   WIFI_SECURITY_WEP = 5;
 }
 
 // A network in range: the strongest access point with that name.
 message WifiNetwork {
+  // The name of the network.
   string ssid = 1;
-  // dBm, negative; closer to 0 is stronger.
+  // The signal strength in dBm. It is negative, and closer to 0 is stronger.
   int32 signal_dbm = 2;
+  // The frequency of the channel in MHz.
   uint32 frequency_mhz = 3;
+  // How the network is secured.
   WifiSecurity security = 4;
-  // Saved on the satellite.
+  // The network is saved on the satellite.
   bool saved = 5;
-  // The one in use.
+  // The satellite uses this network now.
   bool current = 6;
 }
 
 message ScanWifiRequest {}
 
 message ScanWifiResponse {
-  // Strongest first, one per name. Networks that hide their name are left out:
-  // join those by name.
+  // The networks in range, strongest first, one per name. Networks that hide
+  // their name are left out: join those by name.
   repeated WifiNetwork networks = 1;
 }
 
 // A saved network. Its passphrase never leaves the satellite.
 message SavedWifi {
+  // The name of the network.
   string ssid = 1;
+  // How the network is secured.
   WifiSecurity security = 2;
-  // Joined by name: the network doesn't broadcast it.
+  // The satellite joins the network by name, because the network doesn't
+  // broadcast it.
   bool hidden = 3;
-  // The one in use.
+  // The satellite uses this network now.
   bool current = 4;
 }
 
 message ListWifiRequest {}
 
 message ListWifiResponse {
-  // Tried first to last.
+  // The saved networks, in the order that the satellite tries them.
   repeated SavedWifi saved = 1;
-  // A join runs; JoinWifi's stream shows it.
+  // A join runs. `JoinWifi`'s stream shows it.
   bool joining = 2;
-  // The last finished join since pinnad started: its final step.
+  // The final step of the last join that finished since `pinnad` started. It is
+  // unset when none has.
   JoinWifiResponse last_join = 3;
-  // The network on trial, with `keep_seconds` left.
+  // The network on trial, with `keep_seconds` left. It is unset when no network
+  // is on trial.
   JoinWifiResponse trial = 4;
-  // The setup hotspot's name while it runs (ADR 0028); empty when it is off.
+  // The setup hotspot's name while it runs (ADR 0028). It is empty when the
+  // hotspot is off.
   string hotspot = 5;
   // The satellite runs the setup hotspot whenever no network is saved: it has
   // one, and its last start didn't fail.
@@ -1244,77 +1651,99 @@ message ListWifiResponse {
 }
 
 message JoinWifiRequest {
-  // 1 to 32 bytes.
+  // The name of the network, 1 to 32 bytes.
   string ssid = 1;
-  // OPEN or WPA_PSK.
+  // How the network is secured: `WIFI_SECURITY_OPEN` or
+  // `WIFI_SECURITY_WPA_PSK`, or `WIFI_SECURITY_SAE` on a satellite whose Wi-Fi
+  // chip joins WPA3. Any other value fails with `invalid_argument`.
   WifiSecurity security = 2;
-  // WPA_PSK: 8 to 63 characters, or 64 hex digits. Empty for OPEN. Never
-  // returned or logged.
+  // For `WIFI_SECURITY_WPA_PSK`: 8 to 63 printable ASCII characters, or 64
+  // hexadecimal digits. For `WIFI_SECURITY_SAE`: 8 to 63 printable ASCII
+  // characters. It is empty for `WIFI_SECURITY_OPEN`. The satellite never
+  // returns or logs it.
   string passphrase = 3;
-  // The network hides its name: probe for it by name.
+  // The network hides its name: the satellite probes for it by name.
   bool hidden = 4;
 }
 
+// A step of a join.
 enum JoinStage {
   JOIN_STAGE_UNSPECIFIED = 0;
-  // Finding the network and checking the password.
+  // The satellite finds the network and checks the password.
   JOIN_STAGE_CONNECTING = 1;
-  // Connected; waiting for an address from the network's DHCP server.
+  // The satellite is connected and waits for an address from the network's DHCP
+  // server.
   JOIN_STAGE_ADDRESS = 2;
-  // On the new network at `address`, not saved: kept once the dashboard is
-  // opened there or KeepWifi keeps it; back after `keep_seconds` otherwise,
-  // or when the satellite restarts.
+  // The satellite is on the new network at `address`, and it isn't saved. The
+  // satellite keeps it once the dashboard is opened there or `KeepWifi` keeps
+  // it. Otherwise it goes back after `keep_seconds`, or when the satellite
+  // restarts.
   JOIN_STAGE_TRIAL = 3;
-  // Done: kept and saved.
+  // The join is done: the network is kept and saved. `KeepWifi` and
+  // `ListWifi.last_join` report it; the `JoinWifi` stream has ended by then,
+  // at `JOIN_STAGE_TRIAL`.
   JOIN_STAGE_JOINED = 4;
-  // Done: not joined, or not kept; back on the saved networks.
+  // The join is done, but the network isn't joined or isn't kept. The satellite
+  // is back on the saved networks.
   JOIN_STAGE_FAILED = 5;
 }
 
+// Why a join failed.
 enum JoinFailure {
   JOIN_FAILURE_UNSPECIFIED = 0;
   // The network refused the password.
   JOIN_FAILURE_WRONG_PASSWORD = 1;
   // No network with that name answered.
   JOIN_FAILURE_NOT_FOUND = 2;
-  // Connected, but no address came.
+  // The satellite connected, but no address came.
   JOIN_FAILURE_NO_ADDRESS = 3;
-  // wpa_supplicant failed; `message` says how.
+  // wpa_supplicant failed. `JoinWifiResponse.message` says how.
   JOIN_FAILURE_OTHER = 4;
-  // On trial, but nobody kept it in time, or someone chose to go back.
+  // The network was on trial, but nobody kept it in time, or someone chose to
+  // go back.
   JOIN_FAILURE_NOT_KEPT = 5;
 }
 
+// One step of a join. The stream of `JoinWifi` sends a message for each step
+// and ends with the final one, which has `JOIN_STAGE_TRIAL` or
+// `JOIN_STAGE_FAILED`.
 message JoinWifiResponse {
+  // The name of the network.
   string ssid = 1;
+  // The step.
   JoinStage stage = 2;
   // One sentence for people.
   string message = 3;
-  // JOINED: the new IPv4 address.
+  // With `JOIN_STAGE_JOINED`: the new IPv4 address. With `JOIN_STAGE_TRIAL`:
+  // the address to open the dashboard at.
   string address = 4;
-  // FAILED: why.
+  // With `JOIN_STAGE_FAILED`: why the join failed.
   JoinFailure failure = 5;
-  // FAILED and TRIAL: the network it goes back to; empty for none.
+  // With `JOIN_STAGE_FAILED` and `JOIN_STAGE_TRIAL`: the name of the network
+  // that the satellite goes back to. It is empty for none.
   string fallback = 6;
-  // TRIAL: seconds left to keep it.
+  // With `JOIN_STAGE_TRIAL`: the seconds left to keep the network.
   uint32 keep_seconds = 7;
 }
 
 message KeepWifiRequest {
-  // False: go back now.
+  // True keeps and saves the network on trial. False goes back to the previous
+  // network now.
   bool keep = 1;
 }
 
 message KeepWifiResponse {
-  // JOINED or FAILED.
+  // The final step of the join: `JOIN_STAGE_JOINED` or `JOIN_STAGE_FAILED`.
   JoinWifiResponse result = 1;
 }
 
 message ForgetWifiRequest {
+  // The name of the saved network to forget.
   string ssid = 1;
 }
 
 message ForgetWifiResponse {
+  // The saved networks that remain.
   repeated SavedWifi saved = 1;
 }
 
@@ -1331,7 +1760,8 @@ message StopBluetoothPairingResponse {
 }
 
 message ForgetBluetoothDeviceRequest {
-  // An address from Status.bluetooth.devices.
+  // The phone's address, from `Status.bluetooth.devices`, such as
+  // `44:63:B6:7A:85:8B`. The satellite accepts it in any case.
   string address = 1;
 }
 
@@ -1353,8 +1783,9 @@ message ReportBluetoothRequest {
 message ReportBluetoothResponse {}
 
 message FactoryResetRequest {
-  // The satellite's name, as typed by the person resetting it: the name Home
-  // Assistant shows, or the node name. Case and surrounding spaces don't matter.
+  // The satellite's name, as the person who resets it typed it: the name that
+  // Home Assistant shows, or the node name. Case and surrounding spaces don't
+  // matter. Any other name fails with `invalid_argument`.
   string name = 1;
 }
 
@@ -1366,59 +1797,67 @@ message GetSecurityResponse {
   Security security = 1;
 }
 
-// The dashboard's access state (ADR 0029).
+// The dashboard's access state (ADR 0029). A caller without a session gets only
+// part of it, as `GetSecurity` says.
 message Security {
-  // A password is set.
+  // A dashboard password is set.
   bool password_set = 1;
-  // The owner chose "Leave it open".
+  // The owner chose **Leave it open**.
   bool left_open = 2;
-  // The dashboard should offer a password: none is set and nobody left it open.
+  // The dashboard should offer a password: none is set and nobody left the
+  // dashboard open.
   bool offer_pending = 3;
-  // This request carries a valid session. False without one, also while no
-  // password is set.
+  // This request carries a valid session. It is false without one, also while
+  // no password is set.
   bool signed_in = 4;
-  // The last four characters of the metrics token; empty while none exists.
+  // The last four characters of the metrics token. It is empty while none
+  // exists.
   string metrics_token_last4 = 5;
-  // The last four characters of the agent token; empty while none exists.
+  // The last four characters of the agent token. It is empty while none exists.
   string agent_token_last4 = 6;
-  // Failed logins, and wrong current passwords, since the last login.
+  // The number of failed logins, and wrong current passwords, since the last
+  // login.
   uint32 failures_since_login = 7;
-  // The address of the last failure; empty when there is none.
+  // The address of the last failure. It is empty when there is none.
   string last_failure_address = 8;
-  // When it happened, in Unix milliseconds; 0 when there is none.
+  // When the last failure happened, in milliseconds since the Unix epoch. It is
+  // 0 when there is none.
   uint64 last_failure_unix_ms = 9;
-  // Seconds until a login attempt is taken again; 0 when one is.
+  // The seconds until the satellite takes a login attempt again. It is 0 when
+  // it takes one now.
   uint32 login_retry_after_s = 10;
-  // Seconds until a new confirmation may start; 0 when one may.
+  // The seconds until a new confirmation may start. It is 0 when one may start
+  // now.
   uint32 confirmation_cooldown_s = 11;
-  // For the first-password form: the MCP clients that called /mcp in the last
+  // For the first-password form: the MCP clients that called `/mcp` in the last
   // 24 hours, by the name they gave, newest first.
   repeated string mcp_clients = 12;
-  // /metrics was read in the last 24 hours.
+  // `/metrics` was read in the last 24 hours.
   bool metrics_read = 13;
-  // Seconds left in which the ESPHome API takes connections without a key,
-  // after OpenHomeAssistantWindow; 0 when the window is closed.
+  // The seconds left in which the ESPHome API takes connections without a key,
+  // after `OpenHomeAssistantWindow`. It is 0 when the window is closed.
   uint32 home_assistant_window_left_s = 14;
-  // Seconds left in which a Join is accepted, after AllowGroupJoin; 0 when
-  // none is.
+  // The seconds left in which a `Join` is accepted, after `AllowGroupJoin`. It
+  // is 0 when none is.
   uint32 group_join_left_s = 15;
-  // The address that asked for the confirmation that waits; empty when none
-  // does, and without a session.
+  // The address that asked for the confirmation that waits. It is empty when
+  // none waits, and without a session.
   string confirmation_waiting_from = 16;
-  // Seconds that confirmation still waits; 0 when none does, and without a
-  // session.
+  // The seconds that this confirmation still waits. It is 0 when none waits,
+  // and without a session.
   uint32 confirmation_left_s = 17;
-  // What that confirmation is for; PASSWORD when none waits, and without a
-  // session.
+  // What this confirmation is for. It is `CONFIRMATION_PURPOSE_PASSWORD` when
+  // none waits, and without a session.
   ConfirmationPurpose confirmation_purpose = 18;
 }
 
 message SetDashboardPasswordRequest {
-  // 8 to 128 characters.
+  // The new password, 8 to 128 characters.
   string new_password = 1;
   // The current password, when one is set.
   string current_password = 2;
-  // A grant from a confirmation, instead of the current password.
+  // A grant from a `CONFIRMATION_PURPOSE_PASSWORD` confirmation, instead of the
+  // current password. Without a password set, a grant is the only way.
   string grant = 3;
 }
 
@@ -1427,7 +1866,10 @@ message SetDashboardPasswordResponse {
 }
 
 message RemoveDashboardPasswordRequest {
+  // The current password. Use it or `grant`.
   string current_password = 1;
+  // A grant from a `CONFIRMATION_PURPOSE_PASSWORD` confirmation, instead of the
+  // current password.
   string grant = 2;
 }
 
@@ -1441,17 +1883,19 @@ message LeaveDashboardOpenResponse {
   Security security = 1;
 }
 
-// What a press of Action is asked for. A grant is good only for its purpose.
+// What a press of the Action button is asked for. A grant is good only for its
+// purpose.
 enum ConfirmationPurpose {
-  // Setting or removing the dashboard password (ADR 0029).
+  // Setting or removing the dashboard password (ADR 0029). The grant is good
+  // for 5 minutes.
   CONFIRMATION_PURPOSE_PASSWORD = 0;
-  // A recording (ADR 0030): needs a password and a session; the ring shows
-  // its own pattern, and the grant is good for 10 seconds, for the session
-  // that asked.
+  // A recording (ADR 0030). It needs a dashboard password and a session. The
+  // ring circles in the Listening colour instead of the confirm pattern, and
+  // the grant is good for 10 seconds, for the session that asked.
   CONFIRMATION_PURPOSE_RECORDING = 1;
-  // What was said, in the debugging timeline (ADR 0036): like a recording,
-  // it needs a password and a session, the grant is good for 10 seconds for
-  // the session that asked, and the ring shows the recording pattern.
+  // What was said, in the debugging timeline (ADR 0036). Like a recording, it
+  // needs a dashboard password and a session, the ring circles in the Listening
+  // colour, and the grant is good for 10 seconds, for the session that asked.
   CONFIRMATION_PURPOSE_DEBUGGING_TEXT = 2;
   // Enrolling a voice (ADR 0038): a press of Action at the satellite, so the
   // person enrolling is there. It needs no dashboard password: no audio
@@ -1462,110 +1906,136 @@ enum ConfirmationPurpose {
 }
 
 message StartConfirmationRequest {
+  // What the confirmation is for. When it is not set, it is
+  // `CONFIRMATION_PURPOSE_PASSWORD`.
   ConfirmationPurpose purpose = 1;
 }
 
 message StartConfirmationResponse {
-  // Pass it to WatchConfirmation.
+  // The confirmation's id. Pass it to `WatchConfirmation`, and to
+  // `CancelConfirmation` to end this confirmation.
   string id = 1;
-  // Seconds the confirmation waits for a press.
+  // The seconds that the confirmation waits for a press.
   uint32 seconds = 2;
 }
 
 message WatchConfirmationRequest {
+  // The id from `StartConfirmationResponse.id`.
   string id = 1;
 }
 
 message CancelConfirmationRequest {
-  // The confirmation to end. Empty: whichever one waits (needs a session).
+  // The id of the confirmation to end. When it is empty, the call ends
+  // whichever confirmation waits, and needs a session.
   string id = 1;
 }
 
 message CancelConfirmationResponse {}
 
+// How a confirmation stands.
 enum ConfirmationState {
   CONFIRMATION_STATE_UNSPECIFIED = 0;
-  // The ring shows the confirm pattern; nobody pressed Action yet.
+  // The ring shows the confirm pattern, and nobody pressed the Action button
+  // yet.
   CONFIRMATION_STATE_WAITING = 1;
-  // Action was pressed; the message carries the grant.
+  // Someone pressed the Action button. The message carries the grant.
   CONFIRMATION_STATE_CONFIRMED = 2;
-  // Nobody pressed it in time.
+  // Nobody pressed the Action button in time.
   CONFIRMATION_STATE_EXPIRED = 3;
-  // The browser that asked, or a signed-in owner, stopped it.
+  // The browser that asked, or a signed-in owner, stopped the confirmation with
+  // `CancelConfirmation`.
   CONFIRMATION_STATE_CANCELED = 4;
 }
 
 message WatchConfirmationResponse {
+  // How the confirmation stands. Every state but `CONFIRMATION_STATE_WAITING`
+  // ends the stream.
   ConfirmationState state = 1;
-  // Seconds left while waiting.
+  // The seconds left while the confirmation waits. It is 0 in the other states.
   uint32 seconds_left = 2;
-  // One-time grant, valid for 5 minutes (10 seconds for a recording), once:
-  // with CONFIRMED only.
+  // A one-time grant that is valid for 5 minutes, or 10 seconds for a recording
+  // or the debugging text. It is set with `CONFIRMATION_STATE_CONFIRMED` only.
   string grant = 3;
 }
 
 message RecordAudioRequest {
-  // From a RECORDING confirmation this session asked for.
+  // The grant of a `CONFIRMATION_PURPOSE_RECORDING` confirmation that this
+  // session asked for.
   string grant = 1;
-  // 1 to 30.
+  // The length of the recording in seconds, 1 to 30.
   uint32 seconds = 2;
 }
 
-// The signals of a recording. Each arrives in its own chunks, in order, at
-// 16 kHz from the start of the recording; the streams start within tens of
-// milliseconds of each other but are not aligned to the sample.
+// The signals of a recording. Each arrives in its own chunks, in order, at 16
+// kHz from the start of the recording. The streams start within tens of
+// milliseconds of each other and aren't aligned to the sample.
 enum AudioSource {
   AUDIO_SOURCE_UNSPECIFIED = 0;
-  // What the wake word and the request get, after pinnad's gain: s16le mono.
+  // What the wake word and the request get, after the gain of `pinnad`: signed
+  // 16-bit little-endian, mono.
   AUDIO_SOURCE_HEARD = 1;
-  // The capture node's lanes as the codec delivers them: s24le, interleaved,
-  // RecordingStarted.lanes of them.
+  // The capture node's lanes as the codec delivers them: signed 24-bit
+  // little-endian, interleaved, `RecordingStarted.lanes` of them.
   AUDIO_SOURCE_LANES = 2;
-  // The echo canceller's output before pinnad's gain: s16le mono.
+  // The echo canceller's output before the gain of `pinnad`: signed 16-bit
+  // little-endian, mono.
   AUDIO_SOURCE_BEFORE_GAIN = 3;
-  // The echo reference, as the echo canceller gets it: s16le mono.
+  // The echo reference, as the echo canceller gets it: signed 16-bit
+  // little-endian, mono.
   AUDIO_SOURCE_REFERENCE = 4;
 }
 
 message RecordAudioResponse {
   oneof event {
-    // First: what follows.
+    // The first message: what follows.
     RecordingStarted started = 1;
+    // A chunk of audio from one source.
     RecordingChunk chunk = 2;
-    // Last.
+    // The last message: why the recording ended.
     RecordingEnded ended = 3;
   }
 }
 
+// What a recording carries.
 message RecordingStarted {
+  // The sample rate of every source, in Hz.
   uint32 sample_rate = 1;
+  // The length of the recording, in seconds.
   uint32 seconds = 2;
-  // LANES, BEFORE_GAIN and REFERENCE follow too: the Echo's PipeWire graph.
-  // Otherwise HEARD alone.
+  // `AUDIO_SOURCE_LANES`, `AUDIO_SOURCE_BEFORE_GAIN` and
+  // `AUDIO_SOURCE_REFERENCE` follow too, on the Echo's PipeWire graph.
+  // Otherwise `AUDIO_SOURCE_HEARD` comes alone.
   bool debug = 3;
-  // How many lanes LANES has; 0 without `debug`.
+  // How many lanes `AUDIO_SOURCE_LANES` has. It is 0 without `debug`.
   uint32 lanes = 4;
 }
 
+// A chunk of audio from one source.
 message RecordingChunk {
+  // The signal that the chunk belongs to.
   AudioSource source = 1;
+  // The samples, in the format of `source`.
   bytes data = 2;
 }
 
+// Why a recording ended.
 enum RecordingEnd {
   RECORDING_END_UNSPECIFIED = 0;
+  // The recording reached its length.
   RECORDING_END_TIME_UP = 1;
-  // StopRecording, from this dashboard or another.
+  // `StopRecording` ended it, from this dashboard or another.
   RECORDING_END_STOPPED = 2;
   // The microphones were muted.
   RECORDING_END_MUTED = 3;
   // The caller fell more than 2 seconds behind.
   RECORDING_END_FELL_BEHIND = 4;
-  // A capture stream failed; the message says which.
+  // A capture stream failed. `RecordingEnded.message` says which.
   RECORDING_END_FAILED = 5;
 }
 
+// The end of a recording.
 message RecordingEnded {
+  // Why the recording ended.
   RecordingEnd reason = 1;
   // One sentence for the owner.
   string message = 2;
@@ -1575,21 +2045,25 @@ message StopRecordingRequest {}
 
 message StopRecordingResponse {}
 
+// What a token opens.
 enum TokenKind {
   TOKEN_KIND_UNSPECIFIED = 0;
-  // Reads /metrics.
+  // Reads `/metrics`.
   TOKEN_KIND_METRICS = 1;
-  // Opens /mcp.
+  // Opens `/mcp`.
   TOKEN_KIND_AGENT = 2;
 }
 
 message CreateTokenRequest {
+  // Which token to create.
   TokenKind kind = 1;
 }
 
 message CreateTokenResponse {
-  // Shown once: only its SHA-256 is kept.
+  // The new token. The response shows it once: the satellite keeps only its
+  // SHA-256.
   string token = 1;
+  // The `Security` state after the change.
   Security security = 2;
 }
 
@@ -1612,11 +2086,13 @@ message SignOutEverywhereResponse {
 }
 
 message StartDebuggingRequest {
-  // 15, 60 or 480. The audio levels and what was said stop after 60 at most.
+  // How long debugging runs: 15, 60 or 480. The audio levels and what was said
+  // stop after 60 minutes at most.
   uint32 minutes = 1;
-  // Record the audio levels. Needs a password and a session.
+  // Records the audio levels. It needs a dashboard password and a session.
   bool levels = 2;
-  // The grant of a DEBUGGING_TEXT confirmation; empty records no text.
+  // The grant of a `CONFIRMATION_PURPOSE_DEBUGGING_TEXT` confirmation that this
+  // session asked for. When it is empty, debugging records no text.
   string text_grant = 3;
 }
 
@@ -1630,129 +2106,229 @@ message WatchTimelineRequest {}
 
 message WatchTimelineResponse {
   oneof item {
+    // Whether debugging runs and what it records.
     TimelineState state = 1;
+    // New entries.
     TimelineBatch batch = 2;
   }
 }
 
-// Whether debugging runs and what it records. Sent first, and again at every
-// change.
+// Whether debugging runs and what it records. The stream sends it first, and
+// again at every change.
 message TimelineState {
+  // Debugging runs.
   bool on = 1;
-  // Unix milliseconds when each part stops; 0 = not recorded.
+  // When debugging stops, in milliseconds since the Unix epoch. It is 0 when
+  // debugging is off.
   uint64 until_unix_ms = 2;
+  // When the audio levels stop, in milliseconds since the Unix epoch. It is 0
+  // when they are not recorded.
   uint64 levels_until_unix_ms = 3;
+  // When the recording of what was said stops, in milliseconds since the Unix
+  // epoch. It is 0 when it is not recorded.
   uint64 text_until_unix_ms = 4;
-  // The length of a level bucket, 100.
+  // The length of one bucket of audio levels, in milliseconds: 100.
   uint32 bucket_ms = 5;
   // The page drops what it holds: debugging was stopped or the sessions ended.
   bool cleared = 6;
-  // The satellite's clock, to line the page's clock up with it.
+  // The satellite's clock, in milliseconds since the Unix epoch, to line the
+  // page's clock up with it.
   uint64 now_unix_ms = 7;
-  // How long entries are kept, 600.
+  // How long the satellite keeps entries after they ended, in seconds: 600.
   uint32 keep_seconds = 8;
 }
 
-// New entries. A request is sent whole at each change and replaces the one
-// with the same id.
+// New entries of the timeline. A request arrives whole at each change and
+// replaces the one with the same id.
 message TimelineBatch {
+  // Events.
   repeated TimelineEvent events = 1;
+  // Requests that the satellite sent to a service.
   repeated TimelineRequest requests = 2;
+  // Audio levels.
   repeated TimelineLevels levels = 3;
 }
 
+// What an event of the timeline is. `TimelineEvent.detail` says more.
 enum TimelineEventKind {
   TIMELINE_EVENT_KIND_UNSPECIFIED = 0;
+  // The phase changed. `TimelineEvent.phase` is the new phase.
   TIMELINE_EVENT_KIND_PHASE = 1;
+  // The microphones were muted.
   TIMELINE_EVENT_KIND_MUTED = 2;
+  // The microphones were unmuted.
   TIMELINE_EVENT_KIND_UNMUTED = 3;
+  // The wake word detector woke the satellite. `detail` is the phrase, followed
+  // by "(wake word off)" when detection was switched off.
   TIMELINE_EVENT_KIND_WAKE = 4;
+  // Speech scored at least 0.20 without waking the satellite. `detail` is the
+  // phrase, followed by "(wake word off)" when detection was switched off.
   TIMELINE_EVENT_KIND_NEAR_MISS = 5;
+  // An event of a voice assistant run. `detail` is the event's type, and `run`
+  // is a standalone run's id.
   TIMELINE_EVENT_KIND_RUN = 6;
+  // The satellite heard the end of the request's speech.
   TIMELINE_EVENT_KIND_END_OF_SPEECH = 7;
+  // A request, a reply or an announcement was cut short. `detail` says by what,
+  // such as the wake word, the Action button, mute or Home Assistant.
   TIMELINE_EVENT_KIND_INTERRUPTED = 8;
+  // A request failed. `detail` says why.
   TIMELINE_EVENT_KIND_ERROR = 9;
+  // Home Assistant sent a voice event. `detail` is the event's type, without
+  // its data.
   TIMELINE_EVENT_KIND_HOME_ASSISTANT = 10;
+  // A stage of a standalone run took time. `detail` names it: `speech-to-text`,
+  // `model`, `text-to-speech` or `tool` and the tool's name. `end_unix_ms` says
+  // when it ended.
   TIMELINE_EVENT_KIND_STAGE = 11;
+  // The mode changed. `detail` is `Home Assistant` or `standalone`.
   TIMELINE_EVENT_KIND_MODE = 12;
+  // The wake word setting changed. `detail` is `on`, `off`, or `words:`
+  // followed by the phrases of the active words.
   TIMELINE_EVENT_KIND_WAKE_WORD = 13;
+  // A calibration started or ended. `detail` is `started` or `ended`.
   TIMELINE_EVENT_KIND_CALIBRATION = 14;
+  // The state of the microphone capture changed. `detail` is `processed
+  // stream`, `raw lanes, without echo cancellation`, `starting` or `stopped`.
   TIMELINE_EVENT_KIND_MICROPHONE = 15;
 }
 
+// Something that happened, or a stage that ran.
 message TimelineEvent {
+  // When it happened, in milliseconds since the Unix epoch.
   uint64 unix_ms = 1;
+  // What it is.
   TimelineEventKind kind = 2;
-  // Words for the page: a milestone, a cause, a Home Assistant event, a
-  // stage, a word or a mode.
+  // Words for the page: a milestone, a cause, a Home Assistant event, a stage,
+  // a word or a mode. What it holds depends on `kind`.
   string detail = 3;
-  // For PHASE.
+  // With `TIMELINE_EVENT_KIND_PHASE`: the new phase.
   Phase phase = 4;
-  // For WAKE and NEAR_MISS.
+  // With `TIMELINE_EVENT_KIND_WAKE` and `TIMELINE_EVENT_KIND_NEAR_MISS`: the
+  // detector's peak score, 0 to 1.
   float score = 5;
+  // With `TIMELINE_EVENT_KIND_WAKE` and `TIMELINE_EVENT_KIND_NEAR_MISS`: the
+  // score that a wake needed, 0 to 1.
   float threshold = 6;
+  // With `TIMELINE_EVENT_KIND_WAKE` and `TIMELINE_EVENT_KIND_NEAR_MISS`: the
+  // level of the audio, in dBFS.
   float level_dbfs = 7;
+  // With `TIMELINE_EVENT_KIND_WAKE` and `TIMELINE_EVENT_KIND_NEAR_MISS`: the
+  // gain that `pinnad` applied, in dB.
   float gain_db = 8;
-  // For STAGE: when it ended; 0 for an instant.
+  // With `TIMELINE_EVENT_KIND_STAGE`: when the stage ended, in milliseconds
+  // since the Unix epoch. It is 0 for an instant.
   uint64 end_unix_ms = 9;
-  // A standalone run's id; 0 otherwise.
+  // A standalone run's id. It is 0 otherwise.
   uint64 run = 10;
 }
 
+// What a request is for.
 enum TimelineRequestKind {
   TIMELINE_REQUEST_KIND_UNSPECIFIED = 0;
+  // A request to a service that standalone mode uses for speech-to-text, the
+  // brain or text-to-speech.
   TIMELINE_REQUEST_KIND_PROVIDER = 1;
+  // A request to an MCP server.
   TIMELINE_REQUEST_KIND_MCP = 2;
+  // A request that a tool makes.
   TIMELINE_REQUEST_KIND_TOOL = 3;
+  // A request that fetches media to play.
   TIMELINE_REQUEST_KIND_MEDIA = 4;
+  // A request to another member of the satellite group.
   TIMELINE_REQUEST_KIND_GROUP = 5;
 }
 
+// How a request ended, or that it has not.
 enum TimelineOutcome {
+  // The request is still open.
   TIMELINE_OUTCOME_OPEN = 0;
+  // The request finished.
   TIMELINE_OUTCOME_DONE = 1;
   // The caller stopped reading before the end.
   TIMELINE_OUTCOME_DROPPED = 2;
+  // The request timed out.
   TIMELINE_OUTCOME_TIMEOUT = 3;
+  // The satellite couldn't connect to the service.
   TIMELINE_OUTCOME_UNREACHABLE = 4;
+  // The TLS connection failed.
   TIMELINE_OUTCOME_TLS = 5;
+  // The exchange failed in another way.
   TIMELINE_OUTCOME_PROTOCOL = 6;
 }
 
+// A request that the satellite sent to a service while debugging ran.
 message TimelineRequest {
+  // The request's id. A later message with the same id replaces this one.
   uint64 id = 1;
+  // What the request is for.
   TimelineRequestKind kind = 2;
+  // The HTTP method.
   string method = 3;
-  // Cut as ADR 0036 says: no query, and only the host for media and MCP.
+  // The address, without userinfo and without headers. The query is replaced by
+  // `?…`. For `TIMELINE_REQUEST_KIND_MEDIA` and `TIMELINE_REQUEST_KIND_MCP`,
+  // the path is replaced by `/…` too, because tokens live there.
   string url = 4;
+  // When the request started, in milliseconds since the Unix epoch.
   uint64 start_unix_ms = 5;
+  // The HTTP status code. It is 0 until a response arrives.
   uint32 status = 6;
+  // When the response arrived, in milliseconds since the Unix epoch. It is 0
+  // until then.
   uint64 response_unix_ms = 7;
+  // When the first byte of the body arrived, in milliseconds since the Unix
+  // epoch. It is 0 until then.
   uint64 first_body_unix_ms = 8;
-  // 0 while open.
+  // When the request ended, in milliseconds since the Unix epoch. It is 0 while
+  // the request is open.
   uint64 end_unix_ms = 9;
+  // The bytes that the satellite sent in the request body. It is unset when the
+  // size isn't known.
   optional uint64 bytes_out = 10;
+  // The bytes that the satellite received in the response body so far.
   uint64 bytes_in = 11;
+  // How the request ended.
   TimelineOutcome outcome = 12;
-  // Only while what was said is recorded.
+  // The text that the satellite sent, with keys masked. It is empty unless what
+  // was said is recorded.
   string body_out = 13;
+  // The text that the satellite received, with keys masked. It is empty unless
+  // what was said is recorded.
   string body_in = 14;
 }
 
-// Consecutive buckets from start_unix_ms, bucket_ms apart. NaN = nothing was
-// computed then.
+// The audio levels of consecutive buckets, from `start_unix_ms`,
+// `TimelineState.bucket_ms` apart. A value that is NaN means that nothing was
+// computed then. A message holds a run of buckets with the same wake words and
+// threshold.
 message TimelineLevels {
+  // When the first bucket starts, in milliseconds since the Unix epoch.
   uint64 start_unix_ms = 1;
+  // The level of the echo canceller's output before the gain of `pinnad`, in
+  // dBFS, for each bucket. The floor is -120.
   repeated float before_gain_dbfs = 2;
+  // The level after the gain of `pinnad`, which is what the wake word hears, in
+  // dBFS, for each bucket. The floor is -120.
   repeated float after_gain_dbfs = 3;
+  // The gain that `pinnad` applied, in dB, for each bucket.
   repeated float gain_db = 4;
+  // The level of the speaker's output, in dBFS, for each bucket. The floor is
+  // -120.
   repeated float speaker_dbfs = 5;
+  // Whether any block of the bucket had speech in it, for each bucket.
   repeated bool speech = 6;
+  // The wake words that the detector listened for in these buckets. It is empty
+  // when it listened for none.
   repeated TimelineWord words = 7;
 }
 
+// A wake word that the detector listened for, with its scores.
 message TimelineWord {
+  // The word's name, such as `alexa`.
   string name = 1;
+  // The threshold that the detector applied, 0 to 1.
   float threshold = 2;
+  // The word's highest score in each bucket, 0 to 1. A value that is NaN means
+  // that nothing was computed then.
   repeated float scores = 3;
 }

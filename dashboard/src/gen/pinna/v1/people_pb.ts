@@ -19,7 +19,7 @@ export const file_pinna_v1_people: GenFile = /*@__PURE__*/
  */
 export type EveryoneElse = Message<"pinna.v1.EveryoneElse"> & {
   /**
-   * Extra instructions for the brain, at most Limits.max_instructions
+   * Extra instructions for the brain, at most `Limits.max_instructions`
    * characters.
    *
    * @generated from field: string instructions = 1;
@@ -27,7 +27,7 @@ export type EveryoneElse = Message<"pinna.v1.EveryoneElse"> & {
   instructions: string;
 
   /**
-   * Goes up with every change; edits name the revision they were made on.
+   * Goes up with every change. An edit names the revision it was made on.
    *
    * @generated from field: uint64 revision = 2;
    */
@@ -55,7 +55,7 @@ export type Person = Message<"pinna.v1.Person"> & {
   id: string;
 
   /**
-   * At most Limits.max_name characters. The "Last speaker" entity in Home
+   * At most `Limits.max_name` characters. The **Last speaker** entity in Home
    * Assistant shows it.
    *
    * @generated from field: string name = 2;
@@ -63,7 +63,7 @@ export type Person = Message<"pinna.v1.Person"> & {
   name: string;
 
   /**
-   * Extra instructions for the brain, at most Limits.max_instructions
+   * Extra instructions for the brain, at most `Limits.max_instructions`
    * characters.
    *
    * @generated from field: string instructions = 3;
@@ -71,7 +71,7 @@ export type Person = Message<"pinna.v1.Person"> & {
   instructions: string;
 
   /**
-   * Goes up with every change; edits name the revision they were made on.
+   * Goes up with every change. An edit names the revision it was made on.
    *
    * @generated from field: uint64 revision = 4;
    */
@@ -101,18 +101,20 @@ export const PersonSchema: GenMessage<Person> = /*@__PURE__*/
   messageDesc(file_pinna_v1_people, 1);
 
 /**
- * Whether recognition can run.
+ * Whether the satellite can recognize voices.
  *
  * @generated from message pinna.v1.Recognition
  */
 export type Recognition = Message<"pinna.v1.Recognition"> & {
   /**
+   * Whether the speaker model is loaded, and why not.
+   *
    * @generated from field: pinna.v1.RecognitionState state = 1;
    */
   state: RecognitionState;
 
   /**
-   * Why the model is unavailable, as a sentence; empty otherwise.
+   * Why the speaker model is unavailable, as a sentence. Empty otherwise.
    *
    * @generated from field: string reason = 2;
    */
@@ -133,21 +135,21 @@ export const RecognitionSchema: GenMessage<Recognition> = /*@__PURE__*/
  */
 export type Limits = Message<"pinna.v1.Limits"> & {
   /**
-   * The most people on the list.
+   * The most people on the list: 10.
    *
    * @generated from field: uint32 max_people = 1;
    */
   maxPeople: number;
 
   /**
-   * The most characters of extra instructions in a profile.
+   * The most characters of extra instructions in a profile: 1,000.
    *
    * @generated from field: uint32 max_instructions = 2;
    */
   maxInstructions: number;
 
   /**
-   * The most characters in a name.
+   * The most characters in a name: 40.
    *
    * @generated from field: uint32 max_name = 3;
    */
@@ -179,21 +181,29 @@ export const GetPeopleRequestSchema: GenMessage<GetPeopleRequest> = /*@__PURE__*
  */
 export type GetPeopleResponse = Message<"pinna.v1.GetPeopleResponse"> & {
   /**
+   * The profile for everyone who isn't on the list.
+   *
    * @generated from field: pinna.v1.EveryoneElse everyone_else = 1;
    */
   everyoneElse?: EveryoneElse | undefined;
 
   /**
+   * The people on the list.
+   *
    * @generated from field: repeated pinna.v1.Person people = 2;
    */
   people: Person[];
 
   /**
+   * Whether the satellite can recognize voices now.
+   *
    * @generated from field: pinna.v1.Recognition recognition = 3;
    */
   recognition?: Recognition | undefined;
 
   /**
+   * What the satellite accepts.
+   *
    * @generated from field: pinna.v1.Limits limits = 4;
    */
   limits?: Limits | undefined;
@@ -211,27 +221,31 @@ export const GetPeopleResponseSchema: GenMessage<GetPeopleResponse> = /*@__PURE_
  */
 export type SetPersonRequest = Message<"pinna.v1.SetPersonRequest"> & {
   /**
-   * Empty adds a person.
+   * The person to change. Empty adds a person.
    *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * The revision the edit was made on; ignored when adding.
+   * The revision the edit was made on. Ignored when adding.
    *
    * @generated from field: uint64 revision = 2;
    */
   revision: bigint;
 
   /**
-   * Unique among the people, ignoring case, and not "Everyone else".
+   * At most `Limits.max_name` characters, unique among the people, ignoring
+   * case, and not "Everyone else".
    *
    * @generated from field: string name = 3;
    */
   name: string;
 
   /**
+   * Extra instructions for the brain, at most `Limits.max_instructions`
+   * characters.
+   *
    * @generated from field: string instructions = 4;
    */
   instructions: string;
@@ -268,6 +282,8 @@ export const SetPersonResponseSchema: GenMessage<SetPersonResponse> = /*@__PURE_
  */
 export type DeletePersonRequest = Message<"pinna.v1.DeletePersonRequest"> & {
   /**
+   * The person to remove.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
@@ -298,6 +314,9 @@ export const DeletePersonResponseSchema: GenMessage<DeletePersonResponse> = /*@_
  */
 export type SetEveryoneElseRequest = Message<"pinna.v1.SetEveryoneElseRequest"> & {
   /**
+   * Extra instructions for the brain, at most `Limits.max_instructions`
+   * characters.
+   *
    * @generated from field: string instructions = 1;
    */
   instructions: string;
@@ -322,6 +341,8 @@ export const SetEveryoneElseRequestSchema: GenMessage<SetEveryoneElseRequest> = 
  */
 export type SetEveryoneElseResponse = Message<"pinna.v1.SetEveryoneElseResponse"> & {
   /**
+   * The profile as saved.
+   *
    * @generated from field: pinna.v1.EveryoneElse everyone_else = 1;
    */
   everyoneElse?: EveryoneElse | undefined;
@@ -339,12 +360,14 @@ export const SetEveryoneElseResponseSchema: GenMessage<SetEveryoneElseResponse> 
  */
 export type EnrollRequest = Message<"pinna.v1.EnrollRequest"> & {
   /**
+   * The person whose voice to record.
+   *
    * @generated from field: string id = 1;
    */
   id: string;
 
   /**
-   * From a confirmation with the purpose ENROLL.
+   * From a confirmation with `CONFIRMATION_PURPOSE_ENROLL`.
    *
    * @generated from field: string grant = 2;
    */
@@ -375,7 +398,7 @@ export type EnrollEvent = Message<"pinna.v1.EnrollEvent"> & {
     case: "started";
   } | {
     /**
-     * About every 200 ms while it listens.
+     * About every 200 ms while the satellite listens.
      *
      * @generated from field: pinna.v1.EnrollProgress progress = 2;
      */
@@ -408,6 +431,8 @@ export const EnrollEventSchema: GenMessage<EnrollEvent> = /*@__PURE__*/
   messageDesc(file_pinna_v1_people, 13);
 
 /**
+ * The enrollment has started.
+ *
  * @generated from message pinna.v1.EnrollStarted
  */
 export type EnrollStarted = Message<"pinna.v1.EnrollStarted"> & {
@@ -427,11 +452,13 @@ export const EnrollStartedSchema: GenMessage<EnrollStarted> = /*@__PURE__*/
   messageDesc(file_pinna_v1_people, 14);
 
 /**
+ * How the enrollment is going.
+ *
  * @generated from message pinna.v1.EnrollProgress
  */
 export type EnrollProgress = Message<"pinna.v1.EnrollProgress"> & {
   /**
-   * How much it has heard.
+   * How much the satellite has heard.
    *
    * @generated from field: float seconds_heard = 1;
    */
@@ -445,7 +472,7 @@ export type EnrollProgress = Message<"pinna.v1.EnrollProgress"> & {
   secondsOfSpeech: number;
 
   /**
-   * The level of the last 200 ms in dBFS.
+   * The level of the last 200 ms, in dBFS.
    *
    * @generated from field: float level_dbfs = 3;
    */
@@ -460,23 +487,27 @@ export const EnrollProgressSchema: GenMessage<EnrollProgress> = /*@__PURE__*/
   messageDesc(file_pinna_v1_people, 15);
 
 /**
+ * The voiceprint is saved.
+ *
  * @generated from message pinna.v1.EnrollDone
  */
 export type EnrollDone = Message<"pinna.v1.EnrollDone"> & {
   /**
-   * The person as saved, as GetPeople shows them.
+   * The person as saved, as `GetPeople` shows them.
    *
    * @generated from field: pinna.v1.Person person = 1;
    */
   person?: Person | undefined;
 
   /**
+   * How much speech the voiceprint was made from.
+   *
    * @generated from field: float seconds_of_speech = 2;
    */
   secondsOfSpeech: number;
 
   /**
-   * The ids of the people whose voiceprints are close to this one: the
+   * The ids of the people whose voiceprints are close to this one, so the
    * satellite may mix them up.
    *
    * @generated from field: repeated string close_to = 3;
@@ -492,17 +523,20 @@ export const EnrollDoneSchema: GenMessage<EnrollDone> = /*@__PURE__*/
   messageDesc(file_pinna_v1_people, 16);
 
 /**
+ * The enrollment saved nothing. An earlier voiceprint is kept.
+ *
  * @generated from message pinna.v1.EnrollFailed
  */
 export type EnrollFailed = Message<"pinna.v1.EnrollFailed"> & {
   /**
+   * Why the enrollment failed.
+   *
    * @generated from field: pinna.v1.EnrollFailure reason = 1;
    */
   reason: EnrollFailure;
 
   /**
-   * One sentence for the owner: the cause and what to do. Nothing was saved,
-   * and an earlier voiceprint is kept.
+   * One sentence for the owner: the cause and what to do.
    *
    * @generated from field: string message = 2;
    */
@@ -535,8 +569,8 @@ export enum VoiceState {
   NONE = 1,
 
   /**
-   * The voiceprint is from the installed model and the current microphone
-   * processing.
+   * The voiceprint is from the installed speaker model and the current
+   * microphone processing.
    *
    * @generated from enum value: VOICE_STATE_ENROLLED = 2;
    */
@@ -613,6 +647,8 @@ export const RecognitionStateSchema: GenEnum<RecognitionState> = /*@__PURE__*/
   enumDesc(file_pinna_v1_people, 1);
 
 /**
+ * Why an enrollment saved nothing.
+ *
  * @generated from enum pinna.v1.EnrollFailure
  */
 export enum EnrollFailure {
@@ -629,11 +665,16 @@ export enum EnrollFailure {
   TOO_SHORT = 1,
 
   /**
+   * The speech was too quiet. Stand within 1 m of the satellite.
+   *
    * @generated from enum value: ENROLL_FAILURE_TOO_QUIET = 2;
    */
   TOO_QUIET = 2,
 
   /**
+   * Part of the speech was at full volume. Speak more softly or stand farther
+   * away.
+   *
    * @generated from enum value: ENROLL_FAILURE_CLIPPED = 3;
    */
   CLIPPED = 3,
@@ -646,8 +687,8 @@ export enum EnrollFailure {
   INCONSISTENT = 4,
 
   /**
-   * Muting, a press of Action, an announcement, an alarm, the person's
-   * removal or pinnad stopping ended it.
+   * Muting, a press of the Action button, an announcement, an alarm, the
+   * person's removal or `pinnad` stopping ended it.
    *
    * @generated from enum value: ENROLL_FAILURE_ENDED = 5;
    */
@@ -676,20 +717,34 @@ export const EnrollFailureSchema: GenEnum<EnrollFailure> = /*@__PURE__*/
 
 /**
  * The people the satellite recognizes by voice (ADR 0038): their names, the
- * extra instructions each one gets, and the state of their voiceprints. Served
- * with the dashboard, behind the same sign-in as AssistantService.
+ * extra instructions each one gets, and the state of their voiceprints. The
+ * dashboard's **Voice & sound > People** page uses it. The satellite serves it
+ * on port 80 with the dashboard, behind the same sign-in as
+ * `AssistantService`, in either mode. Voiceprints never leave the satellite:
+ * no response carries one.
  *
- * Voiceprints never leave the satellite: no response carries one.
- *
- * An edit is refused with INVALID_ARGUMENT when it is wrong in itself, and
- * ABORTED when it names a revision that changed meanwhile. Every refusal is
- * one sentence for the owner, and a refused edit changes nothing.
+ * A refused change changes nothing. Its message is one sentence for the
+ * owner, with one of these codes:
+ * - `invalid_argument`: the request is wrong in itself, for example an empty
+ *   name, a name used by another person or by Everyone else, a name over 40
+ *   characters or instructions over 1,000.
+ * - `aborted`: the request names a `revision` that changed meanwhile, or a
+ *   person who was removed meanwhile. Read the list again with `GetPeople`,
+ *   then retry.
+ * - `failed_precondition`: the satellite refuses now, for example an
+ *   enrollment while the microphones are off or the satellite isn't idle.
+ * - `not_found`: the person isn't on the list.
+ * - `permission_denied`: the `grant` of `Enroll` has expired, was already
+ *   used or belongs to another session.
+ * - `unavailable`: the speaker model can't be loaded, or the satellite can't
+ *   enroll voices.
  *
  * @generated from service pinna.v1.PeopleService
  */
 export const PeopleService: GenService<{
   /**
-   * Everyone else, the people, the state of recognition and the limits.
+   * Returns Everyone else, the people, whether the satellite can recognize
+   * voices now, and the limits.
    *
    * @generated from rpc pinna.v1.PeopleService.GetPeople
    */
@@ -699,7 +754,9 @@ export const PeopleService: GenService<{
     output: typeof GetPeopleResponseSchema;
   },
   /**
-   * Add a person, or change a person's name and extra instructions.
+   * Adds a person, or changes a person's name and extra instructions, and
+   * returns the person as saved. Past `Limits.max_people`, adding fails with
+   * `invalid_argument`.
    *
    * @generated from rpc pinna.v1.PeopleService.SetPerson
    */
@@ -709,8 +766,9 @@ export const PeopleService: GenService<{
     output: typeof SetPersonResponseSchema;
   },
   /**
-   * Remove a person and their voiceprint. A request that is running keeps
-   * the profile it started with.
+   * Removes a person and their voiceprint. An `id` that isn't on the list
+   * succeeds and changes nothing. A request that is running keeps the profile
+   * it started with.
    *
    * @generated from rpc pinna.v1.PeopleService.DeletePerson
    */
@@ -720,7 +778,8 @@ export const PeopleService: GenService<{
     output: typeof DeletePersonResponseSchema;
   },
   /**
-   * Change the extra instructions of everyone who isn't a person on the list.
+   * Changes the extra instructions of everyone who isn't on the list, and
+   * returns them.
    *
    * @generated from rpc pinna.v1.PeopleService.SetEveryoneElse
    */
@@ -730,14 +789,19 @@ export const PeopleService: GenService<{
     output: typeof SetEveryoneElseResponseSchema;
   },
   /**
-   * Record a person's voice for 30 seconds and keep its voiceprint. The
-   * person stands at the satellite and has pressed Action for a confirmation
-   * with the purpose ENROLL; the grant it gave starts this call. The audio
-   * stays on the satellite and is kept only in memory. The call is refused
-   * with FAILED_PRECONDITION and a sentence while the microphones are muted,
-   * a calibration, a recording or another enrollment runs, or the satellite
-   * isn't idle, and with NOT_FOUND for a person who isn't on the list. The
-   * stream ends with `done` or `failed`; ending the call stores nothing.
+   * Records a person's voice for 30 seconds and keeps its voiceprint. The
+   * `grant` comes from a `StartConfirmation` with
+   * `CONFIRMATION_PURPOSE_ENROLL` that a press of the Action button
+   * confirmed, so the person enrolling is at the satellite. The audio stays on
+   * the satellite, in memory only. The stream sends `started`, then `progress`
+   * about every 200 ms, and ends with `done` or `failed`. Ending the call
+   * stores nothing, and neither does `StopRecording` from another browser,
+   * which ends a running enrollment. Fails with `failed_precondition` while
+   * the microphones are off, a calibration, a recording or another enrollment
+   * runs, or the satellite isn't idle, with `not_found` for a person who isn't
+   * on the list, with `permission_denied` for a grant that has expired, was
+   * already used or belongs to another session, and with `unavailable` while
+   * the speaker model can't be loaded.
    *
    * @generated from rpc pinna.v1.PeopleService.Enroll
    */

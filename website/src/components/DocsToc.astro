@@ -127,7 +127,8 @@ const items = headings.filter(
 
   @media (min-width: 1280px) {
     [data-toc] {
-      max-height: calc(100dvh - 4.5rem);
+      /* The layout sets the space between the header and the end of the page. */
+      max-height: calc(var(--docs-rail-height, 100dvh - 3.5rem) - 1rem);
       overflow-y: auto;
     }
   }

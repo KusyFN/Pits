@@ -113,12 +113,12 @@ const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
   </header>
 
   <div class="mx-auto max-w-[88rem] px-4 lg:px-6">
-    <div class="lg:flex lg:gap-10">
+    <div class="lg:flex lg:gap-10" data-docs-row>
       <aside id="docs-nav" class="hidden lg:block lg:w-60 lg:shrink-0">
         <!-- Scrolls on its own: the menu is longer than a laptop screen, and the page's
              end shouldn't be the only way to reach its last entries. -->
         <div
-          class="py-6 lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          class="py-6 lg:sticky lg:top-14 lg:max-h-[var(--docs-rail-height,calc(100dvh-3.5rem))] lg:overflow-y-auto lg:overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           <div class="mb-5 sm:hidden">
             <DocsVersionMenu versions={versions} placement="nav" />
@@ -221,6 +221,32 @@ const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
   </div>
 
   <script>
+    // The sidebars stick below the header, as tall as the window. At the end
+    // of a page the footer comes up, and the end of the page pushes a sticky
+    // box that tall up with it: its top went under the header, out of reach.
+    // They get the height between the header and the end of the page instead.
+    const row = document.querySelector<HTMLElement>("[data-docs-row]");
+    const header = document.querySelector<HTMLElement>("header");
+    if (row && header) {
+      let queued = false;
+      const fit = () => {
+        queued = false;
+        const bottom = Math.min(window.innerHeight, row.getBoundingClientRect().bottom);
+        const height = Math.max(0, bottom - header.getBoundingClientRect().bottom);
+        row.style.setProperty("--docs-rail-height", `${Math.round(height)}px`);
+      };
+      const queue = () => {
+        if (!queued) {
+          queued = true;
+          requestAnimationFrame(fit);
+        }
+      };
+      window.addEventListener("scroll", queue, { passive: true });
+      window.addEventListener("resize", queue);
+      new ResizeObserver(queue).observe(row);
+      fit();
+    }
+
     const nav = document.getElementById("docs-nav");
     const toggle = document.getElementById("docs-nav-toggle");
     const menuIcon = document.getElementById("docs-nav-icon-menu");

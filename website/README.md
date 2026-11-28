@@ -17,7 +17,8 @@ npm run check      # astro check (types)
 ```
 
 The build runs `astro build` followed by `scripts/pagefind.mjs`, which indexes
-`dist/` and prefixes result URLs with the deploy base path.
+`dist/`: one index for the default docs and the rest of the site, and one for
+each other version of the docs.
 
 ## Where it is published
 
@@ -67,9 +68,11 @@ left out. Without a stable release tag, as in a shallow clone, `main` is at
 At build time `astro.config.mjs` reads the release tags, and copies each
 release's Markdown and diagrams out of git into `../build/docs-archive/`,
 where the `archive` content collection reads them. Today's layout renders
-every version. A version other than `/docs/` says which one it is, and stays
-out of search, the sitemap and search engines. A page that only `main` has
-redirects from `/docs/<page>/` to `/docs/next/<page>/`.
+every version, and each version has its own search index. A version other
+than `/docs/` says which one it is, and stays out of the sitemap and search
+engines. A page that only `main` has redirects from `/docs/<page>/` to
+`/docs/next/<page>/`, and `/docs/<stable tag>/<page>/` redirects to
+`/docs/<page>/`.
 
 To see a change to the docs, open it under `/docs/next/`.
 

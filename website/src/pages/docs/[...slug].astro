@@ -1,26 +1,63 @@
 ---
-import { getCollection, render } from "astro:content";
+import { getCollection, render, type CollectionEntry } from "astro:content";
 import DocsLayout from "../../layouts/DocsLayout.astro";
+import { versionDocHref } from "../../lib/site";
+import { DEFAULT, NEXT, hasPage, type DocsVersion } from "../../lib/versions";
+
+type Props =
+  | {
+      entry: CollectionEntry<"docs"> | CollectionEntry<"archive">;
+      slug: string;
+      version: DocsVersion;
+    }
+  | { redirect: string };
 
 export async function getStaticPaths() {
-  const entries = await getCollection("docs");
-  return entries.map((entry) => ({
-    params: { slug: entry.id === "index" ? undefined : entry.id },
-    props: { entry },
-  }));
+  const slugOf = (id: string) => (id === "index" ? "" : id);
+  const path = (prefix: string, slug: string) =>
+    [prefix, slug].filter(Boolean).join("/") || undefined;
+
+  const main = (await getCollection("docs")).map((entry) => {
+    const slug = slugOf(entry.id);
+    return { params: { slug: path(NEXT.prefix, slug) }, props: { entry, slug, version: NEXT } };
+  });
+  const releases = (await getCollection("archive")).map((entry) => {
+    const [tag, ...rest] = entry.id.split("/");
+    const slug = slugOf(rest.join("/"));
+    const version: DocsVersion = { tag, prefix: tag === DEFAULT.tag ? "" : tag };
+    return { params: { slug: path(version.prefix, slug) }, props: { entry, slug, version } };
+  });
+  // A page only main has: its default address leads on to the next docs, so
+  // that links to /docs/<page>/ keep working until the page is released.
+  const ahead = [];
+  if (DEFAULT !== NEXT) {
+    for (const { props } of main) {
+      if (!(await hasPage(DEFAULT, props.slug))) {
+        ahead.push({
+          params: { slug: props.slug },
+          props: { redirect: versionDocHref(props.slug, NEXT.prefix) },
+        });
+      }
+    }
+  }
+  return [...main, ...releases, ...ahead];
 }
 
-const { entry } = Astro.props;
-const { Content, headings } = await render(entry);
+const props = Astro.props;
+// 307: temporary, and Astro writes it without the delay it gives a 302.
+if ("redirect" in props) return Astro.redirect(props.redirect, 307);
 
-const slug = entry.id === "index" ? "" : entry.id;
-const file = `${entry.id}.md`;
+const { entry, slug, version } = props;
+const { Content, headings } = await render(entry);
+// Only main's pages can be edited.
+const file = version.tag ? undefined : `${entry.id}.md`;
 ---
 
 <DocsLayout
   title={entry.data.title}
   description={entry.data.description}
   slug={slug}
+  version={version}
   file={file}
   headings={headings}
 >

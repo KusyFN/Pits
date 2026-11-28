@@ -36,6 +36,9 @@ let pages = 0;
 for await (const file of htmlFiles(DIST)) {
   const rel = path.relative(DIST, file).split(path.sep).join("/");
   if (rel === "404.html") continue;
+  // Search finds the default docs; the next and older versions are read from
+  // the version menu.
+  if (/^docs\/(next|v\d[^/]*)\//.test(rel)) continue;
 
   const url = `${prefix}/${rel.replace(/index\.html$/, "")}`;
   const content = await readFile(file, "utf8");

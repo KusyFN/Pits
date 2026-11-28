@@ -1,10 +1,16 @@
 ---
 import Search from "./Search.astro";
-import { DOCS_NAV, docHref } from "../lib/site";
+import { DOCS_NAV, versionDocHref, type DocGroup } from "../lib/site";
 
-type Props = { current?: string };
+type Props = {
+  current?: string;
+  /** The sidebar's groups: today's, or an archived version's. */
+  nav?: DocGroup[];
+  /** The version the links go to: its path under /docs/ ("" for the default docs). */
+  prefix?: string;
+};
 
-const { current = "" } = Astro.props;
+const { current = "", nav = DOCS_NAV, prefix = "" } = Astro.props;
 ---
 
 <nav aria-label="Docs">
@@ -12,7 +18,7 @@ const { current = "" } = Astro.props;
 
   <div class="mt-6 space-y-7">
     {
-      DOCS_NAV.map(({ group, items }) => (
+      nav.map(({ group, items }) => (
         <div>
           <p class="eyebrow px-2">{group}</p>
           <ul class="mt-2 space-y-0.5">
@@ -21,7 +27,7 @@ const { current = "" } = Astro.props;
               return (
                 <li>
                   <a
-                    href={docHref(item.slug)}
+                    href={versionDocHref(item.slug, prefix)}
                     aria-current={active ? "page" : undefined}
                     class:list={[
                       "block rounded-sm px-2 py-1.5 text-sm transition-colors",

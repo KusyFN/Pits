@@ -100,6 +100,11 @@ export function docHref(slug: string): string {
   return slug === "" ? href("/docs/") : href(`/docs/${slug}/`);
 }
 
+/** A page in one version of the docs, by its path under /docs/ ("" for the default docs). */
+export function versionDocHref(slug: string, prefix = ""): string {
+  return prefix ? docHref(slug === "" ? prefix : `${prefix}/${slug}`) : docHref(slug);
+}
+
 export function docEditHref(file: string): string {
   return `${SITE.repo}/edit/main/website/src/content/docs/${file}`;
 }

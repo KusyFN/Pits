@@ -6,7 +6,11 @@ on:
     paths:
       - "website/**"
       - "design/**"
+      - "services/updates/withdrawn.json"
       - ".github/workflows/deploy-site.yml"
+  # A published release adds its docs to the version menu.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -19,12 +23,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A release runs on its tag, and the github-pages environment deploys only
+  # from main: run this workflow again on main.
+  redispatch:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run deploy-site.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          # The footer shows `git describe`, which needs the tags and history.
+          # The docs' versions come from the release tags and `git describe`,
+          # which need the tags and history.
           fetch-depth: 0
       - uses: actions/setup-node@v7
         with:

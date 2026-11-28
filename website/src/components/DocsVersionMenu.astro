@@ -1,0 +1,95 @@
+---
+// The docs version menu: the current docs, then each archived release. A
+// <details> with links, so it works without JavaScript; the script only
+// closes it on Escape or a click elsewhere. It sits in the docs header, and on
+// a phone, where the header has no room, at the top of the docs navigation.
+import { DOCS_VERSIONS, type VersionLink } from "../lib/versions";
+
+type Props = {
+  versions: VersionLink[];
+  /** "nav" opens the list in the page flow instead of over it. */
+  placement?: "header" | "nav";
+};
+
+const { versions, placement = "header" } = Astro.props;
+const active = versions.find((v) => v.active) ?? versions[0];
+const ahead = DOCS_VERSIONS.next.ahead;
+---
+
+{
+  versions.length === 1 ? (
+    <span class="text-ink-muted text-sm">{active.label}</span>
+  ) : (
+    <details class="docs-versions relative" data-docs-versions>
+      <summary class="pn-btn h-8 cursor-pointer list-none gap-1 px-2.5 text-sm [&::-webkit-details-marker]:hidden">
+        <span class="sr-only">Docs version: </span>
+        {active.label}
+        <svg
+          class="docs-versions-chevron text-ink-muted"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      <div
+        class:list={[
+          "border-line bg-surface-raised mt-1.5 rounded-md border p-1.5",
+          placement === "header" && "absolute top-full left-0 z-40 w-72 shadow-lg",
+        ]}
+      >
+        <ul>
+          {versions.map((v, i) => (
+            <li>
+              <a
+                href={v.href}
+                aria-current={v.active ? "page" : undefined}
+                class:list={[
+                  "block rounded-sm px-2.5 py-1.5 text-sm transition-colors",
+                  v.active
+                    ? "bg-signal-soft text-signal font-medium"
+                    : "text-ink hover:bg-surface-sunken",
+                ]}
+              >
+                {v.label}
+              </a>
+              {i === 0 && ahead && (
+                <p class="text-ink-muted px-2.5 pt-0.5 pb-2 text-caption">
+                  Ahead of {ahead}. The dashboard shows which version your
+                  satellite runs.
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  )
+}
+
+<script>
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>("[data-docs-versions]")) {
+    document.addEventListener("click", (event) => {
+      if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+      }
+    });
+  }
+</script>
+
+<style>
+  .docs-versions[open] .docs-versions-chevron {
+    transform: rotate(180deg);
+  }
+</style>

@@ -1,11 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import { satteri } from "@astrojs/markdown-satteri";
 import sitemap from "@astrojs/sitemap";
 import tailwindcss from "@tailwindcss/vite";
 
 import { SITE_BASE, SITE_URL } from "./site.config.mjs";
+import {
+  extractArchive,
+  newestStable,
+  nextVersion,
+  pickVersions,
+} from "./scripts/docs-archive.mjs";
 
 const base = SITE_BASE.replace(/\/+$/, "");
 
@@ -14,9 +21,9 @@ const base = SITE_BASE.replace(/\/+$/, "");
 const RELEASE_KEY = readFileSync(new URL("../keys/release.pub", import.meta.url), "utf8").trim();
 
 /**
- * The commit the site was built from, for the footer: `git describe` names
- * the nearest release tag, and the hash links to the commit. Outside a git
- * checkout the footer says "unknown".
+ * The commit the site was built from: the footer shows its hash, and the docs'
+ * version menu says which release `git describe` finds it on or ahead of.
+ * Outside a git checkout the footer says "unknown".
  */
 function git(...args) {
   try {
@@ -35,26 +42,93 @@ const SITE_VERSION = {
 };
 
 /**
+ * The released versions of the docs: each listed release's Markdown and
+ * diagrams, copied out of git for the `archive` collection. A withdrawn
+ * release is left out, as the update service leaves it out. The newest stable
+ * release is the default docs at /docs/, main is at /docs/next/, and the other
+ * releases are at /docs/<tag>/. Without a stable release, main is at /docs/.
+ */
+const REPO = fileURLToPath(new URL("..", import.meta.url));
+const ARCHIVE = fileURLToPath(new URL("../build/docs-archive/", import.meta.url));
+const WITHDRAWN = JSON.parse(
+  readFileSync(new URL("../services/updates/withdrawn.json", import.meta.url), "utf8"),
+);
+const ARCHIVED = pickVersions(git("tag", "--list", "v*").split("\n").filter(Boolean), WITHDRAWN);
+extractArchive(REPO, ARCHIVED, ARCHIVE);
+const STABLE = newestStable(ARCHIVED);
+const DOCS_VERSIONS = {
+  stable: STABLE,
+  next: nextVersion(SITE_VERSION.describe),
+  archived: ARCHIVED,
+};
+
+/** The release a Markdown file comes from ("v0.7.0"), or null for main. */
+function archivedVersion(fileURL) {
+  const file = fileURL ? fileURLToPath(fileURL) : "";
+  return file.startsWith(ARCHIVE) ? file.slice(ARCHIVE.length).split(/[\\/]/)[0] : null;
+}
+
+/** Where a Markdown file's version lives under /docs/: "" for the default docs, "next", or its tag. */
+function docsPrefix(fileURL) {
+  const version = archivedVersion(fileURL);
+  if (version) return version === STABLE ? "" : version;
+  return STABLE ? "next" : "";
+}
+
+/**
+ * A site-absolute link in the docs stays within its version
+ * ("/docs/flash/" -> "/docs/v0.6.0/flash/"); the rest of the site has only
+ * one version.
+ */
+function versionedPath(value, prefix) {
+  if (prefix && value.startsWith("/docs/")) {
+    return `/docs/${prefix}${value.slice("/docs".length)}`;
+  }
+  return value;
+}
+
+/**
+ * Search engines get the default docs. The sitemap leaves out the next and
+ * older versions, and the pages that only main has, whose default address
+ * leads on to the next docs.
+ */
+const pageNames = (dir) =>
+  readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3));
+const MAIN_ONLY = STABLE
+  ? pageNames(new URL("./src/content/docs/", import.meta.url)).filter(
+      (page) => !pageNames(`${ARCHIVE}${STABLE}/docs/`).includes(page),
+    )
+  : [];
+function inSitemap(page) {
+  const path = new URL(page).pathname.slice(base.length);
+  if (/^\/docs\/(next|v\d[^/]*)\//.test(path)) return false;
+  return !MAIN_ONLY.some((name) => path === `/docs/${name}/`);
+}
+
+/**
  * Markdown links are written site-absolute ("/docs/build/"). Prefix them with
  * the deployment base path so they keep working on GitHub Pages project sites.
  */
-const basePathLinks = {
-  name: "base-path-links",
-  element: {
-    filter: ["a", "img"],
-    visit(node, ctx) {
-      for (const prop of ["href", "src"]) {
-        const value = node.properties?.[prop];
-        if (
-          typeof value === "string" &&
-          value.startsWith("/") &&
-          !value.startsWith("//")
-        ) {
-          ctx.setProperty(node, prop, `${base}${value}`);
+const basePathLinks = ({ fileURL }) => {
+  const prefix = docsPrefix(fileURL);
+  return {
+    name: "base-path-links",
+    element: {
+      filter: ["a", "img"],
+      visit(node, ctx) {
+        for (const prop of ["href", "src"]) {
+          const value = node.properties?.[prop];
+          if (
+            typeof value === "string" &&
+            value.startsWith("/") &&
+            !value.startsWith("//")
+          ) {
+            ctx.setProperty(node, prop, `${base}${versionedPath(value, prefix)}`);
+          }
         }
-      }
+      },
     },
-  },
+  };
 };
 
 /**
@@ -62,32 +136,39 @@ const basePathLinks = {
  * `![What it shows](/diagrams/overview.svg "Caption")`, and drawn inline from
  * `src/diagrams/`, so that it takes the page's colours in light and dark and
  * its links work. Site-absolute links in it get the base path, as Markdown
- * links do.
+ * links do. An archived page draws its version's diagram.
  */
 const DIAGRAM = /\/diagrams\/([a-z0-9-]+\.svg)$/;
 const escapeHtml = (s) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const inlineDiagrams = {
-  name: "inline-diagrams",
-  element: {
-    filter: ["p"],
-    visit(node, ctx) {
-      const elements = node.children.filter((c) => c.type === "element");
-      const img = elements[0];
-      const name = img?.tagName === "img" && String(img.properties?.src ?? "").match(DIAGRAM)?.[1];
-      if (!name || elements.length !== 1 || ctx.textContent(node).trim() !== "") return;
-      const svg = readFileSync(new URL(`./src/diagrams/${name}`, import.meta.url), "utf8")
-        .trim()
-        .replace(/href="\/(?!\/)/g, `href="${base}/`)
-        .replace("<svg", `<svg aria-label="${escapeHtml(String(img.properties.alt ?? ""))}"`);
-      const title = img.properties.title;
-      const caption = title ? `<figcaption>${escapeHtml(String(title))}</figcaption>` : "";
-      ctx.replaceNode(node, {
-        type: "raw",
-        value: `<figure class="diagram" data-pagefind-ignore><div class="diagram-scroll">${svg}</div>${caption}</figure>`,
-      });
+const inlineDiagrams = ({ fileURL }) => {
+  const version = archivedVersion(fileURL);
+  const prefix = docsPrefix(fileURL);
+  const dir = version
+    ? new URL(`../build/docs-archive/${version}/diagrams/`, import.meta.url)
+    : new URL("./src/diagrams/", import.meta.url);
+  return {
+    name: "inline-diagrams",
+    element: {
+      filter: ["p"],
+      visit(node, ctx) {
+        const elements = node.children.filter((c) => c.type === "element");
+        const img = elements[0];
+        const name = img?.tagName === "img" && String(img.properties?.src ?? "").match(DIAGRAM)?.[1];
+        if (!name || elements.length !== 1 || ctx.textContent(node).trim() !== "") return;
+        const svg = readFileSync(new URL(name, dir), "utf8")
+          .trim()
+          .replace(/href="(\/(?!\/)[^"]*)"/g, (_, path) => `href="${base}${versionedPath(path, prefix)}"`)
+          .replace("<svg", `<svg aria-label="${escapeHtml(String(img.properties.alt ?? ""))}"`);
+        const title = img.properties.title;
+        const caption = title ? `<figcaption>${escapeHtml(String(title))}</figcaption>` : "";
+        ctx.replaceNode(node, {
+          type: "raw",
+          value: `<figure class="diagram" data-pagefind-ignore><div class="diagram-scroll">${svg}</div>${caption}</figure>`,
+        });
+      },
     },
-  },
+  };
 };
 
 /**
@@ -121,12 +202,13 @@ export default defineConfig({
     define: {
       __PINNA_RELEASE_KEY__: JSON.stringify(RELEASE_KEY),
       __PINNA_SITE_VERSION__: JSON.stringify(SITE_VERSION),
+      __PINNA_DOCS_VERSIONS__: JSON.stringify(DOCS_VERSIONS),
     },
     // The design system lives in ../design (shared with the dashboard).
     server: { fs: { allow: [".."] } },
   },
 
-  integrations: [sitemap()],
+  integrations: [sitemap({ filter: inSitemap })],
 
   markdown: {
     processor: satteri({ hastPlugins: [inlineDiagrams, basePathLinks, tableScroll] }),

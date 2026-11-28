@@ -4,28 +4,73 @@ import BaseLayout from "./BaseLayout.astro";
 import DocsSidebar from "../components/DocsSidebar.astro";
 import DocsToc from "../components/DocsToc.astro";
 import Icon from "../components/Icon.astro";
+import DocsVersionMenu from "../components/DocsVersionMenu.astro";
 import Logo from "../components/Logo.astro";
-import { DOCS_FLAT, docEditHref, docHref, href, SITE } from "../lib/site";
+import { docEditHref, href, SITE, versionDocHref } from "../lib/site";
+import {
+  DEFAULT,
+  isBeta,
+  navFor,
+  pageIn,
+  versionLinks,
+  versionName,
+  type DocsVersion,
+} from "../lib/versions";
 
 type Props = {
   title: string;
   description?: string;
   /** Nav slug of this page ("" for the overview). */
   slug: string;
+  /** The version of the docs this page belongs to. */
+  version: DocsVersion;
   /** Content file name, for the "edit this page" link; none for pages that aren't Markdown. */
   file?: string;
   /** Page headings from `render()`, for "On this page". */
   headings?: MarkdownHeading[];
 };
 
-const { title, description, slug, file, headings } = Astro.props;
+const { title, description, slug, version, file, headings } = Astro.props;
 
-const index = DOCS_FLAT.findIndex((item) => item.slug === slug);
-const previous = index > 0 ? DOCS_FLAT[index - 1] : undefined;
-const next = index >= 0 ? DOCS_FLAT[index + 1] : undefined;
+const nav = await navFor(version);
+const flat = nav.flatMap((group) => group.items);
+const index = flat.findIndex((item) => item.slug === slug);
+const previous = index > 0 ? flat[index - 1] : undefined;
+const next = index >= 0 ? flat[index + 1] : undefined;
+const versions = await versionLinks(slug, version);
+
+// Every version but the default says which one it is, and leads to the same
+// page in the default docs.
+const isDefault = version.prefix === "";
+const name = version.tag ? versionName(version.tag) : undefined;
+const current = DEFAULT.tag ? versionName(DEFAULT.tag) : undefined;
+const toCurrent = current
+  ? { text: `The current release is ${current}.`, link: "Read its docs" }
+  : { text: "", link: "Read the current docs" };
+const notice = isDefault
+  ? undefined
+  : !version.tag
+    ? {
+        title: "Docs for the next release",
+        text: `They describe changes that aren't released yet. ${toCurrent.text}`,
+        link: toCurrent.link,
+      }
+    : isBeta(version.tag)
+      ? { title: `Docs for Pinna ${name}, a beta`, ...toCurrent }
+      : {
+          // An older stable release: there is always a newer one.
+          title: `Docs for Pinna ${name}, an older release`,
+          text: `Pinna ${current} has replaced it.`,
+          link: `Read the docs for ${current}`,
+          tone: "caution",
+        };
+const defaultHref = await pageIn(DEFAULT, slug);
+const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
 ---
 
-<BaseLayout title={`${title} — Docs`} description={description}>
+<BaseLayout title={`${title} — Docs${suffix}`} description={description}>
+  {/* Search engines get the default docs; the other versions stay out of the index. */}
+  {!isDefault && <meta slot="head" name="robots" content="noindex" />}
   <header
     class="border-line bg-surface/85 sticky top-0 z-30 border-b backdrop-blur"
   >
@@ -47,6 +92,9 @@ const next = index >= 0 ? DOCS_FLAT[index + 1] : undefined;
         <Logo size={24} />
         <span class="text-ink-muted text-sm">/ docs</span>
       </a>
+      <div class="hidden sm:block">
+        <DocsVersionMenu versions={versions} />
+      </div>
 
       <div class="ml-auto flex items-center gap-2">
         <a class="pn-btn hidden sm:inline-flex" href={SITE.repo}>
@@ -72,13 +120,30 @@ const next = index >= 0 ? DOCS_FLAT[index + 1] : undefined;
         <div
           class="py-6 lg:sticky lg:top-14 lg:max-h-[calc(100dvh-3.5rem)] lg:overflow-y-auto lg:overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          <DocsSidebar current={slug} />
+          <div class="mb-5 sm:hidden">
+            <DocsVersionMenu versions={versions} placement="nav" />
+          </div>
+          <DocsSidebar current={slug} nav={nav} prefix={version.prefix} />
         </div>
       </aside>
 
       <main class="min-w-0 flex-1 py-8 lg:py-10">
         <article class="max-w-3xl">
           <div data-pagefind-body>
+            {
+              notice && (
+                <div class="pn-notice mb-8" data-tone={notice.tone} data-pagefind-ignore>
+                  <Icon name="book" class="pn-notice-icon" />
+                  <div class="pn-notice-body">
+                    <p class="pn-notice-title">{notice.title}</p>
+                    <p>
+                      {notice.text && `${notice.text} `}
+                      <a class="link" href={defaultHref}>{notice.link}</a>.
+                    </p>
+                  </div>
+                </div>
+              )
+            }
             <h1
               class="font-display text-ink text-display-m sm:text-display-l text-balance"
               data-pagefind-meta="title"
@@ -103,7 +168,7 @@ const next = index >= 0 ? DOCS_FLAT[index + 1] : undefined;
               previous ? (
                 <a
                   class="card hover:border-line-strong flex items-center gap-3 p-3.5 transition-colors"
-                  href={docHref(previous.slug)}
+                  href={versionDocHref(previous.slug, version.prefix)}
                 >
                   <Icon name="arrow" size={16} class="text-ink-muted rotate-180" />
                   <span class="min-w-0">
@@ -121,7 +186,7 @@ const next = index >= 0 ? DOCS_FLAT[index + 1] : undefined;
               next && (
                 <a
                   class="card hover:border-line-strong flex items-center justify-end gap-3 p-3.5 text-right transition-colors"
-                  href={docHref(next.slug)}
+                  href={versionDocHref(next.slug, version.prefix)}
                 >
                   <span class="min-w-0">
                     <span class="text-ink-muted block text-xs">Next</span>

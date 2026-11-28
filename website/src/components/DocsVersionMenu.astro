@@ -83,9 +83,13 @@ const ahead = DOCS_VERSIONS.next.ahead;
     document.addEventListener("click", (event) => {
       if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
     });
-    // Tab past the last version closes it, as a click elsewhere does.
+    // Tab past the last version closes it, as a click elsewhere does. Only
+    // when focus moves to another element: a tap on a link that doesn't take
+    // focus also reports focus leaving, to nowhere, and closing then would
+    // hide the link before the tap lands.
     menu.addEventListener("focusout", (event) => {
-      if (!menu.contains(event.relatedTarget as Node | null)) menu.open = false;
+      const to = event.relatedTarget as Node | null;
+      if (to && !menu.contains(to)) menu.open = false;
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && menu.open) {

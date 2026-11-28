@@ -118,10 +118,11 @@ const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
   <div class="mx-auto max-w-[88rem] px-4 lg:px-6">
     <div class="lg:flex lg:gap-10" data-docs-row>
       <aside id="docs-nav" class="hidden lg:block lg:w-60 lg:shrink-0">
-        <!-- Scrolls on its own: the menu is longer than a laptop screen, and the page's
-             end shouldn't be the only way to reach its last entries. -->
+        <!-- Its list scrolls on its own (DocsSidebar): the menu is longer than a
+             laptop screen, and the page's end shouldn't be the only way to reach
+             its last entries. Above the page, so the search results cover it. -->
         <div
-          class="py-6 lg:sticky lg:top-14 lg:max-h-[var(--docs-rail-height,calc(100dvh-3.5rem))] lg:overflow-y-auto lg:overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          class="py-6 lg:sticky lg:top-[var(--docs-rail-top,3.5rem)] lg:z-10 lg:flex lg:max-h-[var(--docs-rail-height,calc(100dvh-3.5rem))] lg:flex-col"
         >
           <div class="mb-5 sm:hidden">
             <DocsVersionMenu versions={versions} placement="nav" />
@@ -229,15 +230,23 @@ const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
     // of a page the footer comes up, and the end of the page pushes a sticky
     // box that tall up with it: its top went under the header, out of reach.
     // They get the height between the header and the end of the page instead.
+    // Below 1280 px the "On this page" bar sits under the header too, and the
+    // sidebar starts below it.
     const row = document.querySelector<HTMLElement>("[data-docs-row]");
     const header = document.querySelector<HTMLElement>("header");
+    const bar = document.querySelector<HTMLElement>("[data-toc-bar]");
     if (row && header) {
       let queued = false;
       const fit = () => {
         queued = false;
+        // A hidden bar (1280 px and up) measures 0.
+        const top = Math.max(
+          header.getBoundingClientRect().bottom,
+          bar?.getBoundingClientRect().bottom ?? 0,
+        );
         const bottom = Math.min(window.innerHeight, row.getBoundingClientRect().bottom);
-        const height = Math.max(0, bottom - header.getBoundingClientRect().bottom);
-        row.style.setProperty("--docs-rail-height", `${Math.round(height)}px`);
+        row.style.setProperty("--docs-rail-top", `${Math.round(top)}px`);
+        row.style.setProperty("--docs-rail-height", `${Math.round(Math.max(0, bottom - top))}px`);
       };
       const queue = () => {
         if (!queued) {

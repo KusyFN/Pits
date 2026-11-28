@@ -13,53 +13,60 @@ type Props = {
 const { current = "", nav = DOCS_NAV, prefix = "" } = Astro.props;
 ---
 
-<nav aria-label="Docs">
+<!-- From 1024 px the search stays put and the list below it scrolls on its
+     own: a scrolling box clips what overflows it, and the search results are
+     wider than the sidebar. -->
+<nav aria-label="Docs" class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
   <Search prefix={prefix} />
 
-  <div class="mt-6 space-y-7">
-    {
-      nav.map(({ group, items }) => (
-        <div>
-          <p class="eyebrow px-2">{group}</p>
-          <ul class="mt-2 space-y-0.5">
-            {items.map((item) => {
-              const active = item.slug === current;
-              return (
-                <li>
-                  <a
-                    href={versionDocHref(item.slug, prefix)}
-                    aria-current={active ? "page" : undefined}
-                    class:list={[
-                      "block rounded-sm px-2 py-1.5 text-sm transition-colors",
-                      active
-                        ? "bg-signal-soft text-signal font-medium"
-                        : "text-ink-muted hover:bg-surface-sunken hover:text-ink",
-                    ]}
-                  >
-                    {item.title}
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))
-    }
-  </div>
+  <div
+    class="mt-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+  >
+    <div class="space-y-7">
+      {
+        nav.map(({ group, items }) => (
+          <div>
+            <p class="eyebrow px-2">{group}</p>
+            <ul class="mt-2 space-y-0.5">
+              {items.map((item) => {
+                const active = item.slug === current;
+                return (
+                  <li>
+                    <a
+                      href={versionDocHref(item.slug, prefix)}
+                      aria-current={active ? "page" : undefined}
+                      class:list={[
+                        "block rounded-sm px-2 py-1.5 text-sm transition-colors",
+                        active
+                          ? "bg-signal-soft text-signal font-medium"
+                          : "text-ink-muted hover:bg-surface-sunken hover:text-ink",
+                      ]}
+                    >
+                      {item.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
 
-  <div class="border-line mt-8 border-t px-2 pt-5">
-    <p class="text-ink-muted text-caption">
-      Pinna is in early development. If something doesn't work,
-      <a
-        class="link"
-        href="https://github.com/elsbrock/pinna/issues">open an issue</a
-      >.
-    </p>
-    <p class="text-ink-muted mt-2 text-caption">
-      Tip: press <kbd
-        class="border-line bg-surface-sunken text-ink-muted rounded-xs border px-1 font-mono text-[0.7rem]"
-        >/</kbd
-      > to jump to search.
-    </p>
+    <div class="border-line mt-8 border-t px-2 pt-5">
+      <p class="text-ink-muted text-caption">
+        Pinna is in early development. If something doesn't work,
+        <a
+          class="link"
+          href="https://github.com/elsbrock/pinna/issues">open an issue</a
+        >.
+      </p>
+      <p class="text-ink-muted mt-2 text-caption">
+        Tip: press <kbd
+          class="border-line bg-surface-sunken text-ink-muted rounded-xs border px-1 font-mono text-[0.7rem]"
+          >/</kbd
+        > to jump to search.
+      </p>
+    </div>
   </div>
 </nav>

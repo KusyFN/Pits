@@ -14,7 +14,7 @@ const { current = "", nav = DOCS_NAV, prefix = "" } = Astro.props;
 ---
 
 <nav aria-label="Docs">
-  <Search />
+  <Search prefix={prefix} />
 
   <div class="mt-6 space-y-7">
     {

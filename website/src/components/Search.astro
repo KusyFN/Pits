@@ -1,9 +1,18 @@
 ---
 import { href } from "../lib/site";
+
+type Props = {
+  /** The version of the docs to search: its path under /docs/ ("" for the default docs). */
+  prefix?: string;
+};
+
+const { prefix = "" } = Astro.props;
+// Each version has its own index (scripts/pagefind.mjs).
+const bundle = prefix ? href(`/docs/${prefix}/pagefind/`) : href("/pagefind/");
 ---
 
 <div class="search-shell min-h-[40px]">
-  <pagefind-config bundle-path={href("/pagefind/")}></pagefind-config>
+  <pagefind-config bundle-path={bundle}></pagefind-config>
   <pagefind-searchbox
     placeholder="Search docs"
     max-results="8"
@@ -29,8 +38,9 @@ import { href } from "../lib/site";
   // The /pagefind/ bundle only exists after a build, so the component UI
   // assets are injected in production builds only (dev shows a placeholder).
   if (import.meta.env.PROD) {
-    const base = import.meta.env.BASE_URL.replace(/\/+$/, "");
-    const bundle = `${base}/pagefind/`;
+    const bundle =
+      document.querySelector("pagefind-config")?.getAttribute("bundle-path") ??
+      `${import.meta.env.BASE_URL.replace(/\/+$/, "")}/pagefind/`;
 
     const link = document.createElement("link");
     link.rel = "stylesheet";

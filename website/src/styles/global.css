@@ -413,6 +413,13 @@
   scroll-margin-top: 5rem;
 }
 
+/* Below 1280 px the "On this page" bar sits under the header too. */
+@media (max-width: 1279.98px) {
+  .docs-content :where(h2, h3) {
+    scroll-margin-top: 7rem;
+  }
+}
+
 /* -------------------------------------------------------------- diagrams -- */
 
 /* Diagrams from src/diagrams/, drawn inline by the Markdown pipeline. They

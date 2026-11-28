@@ -4,6 +4,7 @@ import BaseLayout from "./BaseLayout.astro";
 import DocsSidebar from "../components/DocsSidebar.astro";
 import DocsScrubber from "../components/DocsScrubber.astro";
 import DocsToc from "../components/DocsToc.astro";
+import DocsTocBar from "../components/DocsTocBar.astro";
 import Icon from "../components/Icon.astro";
 import DocsVersionMenu from "../components/DocsVersionMenu.astro";
 import Logo from "../components/Logo.astro";
@@ -112,6 +113,7 @@ const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
       </div>
     </div>
   </header>
+  <DocsTocBar headings={headings ?? []} />
 
   <div class="mx-auto max-w-[88rem] px-4 lg:px-6">
     <div class="lg:flex lg:gap-10" data-docs-row>

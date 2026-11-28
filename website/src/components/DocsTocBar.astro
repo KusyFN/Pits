@@ -1,0 +1,214 @@
+---
+// "On this page" where the page has no column for it (below 1280 px): a bar
+// under the docs header names the section being read, and opens the list of
+// sections. A <details> with links, so it works without JavaScript.
+import type { MarkdownHeading } from "astro";
+
+type Props = {
+  /** Page headings from `render()`, in document order. */
+  headings: MarkdownHeading[];
+};
+
+const { headings } = Astro.props;
+
+const items = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+---
+
+{
+  // As the "On this page" column: short pages don't get one.
+  items.length >= 3 && (
+    <details class="docs-toc-bar" data-toc-bar>
+      <summary class="docs-toc-bar-summary">
+        <span class="docs-toc-bar-label">On this page</span>
+        <span class="docs-toc-bar-current" data-toc-bar-current>
+          {items[0].text}
+        </span>
+        <svg
+          class="docs-toc-bar-chevron"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </summary>
+      <nav class="docs-toc-bar-panel" aria-label="On this page">
+        <ul>
+          {items.map((heading) => (
+            <li>
+              <a
+                class:list={["docs-toc-bar-link", heading.depth === 3 && "docs-toc-bar-link-nested"]}
+                href={`#${heading.slug}`}
+                data-toc-bar-link
+              >
+                {heading.text}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </details>
+  )
+}
+
+<script>
+  import { readingIndex } from "../lib/reading";
+
+  const bar = document.querySelector<HTMLDetailsElement>("[data-toc-bar]");
+  const current = bar?.querySelector<HTMLElement>("[data-toc-bar-current]");
+
+  if (bar && current) {
+    const links = Array.from(bar.querySelectorAll<HTMLAnchorElement>("[data-toc-bar-link]"));
+    const sections = links.map((link) =>
+      document.getElementById(decodeURIComponent(link.hash.slice(1))),
+    );
+    let marked: HTMLAnchorElement | null = null;
+
+    const update = () => {
+      const link = links[readingIndex(sections)];
+      if (link === marked) return;
+      marked?.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "true");
+      current.textContent = link.textContent;
+      marked = link;
+    };
+
+    let queued = false;
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (!queued) {
+          queued = true;
+          requestAnimationFrame(() => {
+            queued = false;
+            update();
+          });
+        }
+      },
+      { passive: true },
+    );
+    update();
+
+    // Choosing a section, a tap elsewhere or Escape closes the list.
+    for (const link of links) link.addEventListener("click", () => (bar.open = false));
+    document.addEventListener("click", (event) => {
+      if (bar.open && !bar.contains(event.target as Node)) bar.open = false;
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && bar.open) {
+        bar.open = false;
+        bar.querySelector("summary")?.focus();
+      }
+    });
+    // The open list shows the section being read.
+    bar.addEventListener("toggle", () => {
+      if (bar.open) marked?.scrollIntoView({ block: "nearest" });
+    });
+  }
+</script>
+
+<style>
+  .docs-toc-bar {
+    position: sticky;
+    top: 3.5rem;
+    z-index: 25;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 85%, transparent);
+    backdrop-filter: blur(8px);
+  }
+
+  /* Wider screens show the "On this page" column instead. */
+  @media (min-width: 1280px) {
+    .docs-toc-bar {
+      display: none;
+    }
+  }
+
+  .docs-toc-bar-summary {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    height: 2.75rem;
+    padding: 0 1rem;
+    list-style: none;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .docs-toc-bar-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .docs-toc-bar-label {
+    flex-shrink: 0;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+  }
+
+  .docs-toc-bar-current {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .docs-toc-bar-chevron {
+    flex-shrink: 0;
+    color: var(--ink-muted);
+    transition: transform 150ms ease;
+  }
+
+  .docs-toc-bar[open] .docs-toc-bar-chevron {
+    transform: rotate(180deg);
+  }
+
+  .docs-toc-bar-panel {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: min(60vh, 28rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0.5rem 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface-raised);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  }
+
+  .docs-toc-bar-link {
+    display: block;
+    border-radius: var(--radius-xs);
+    padding: 0.5rem 0.625rem;
+    color: var(--ink-muted);
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+
+  .docs-toc-bar-link-nested {
+    padding-left: 1.5rem;
+    font-size: 0.875rem;
+  }
+
+  .docs-toc-bar-link[aria-current="true"] {
+    background: var(--signal-soft);
+    color: var(--signal);
+    font-weight: 500;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .docs-toc-bar-chevron {
+      transition: none;
+    }
+  }
+</style>

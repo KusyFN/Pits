@@ -6,7 +6,8 @@
 // index of an address book does. It covers the text only while it shows.
 //
 // It doesn't open on a swipe in from the edge: that is Back on Android and
-// Forward in Safari on the iPhone.
+// Forward in Safari on the iPhone. A tap on it does nothing, because a tap at
+// the edge is often meant to stop the page scrolling; only a drag jumps.
 import type { MarkdownHeading } from "astro";
 
 type Props = {
@@ -22,7 +23,7 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
 {
   // As the "On this page" list: short pages don't get one.
   items.length >= 3 && (
-    <div class="docs-scrubber xl:hidden" data-scrubber aria-hidden="true">
+    <div class="docs-scrubber" data-scrubber aria-hidden="true">
       <div class="docs-scrubber-rail" data-scrubber-rail style={`--sections: ${items.length}`}>
         <div class="docs-scrubber-track" data-scrubber-track>
           {items.map((heading) => (
@@ -50,14 +51,17 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
     const sections = ticks.map((tick) => document.getElementById(tick.dataset.id ?? ""));
 
     let hideTimer: number | undefined;
+    // A touch or a click on the rail, and where it started.
+    let pressed: number | null = null;
     let dragging = false;
+    let hovered = false;
     let shown: HTMLElement | null = null;
 
     const show = () => {
       scrubber.dataset.visible = "";
       window.clearTimeout(hideTimer);
       hideTimer = window.setTimeout(() => {
-        if (!dragging) delete scrubber.dataset.visible;
+        if (!dragging && !hovered) delete scrubber.dataset.visible;
       }, 1500);
     };
 
@@ -94,25 +98,38 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
 
     rail.addEventListener("pointerdown", (event) => {
       if (!("visible" in scrubber.dataset)) return;
-      dragging = true;
+      pressed = event.clientY;
       rail.setPointerCapture(event.pointerId);
-      scrubber.dataset.dragging = "";
       show();
-      scrubTo(event.clientY);
       event.preventDefault();
     });
     rail.addEventListener("pointermove", (event) => {
-      if (dragging) scrubTo(event.clientY);
+      if (pressed === null) return;
+      // A drag starts after a few pixels; less is a tap.
+      if (!dragging && Math.abs(event.clientY - pressed) < 6) return;
+      dragging = true;
+      scrubTo(event.clientY);
     });
     const release = () => {
-      if (!dragging) return;
+      if (pressed === null) return;
+      pressed = null;
       dragging = false;
-      delete scrubber.dataset.dragging;
       bubble.hidden = true;
       show();
     };
     rail.addEventListener("pointerup", release);
     rail.addEventListener("pointercancel", release);
+    // With a mouse, it stays while the pointer is on it.
+    rail.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "mouse") return;
+      hovered = true;
+      show();
+    });
+    rail.addEventListener("pointerleave", (event) => {
+      if (event.pointerType !== "mouse") return;
+      hovered = false;
+      show();
+    });
 
     let queued = false;
     window.addEventListener(
@@ -145,16 +162,25 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
     pointer-events: none;
   }
 
-  /* The touch area: wider than the pill, which is narrow to cover less text. */
+  /* Wider screens show the "On this page" list instead. */
+  @media (min-width: 1280px) {
+    .docs-scrubber {
+      display: none;
+    }
+  }
+
+  /* The touch area: the pill and a few pixels round it, so that a swipe
+     that starts next to it still scrolls the page. */
   .docs-scrubber-rail {
     display: flex;
     justify-content: flex-end;
-    width: 44px;
+    width: 30px;
     height: min(100%, calc(var(--sections) * 22px + 20px));
     padding-right: 3px;
     opacity: 0;
     transition: opacity 200ms ease;
     touch-action: none;
+    cursor: pointer;
   }
 
   /* Only touchable while it shows, so a tap at the edge reaches the text. */
@@ -198,7 +224,7 @@ const items = headings.filter((heading) => heading.depth === 2 || heading.depth 
 
   .docs-scrubber-bubble {
     position: absolute;
-    right: 40px;
+    right: 34px;
     width: max-content;
     max-width: min(18rem, calc(100vw - 4rem));
     transform: translateY(-50%);

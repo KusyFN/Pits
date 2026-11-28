@@ -93,10 +93,10 @@ const project = [
               href={`${SITE.repo}/commit/${version.commit}`}
               title="The commit this site was built from"
             >
-              {version.describe}
+              {version.commit.slice(0, 7)}
             </a>
           ) : (
-            <span class="font-mono">{version.describe}</span>
+            <span class="font-mono">unknown</span>
           )
         }
       </p>

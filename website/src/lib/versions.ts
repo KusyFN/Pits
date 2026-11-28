@@ -95,7 +95,13 @@ export function versionLabel(version: DocsVersion): string {
   return version.tag === DOCS_VERSIONS.stable ? `${name} (stable)` : name;
 }
 
-export type VersionLink = { label: string; href: string; active: boolean };
+export type VersionLink = {
+  label: string;
+  href: string;
+  active: boolean;
+  /** Whether the link goes to the same page; otherwise to the version's overview. */
+  samePage: boolean;
+};
 
 /**
  * The version menu for one page: each version links to the same page, or to
@@ -107,6 +113,7 @@ export async function versionLinks(slug: string, current: DocsVersion): Promise<
       label: versionLabel(version),
       href: await pageIn(version, slug),
       active: version.prefix === current.prefix,
+      samePage: await hasPage(version, slug),
     })),
   );
 }

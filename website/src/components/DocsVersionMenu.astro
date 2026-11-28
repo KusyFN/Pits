@@ -51,14 +51,18 @@ const ahead = DOCS_VERSIONS.next.ahead;
               <a
                 href={v.href}
                 aria-current={v.active ? "page" : undefined}
+                data-same-page={v.samePage ? "" : undefined}
                 class:list={[
-                  "block rounded-sm px-2.5 py-1.5 text-sm transition-colors",
+                  "flex items-baseline justify-between gap-3 rounded-sm px-2.5 py-1.5 text-sm transition-colors",
                   v.active
                     ? "bg-signal-soft text-signal font-medium"
                     : "text-ink hover:bg-surface-sunken",
                 ]}
               >
                 {v.label}
+                {!v.samePage && (
+                  <span class="text-ink-muted text-xs font-normal">Not in this version</span>
+                )}
               </a>
               {i === 0 && ahead && (
                 <p class="text-ink-muted px-2.5 pt-0.5 pb-2 text-caption">
@@ -79,12 +83,22 @@ const ahead = DOCS_VERSIONS.next.ahead;
     document.addEventListener("click", (event) => {
       if (menu.open && !menu.contains(event.target as Node)) menu.open = false;
     });
+    // Tab past the last version closes it, as a click elsewhere does.
+    menu.addEventListener("focusout", (event) => {
+      if (!menu.contains(event.relatedTarget as Node | null)) menu.open = false;
+    });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && menu.open) {
         menu.open = false;
         menu.querySelector("summary")?.focus();
       }
     });
+    // The same page in another version keeps the section being read.
+    for (const link of menu.querySelectorAll<HTMLAnchorElement>("a[data-same-page]")) {
+      link.addEventListener("click", () => {
+        if (location.hash) link.hash = location.hash;
+      });
+    }
   }
 </script>
 

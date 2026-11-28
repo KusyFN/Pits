@@ -34,15 +34,17 @@ SITE_URL=https://elsbrock.github.io SITE_BASE=/pinna npm run build
 ```
 
 Publishing requires **Settings → Pages → Source: GitHub Actions** in the
-repository once; every push to `main` that touches `website/**` then deploys.
+repository once; every push to `main` that touches `website/**` then deploys,
+and so does publishing a release, which adds its docs to the version menu.
 
 ## Structure
 
 | Path | What |
 | --- | --- |
 | `src/pages/index.astro` | Landing page |
-| `src/pages/docs/[...slug].astro` | Docs route (one page per Markdown entry) |
-| `src/content/docs/*.md` | Docs content — `index.md` is `/docs/` |
+| `src/pages/docs/[...slug].astro` | Docs route (one page per Markdown entry, in every version) |
+| `src/content/docs/*.md` | Docs content on `main`, served at `/docs/next/` |
+| `src/lib/versions.ts`, `scripts/docs-archive.mjs` | Docs versions: which releases, where each one lives, the menu |
 | `src/layouts/` | Base layout and the docs layout (header, sidebar, pager) |
 | `src/components/` | Header, footer, sidebar, search, icons, logo, and the device drawings (`DeviceDrawing.astro`, staged and animated in the hero by `RingDemo.astro`) |
 | `src/lib/site.ts` | Site constants, sidebar structure, link helpers |
@@ -53,11 +55,30 @@ Content is adapted from the repository's `README.md`, `docs/adr/` and
 `docs/runbook-first-flash.md`; the site is self-contained and does not read
 those files at build time.
 
+## Versions of the docs
+
+`/docs/` shows the newest stable release. `main`, which is ahead of every
+release, is at `/docs/next/`. Every other stable release, and the newest beta
+while it is newer than the newest stable release, is at `/docs/<tag>/`, such
+as `/docs/v0.6.0/`. A release listed in `services/updates/withdrawn.json` is
+left out. Without a stable release tag, as in a shallow clone, `main` is at
+`/docs/`.
+
+At build time `astro.config.mjs` reads the release tags, and copies each
+release's Markdown and diagrams out of git into `../build/docs-archive/`,
+where the `archive` content collection reads them. Today's layout renders
+every version. A version other than `/docs/` says which one it is, and stays
+out of search, the sitemap and search engines. A page that only `main` has
+redirects from `/docs/<page>/` to `/docs/next/<page>/`.
+
+To see a change to the docs, open it under `/docs/next/`.
+
 ## Notes
 
 - **Markdown links** are written site-absolute (`/docs/build/`). The
   `base-path-links` plugin in `astro.config.mjs` prepends `base`, so they work
-  both at `/pinna/...` and at a domain root.
+  both at `/pinna/...` and at a domain root, and keeps them within their
+  version of the docs (`/docs/next/build/`).
 - **Tables** are wrapped in a scroll container (`table-scroll` plugin) so wide
   tables do not squash on mobile.
 - **After changing the Markdown pipeline** (plugins, Shiki config), clear the

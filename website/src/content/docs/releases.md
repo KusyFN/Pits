@@ -254,7 +254,9 @@ Read.
    its notes.
 3. The workflow builds and signs the release and leaves it as a draft on
    GitHub, a beta as a prerelease. Publish it there; satellites on its channel
-   find it at their next check.
+   find it at their next check. Publishing also deploys the website: a stable
+   release becomes the docs at `/docs/`, and a beta gets its own docs at
+   `/docs/v0.4.0-beta.1/` until its stable release comes out.
 
 ## What's next
 

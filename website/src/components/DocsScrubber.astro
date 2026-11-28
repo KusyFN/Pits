@@ -1,0 +1,225 @@
+---
+// "On this page" where the page has no room for the list: below 1280 px,
+// phones above all. A column of ticks, one per section, fades in at the right
+// edge while the page scrolls and fades out when it stops. Sliding a finger
+// (or the pointer) along it shows the section's name and jumps there, as the
+// index of an address book does. It covers the text only while it shows.
+//
+// It doesn't open on a swipe in from the edge: that is Back on Android and
+// Forward in Safari on the iPhone.
+import type { MarkdownHeading } from "astro";
+
+type Props = {
+  /** Page headings from `render()`, in document order. */
+  headings: MarkdownHeading[];
+};
+
+const { headings } = Astro.props;
+
+const items = headings.filter((heading) => heading.depth === 2 || heading.depth === 3);
+---
+
+{
+  // As the "On this page" list: short pages don't get one.
+  items.length >= 3 && (
+    <div class="docs-scrubber xl:hidden" data-scrubber aria-hidden="true">
+      <div class="docs-scrubber-rail" data-scrubber-rail style={`--sections: ${items.length}`}>
+        <div class="docs-scrubber-track" data-scrubber-track>
+          {items.map((heading) => (
+            <span
+              class:list={["docs-scrubber-tick", heading.depth === 3 && "docs-scrubber-tick-nested"]}
+              data-id={heading.slug}
+              data-text={heading.text}
+            />
+          ))}
+        </div>
+      </div>
+      <div class="docs-scrubber-bubble" data-scrubber-bubble hidden />
+    </div>
+  )
+}
+
+<script>
+  const scrubber = document.querySelector<HTMLElement>("[data-scrubber]");
+  const rail = scrubber?.querySelector<HTMLElement>("[data-scrubber-rail]");
+  const track = scrubber?.querySelector<HTMLElement>("[data-scrubber-track]");
+  const bubble = scrubber?.querySelector<HTMLElement>("[data-scrubber-bubble]");
+
+  if (scrubber && rail && track && bubble) {
+    const ticks = Array.from(track.querySelectorAll<HTMLElement>(".docs-scrubber-tick"));
+    const sections = ticks.map((tick) => document.getElementById(tick.dataset.id ?? ""));
+
+    let hideTimer: number | undefined;
+    let dragging = false;
+    let shown: HTMLElement | null = null;
+
+    const show = () => {
+      scrubber.dataset.visible = "";
+      window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        if (!dragging) delete scrubber.dataset.visible;
+      }, 1500);
+    };
+
+    // The section being read: the last heading above the sticky header.
+    const markReading = () => {
+      let reading = 0;
+      sections.forEach((section, i) => {
+        if (section && section.getBoundingClientRect().top <= 96) reading = i;
+      });
+      if (shown === ticks[reading]) return;
+      shown?.removeAttribute("data-current");
+      shown = ticks[reading];
+      shown.setAttribute("data-current", "");
+    };
+
+    // The tick nearest to a point on the rail.
+    const tickAt = (y: number) => {
+      const box = track.getBoundingClientRect();
+      const share = Math.min(1, Math.max(0, (y - box.top) / box.height));
+      return Math.min(ticks.length - 1, Math.floor(share * ticks.length));
+    };
+
+    const scrubTo = (y: number) => {
+      const i = tickAt(y);
+      const section = sections[i];
+      bubble.textContent = ticks[i].dataset.text ?? "";
+      bubble.hidden = false;
+      const box = scrubber.getBoundingClientRect();
+      bubble.style.top = `${y - box.top}px`;
+      // Instant, so the page keeps up with the finger.
+      section?.scrollIntoView({ block: "start", behavior: "instant" });
+      markReading();
+    };
+
+    rail.addEventListener("pointerdown", (event) => {
+      if (!("visible" in scrubber.dataset)) return;
+      dragging = true;
+      rail.setPointerCapture(event.pointerId);
+      scrubber.dataset.dragging = "";
+      show();
+      scrubTo(event.clientY);
+      event.preventDefault();
+    });
+    rail.addEventListener("pointermove", (event) => {
+      if (dragging) scrubTo(event.clientY);
+    });
+    const release = () => {
+      if (!dragging) return;
+      dragging = false;
+      delete scrubber.dataset.dragging;
+      bubble.hidden = true;
+      show();
+    };
+    rail.addEventListener("pointerup", release);
+    rail.addEventListener("pointercancel", release);
+
+    let queued = false;
+    window.addEventListener(
+      "scroll",
+      () => {
+        show();
+        if (!queued) {
+          queued = true;
+          requestAnimationFrame(() => {
+            queued = false;
+            markReading();
+          });
+        }
+      },
+      { passive: true },
+    );
+    markReading();
+  }
+</script>
+
+<style>
+  .docs-scrubber {
+    position: fixed;
+    top: calc(3.5rem + 1rem);
+    bottom: 1rem;
+    right: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  /* The touch area: wider than the pill, which is narrow to cover less text. */
+  .docs-scrubber-rail {
+    display: flex;
+    justify-content: flex-end;
+    width: 44px;
+    height: min(100%, calc(var(--sections) * 22px + 20px));
+    padding-right: 3px;
+    opacity: 0;
+    transition: opacity 200ms ease;
+    touch-action: none;
+  }
+
+  /* Only touchable while it shows, so a tap at the edge reaches the text. */
+  .docs-scrubber[data-visible] .docs-scrubber-rail {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .docs-scrubber-track {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    align-items: flex-end;
+    width: 20px;
+    padding: 8px 4px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.08);
+  }
+
+  .docs-scrubber-tick {
+    display: block;
+    width: 10px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ink-muted);
+    opacity: 0.6;
+  }
+
+  .docs-scrubber-tick-nested {
+    width: 5px;
+    opacity: 0.45;
+  }
+
+  .docs-scrubber-tick[data-current] {
+    width: 12px;
+    background: var(--signal);
+    opacity: 1;
+  }
+
+  .docs-scrubber-bubble {
+    position: absolute;
+    right: 40px;
+    width: max-content;
+    max-width: min(18rem, calc(100vw - 4rem));
+    transform: translateY(-50%);
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-raised);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+    color: var(--ink);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  .docs-scrubber-bubble[hidden] {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .docs-scrubber-rail {
+      transition: none;
+    }
+  }
+</style>

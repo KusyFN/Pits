@@ -2,6 +2,7 @@
 import type { MarkdownHeading } from "astro";
 import BaseLayout from "./BaseLayout.astro";
 import DocsSidebar from "../components/DocsSidebar.astro";
+import DocsScrubber from "../components/DocsScrubber.astro";
 import DocsToc from "../components/DocsToc.astro";
 import Icon from "../components/Icon.astro";
 import DocsVersionMenu from "../components/DocsVersionMenu.astro";
@@ -217,6 +218,7 @@ const suffix = isDefault ? "" : name ? ` ${name}` : " (next)";
       </main>
 
       <DocsToc headings={headings ?? []} />
+      <DocsScrubber headings={headings ?? []} />
     </div>
   </div>
 

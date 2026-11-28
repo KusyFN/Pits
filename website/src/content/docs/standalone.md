@@ -348,4 +348,4 @@ for what the messages mean.
   and do.
 - Watch usage and delays with the [Prometheus metrics](/docs/metrics/).
 - For developers: set up the satellite from scripts with the control API's
-  [AssistantService](/docs/control-api/#assistantservice).
+  [AssistantService](/docs/api-reference/#assistantservice).

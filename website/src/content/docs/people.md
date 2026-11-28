@@ -240,4 +240,4 @@ The satellite can't promise that flash storage overwrites the bytes.
 - Use **Last speaker** in automations: [Home Assistant entities](/docs/entities/).
 - Watch how often recognition is sure: [Prometheus metrics](/docs/metrics/#recognizing-who-speaks).
 - For developers: manage people from scripts with the control API's
-  [PeopleService](/docs/control-api/#peopleservice).
+  [PeopleService](/docs/api-reference/#peopleservice).

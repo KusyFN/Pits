@@ -194,8 +194,9 @@ the ring and the speaker.
    request, starting 200 milliseconds before the end of the wake word.
 2. The request detects the end of speech with the wake word detection's
    energy VAD (`pinna-vad`): speech starts after 300 ms of voice and ends
-   after 800 ms of silence. If it hears no speech within 5 seconds, the
-   request ends and nothing is uploaded. It records at most 15 seconds.
+   after a silence you set on the dashboard, 800 ms at first. If it hears no
+   speech within 5 seconds, the request ends and nothing is uploaded. It
+   records at most 15 seconds.
 3. The recording goes to the speech-to-text service. A transcript that
    speech-to-text invents on silence is dropped.
 4. The brain gets the prompt, the earlier turns of the conversation and the

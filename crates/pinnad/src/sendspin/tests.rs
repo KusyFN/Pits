@@ -690,19 +690,21 @@ async fn only_a_pause_from_here_leaves_the_group_paused() {
     assert!(!settled(&mut s, 34).await.group_paused);
 
     // Paused from here, then a stop the server doesn't take now: Idle all the same, since
-    // the lane has nothing to stop.
+    // the lane has nothing to stop. The controller state goes before the group's: the
+    // satellite reads one server's messages in order, so once the report says paused, it
+    // knows stop isn't offered. After it, the stop could race the state.
     s.server.group("playing").await;
     s.server.stream_start().await;
     wait(&mut s.report, |r| r.state == State::Playing).await;
     assert!(s.handle.control(Control::Pause).await);
     s.server.expect("client/command").await;
     s.server.send(end).await;
-    s.server.group("stopped").await;
     s.server
         .send(json!({"type": "server/state", "payload": {"controller": {
             "supported_commands": ["play"], "volume": 50, "muted": false,
             "repeat": "off", "shuffle": false}}}))
         .await;
+    s.server.group("stopped").await;
     wait(&mut s.report, |r| r.group_paused).await;
     assert!(!s.handle.control(Control::Stop).await);
     assert!(!settled(&mut s, 35).await.group_paused);

@@ -6,6 +6,7 @@
 //! kept in `extra`, so a rollback never drops what a newer image wrote.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,11 @@ pub const MAX_STATIONS: usize = 50;
 pub const MAX_MCP_SERVERS: usize = 8;
 /// An MCP server name is at most this many characters.
 const MCP_NAME_MAX: usize = 24;
+/// The silence that ends a request, in milliseconds: the default, and the
+/// range the owner can choose from (ADR 0017).
+pub const PAUSE_DEFAULT_MS: u32 = 800;
+pub const PAUSE_MIN_MS: u32 = 500;
+pub const PAUSE_MAX_MS: u32 = 2_000;
 
 /// Everything in `standalone.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,6 +42,9 @@ pub struct AssistConfig {
     pub prompt: Option<String>,
     /// Open a follow-up window after every reply.
     pub follow_ups: bool,
+    /// The silence that ends a spoken request or follow-up, in milliseconds
+    /// (ADR 0017). Read it with [`AssistConfig::end_of_speech_pause`].
+    pub end_of_speech_pause_ms: u32,
     /// When someone else speaks within the conversation's window, keep the
     /// conversation instead of starting a new one (ADR 0038).
     pub keep_conversation_on_new_speaker: bool,
@@ -69,6 +78,7 @@ impl Default for AssistConfig {
             place: None,
             prompt: None,
             follow_ups: true,
+            end_of_speech_pause_ms: PAUSE_DEFAULT_MS,
             keep_conversation_on_new_speaker: false,
             ack: Ack::default(),
             tools: BTreeMap::new(),
@@ -78,6 +88,15 @@ impl Default for AssistConfig {
             group_member: Vec::new(),
             extra: toml::Table::new(),
         }
+    }
+}
+
+impl AssistConfig {
+    /// The silence that ends a request. A value outside the range, written
+    /// by hand, gives the default.
+    pub fn end_of_speech_pause(&self) -> Duration {
+        let ms = end_of_speech_pause(self.end_of_speech_pause_ms).unwrap_or(PAUSE_DEFAULT_MS);
+        Duration::from_millis(ms.into())
     }
 }
 
@@ -303,6 +322,14 @@ pub fn mcp_name(s: &str) -> Result<String, String> {
     Ok(s.to_string())
 }
 
+/// The silence that ends a request as it is stored, or why it can't be one.
+pub fn end_of_speech_pause(ms: u32) -> Result<u32, String> {
+    if !(PAUSE_MIN_MS..=PAUSE_MAX_MS).contains(&ms) {
+        return Err("The pause is 0.5 to 2 seconds.".into());
+    }
+    Ok(ms)
+}
+
 /// The owner's prompt as it is stored, or why it can't be one.
 pub fn prompt(s: &str) -> Result<String, String> {
     if s.chars().count() > PROMPT_MAX {
@@ -438,6 +465,10 @@ x = 1
     fn defaults_are_what_the_design_says() {
         let c = AssistConfig::default();
         assert!(c.follow_ups);
+        assert_eq!(
+            c.end_of_speech_pause(),
+            pinna_vad::EndpointConfig::REQUEST.silence
+        );
         assert!(c.ack.enabled);
         assert!(c.stations.is_empty());
         assert!(c.mcp_servers.is_empty());
@@ -454,6 +485,22 @@ x = 1
         assert!(!text.contains("group"), "{text}");
         let from_bare: AssistConfig = toml::from_str("[group]\n").unwrap();
         assert_eq!(from_bare, c);
+    }
+
+    #[test]
+    fn a_pause_outside_the_range_gives_the_default() {
+        let c: AssistConfig = toml::from_str("end_of_speech_pause_ms = 1500").unwrap();
+        assert_eq!(c.end_of_speech_pause(), Duration::from_millis(1_500));
+        for ms in [0, PAUSE_MIN_MS - 1, PAUSE_MAX_MS + 1] {
+            let c = AssistConfig {
+                end_of_speech_pause_ms: ms,
+                ..AssistConfig::default()
+            };
+            assert_eq!(c.end_of_speech_pause(), Duration::from_millis(800), "{ms}");
+            assert!(end_of_speech_pause(ms).is_err(), "{ms}");
+        }
+        assert_eq!(end_of_speech_pause(PAUSE_MIN_MS), Ok(PAUSE_MIN_MS));
+        assert_eq!(end_of_speech_pause(PAUSE_MAX_MS), Ok(PAUSE_MAX_MS));
     }
 
     #[test]

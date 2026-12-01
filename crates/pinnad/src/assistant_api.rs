@@ -192,6 +192,7 @@ fn render(v: AssistantView) -> Assistant {
         prompt: v.prompt,
         prompt_revision: v.prompt_revision,
         follow_ups: v.follow_ups,
+        end_of_speech_pause_ms: v.end_of_speech_pause_ms,
         keep_conversation_on_new_speaker: v.keep_conversation_on_new_speaker,
         ack: MessageField::some(Acknowledgment {
             enabled: v.ack.enabled,
@@ -552,6 +553,7 @@ impl AssistantService for AssistantApi {
             prompt,
             prompt_revision: (!r.prompt_revision.is_empty()).then_some(r.prompt_revision),
             follow_ups: r.follow_ups,
+            end_of_speech_pause_ms: r.end_of_speech_pause_ms,
             keep_conversation_on_new_speaker: r.keep_conversation_on_new_speaker,
             ack: r.ack.into_option().map(|a| Ack {
                 enabled: a.enabled,
@@ -1553,6 +1555,7 @@ mod tests {
         assert!(!a.ready);
         assert_eq!(a.prompt, None);
         assert!(a.follow_ups);
+        assert_eq!(a.end_of_speech_pause_ms, 800);
         let openclaw = a.presets.iter().find(|p| p.id == "openclaw").unwrap();
         assert!(openclaw.hand_off && openclaw.brain && !openclaw.stt);
         assert_eq!(openclaw.model, "openclaw/default");
@@ -1581,6 +1584,7 @@ mod tests {
             language: Some("de".into()),
             prompt: Some("Be brief.".into()),
             follow_ups: Some(false),
+            end_of_speech_pause_ms: Some(1_200),
             ack: MessageField::some(Acknowledgment {
                 enabled: true,
                 phrase: "Moment.".into(),
@@ -1597,6 +1601,7 @@ mod tests {
         assert_eq!(a.language, "de");
         assert_eq!(a.prompt.as_deref(), Some("Be brief."));
         assert!(!a.follow_ups);
+        assert_eq!(a.end_of_speech_pause_ms, 1_200);
         assert_eq!(a.ack.as_option().unwrap().phrase, "Moment.");
         assert_eq!(a.ack_spoken, "Moment.");
         assert_eq!(a.tools.get("weather"), Some(&false));
@@ -1619,6 +1624,7 @@ mod tests {
         );
         // Untouched fields keep their values.
         assert!(!a.follow_ups);
+        assert_eq!(a.end_of_speech_pause_ms, 1_200);
 
         let both = d
             .assistant

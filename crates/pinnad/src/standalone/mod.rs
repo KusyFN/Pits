@@ -32,6 +32,8 @@ pub struct AssistLive {
     pub language: Option<String>,
     pub place: Option<Place>,
     pub follow_ups: bool,
+    /// The silence that ends a spoken request or follow-up.
+    pub end_of_speech_pause: Duration,
     pub keep_conversation_on_new_speaker: bool,
     pub ack: Option<PathBuf>,
     pub switches: BTreeMap<String, bool>,
@@ -58,6 +60,7 @@ impl AssistLive {
             language: None,
             place: None,
             follow_ups: true,
+            end_of_speech_pause: pinna_vad::EndpointConfig::REQUEST.silence,
             keep_conversation_on_new_speaker: false,
             ack: None,
             switches: BTreeMap::new(),

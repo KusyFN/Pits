@@ -248,6 +248,9 @@ message Assistant {
   // When someone else speaks within a conversation's 5 minutes, keep the
   // conversation. Off starts a new one for the new speaker (ADR 0038).
   bool keep_conversation_on_new_speaker = 21;
+  // The pause in speech that ends a spoken request or follow-up, in
+  // milliseconds: 500 to 2000, 800 by default.
+  uint32 end_of_speech_pause_ms = 22;
 }
 
 // A provider's address and key, shared by the slots that use it.
@@ -564,6 +567,10 @@ message UpdateAssistantRequest {
   // When someone else speaks within a conversation's 5 minutes, keep the
   // conversation instead of starting a new one.
   optional bool keep_conversation_on_new_speaker = 11;
+  // The pause in speech that ends a spoken request or follow-up, in
+  // milliseconds. A value outside 500 to 2000 is refused with
+  // `invalid_argument`.
+  optional uint32 end_of_speech_pause_ms = 12;
 }
 
 // A list of radio stations.

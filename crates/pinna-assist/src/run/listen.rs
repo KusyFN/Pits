@@ -14,10 +14,13 @@ pub enum Heard {
 /// Collect microphone frames until the endpointer finishes. A closed or
 /// stalled route is an end of speech only after speech has actually started.
 pub async fn listen(mic: &mut MicInput) -> Result<Vec<Bytes>, Heard> {
-    let config = if mic.follow_up {
-        EndpointConfig::FOLLOW_UP
-    } else {
-        EndpointConfig::REQUEST
+    let config = EndpointConfig {
+        silence: mic.end_of_speech_pause,
+        ..if mic.follow_up {
+            EndpointConfig::FOLLOW_UP
+        } else {
+            EndpointConfig::REQUEST
+        }
     };
 
     let mut endpointer = Endpointer::new(config, mic.noise_seed);
@@ -53,6 +56,8 @@ pub async fn listen(mic: &mut MicInput) -> Result<Vec<Bytes>, Heard> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tokio::sync::mpsc;
 
     use super::*;
@@ -82,6 +87,7 @@ mod tests {
                 frames: rx,
                 noise_seed: Some(256),
                 follow_up,
+                end_of_speech_pause: EndpointConfig::REQUEST.silence,
             },
             tx,
         )
@@ -100,6 +106,25 @@ mod tests {
         let (mut mic, _tx) = input(false, loud(110).chain(quiet(100)), true);
         let frames = listen(&mut mic).await.unwrap();
         assert_eq!(frames.len(), 190);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_longer_pause_keeps_listening_through_a_one_second_gap() {
+        let audio = || {
+            loud(110)
+                .chain(quiet(100))
+                .chain(loud(50))
+                .chain(quiet(200))
+        };
+        let (mut mic, _tx) = input(false, audio(), true);
+        assert_eq!(listen(&mut mic).await.unwrap().len(), 190, "800 ms cuts it");
+
+        for follow_up in [false, true] {
+            let (mut mic, _tx) = input(follow_up, audio(), true);
+            mic.end_of_speech_pause = Duration::from_millis(1_500);
+            let frames = listen(&mut mic).await.unwrap();
+            assert_eq!(frames.len(), 410, "the second part is kept");
+        }
     }
 
     #[tokio::test(start_paused = true)]

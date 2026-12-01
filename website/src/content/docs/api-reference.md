@@ -1056,6 +1056,7 @@ Request:
 | `stations` | [`StationList`](#stationlist) | Replaces every station. |
 | `prompt_revision` | `string` | With `prompt` or `default_prompt`: the `Assistant.prompt_revision` the edit started from. If the prompt changed since (another window), the edit is refused with `aborted`. Empty doesn't check. |
 | `keep_conversation_on_new_speaker` | optional `bool` | When someone else speaks within a conversation's 5 minutes, keep the conversation instead of starting a new one. |
+| `end_of_speech_pause_ms` | optional `uint32` | The pause in speech that ends a spoken request or follow-up, in milliseconds. A value outside 500 to 2000 is refused with `invalid_argument`. |
 
 Returns one field, `assistant`: [`Assistant`](#assistant).
 
@@ -1581,6 +1582,7 @@ The whole standalone setup, as every edit returns it.
 | `device_tools` | repeated [`DeviceTool`](#devicetool) | The satellite's own tools, which `tools` switches, in the order to show them. |
 | `prompt_revision` | `string` | Names the prompt as it is now (the owner's text or the voice rules). An edit sends the one it started from, in `UpdateAssistantRequest.prompt_revision`. |
 | `keep_conversation_on_new_speaker` | `bool` | When someone else speaks within a conversation's 5 minutes, keep the conversation. Off starts a new one for the new speaker. |
+| `end_of_speech_pause_ms` | `uint32` | The pause in speech that ends a spoken request or follow-up, in milliseconds: 500 to 2000, 800 by default. |
 
 ### AssistantStatus
 

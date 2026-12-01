@@ -9,6 +9,8 @@ pub struct MicInput {
     pub frames: mpsc::Receiver<Bytes>,
     pub noise_seed: Option<u64>,
     pub follow_up: bool,
+    /// The silence that ends the utterance: the owner's setting.
+    pub end_of_speech_pause: std::time::Duration,
 }
 
 /// Wrap PCM frames in a canonical 16-bit mono WAV container.

@@ -250,6 +250,8 @@ pub struct AssistantPatch {
     /// check.
     pub prompt_revision: Option<String>,
     pub follow_ups: Option<bool>,
+    /// 500 to 2,000 ms.
+    pub end_of_speech_pause_ms: Option<u32>,
     pub keep_conversation_on_new_speaker: Option<bool>,
     pub ack: Option<Ack>,
     /// The whole switch table; an absent name means on.
@@ -279,6 +281,9 @@ pub struct AssistantView {
     /// [`prompt_revision`] of `prompt`.
     pub prompt_revision: String,
     pub follow_ups: bool,
+    /// The pause in use: a stored value outside the range shows as the
+    /// default.
+    pub end_of_speech_pause_ms: u32,
     pub keep_conversation_on_new_speaker: bool,
     pub ack: Ack,
     /// The phrase the acknowledgment says in the current language.
@@ -793,6 +798,11 @@ impl Service {
             .map(|prompt| prompt.map(|text| assist::prompt(&text)).transpose())
             .transpose()
             .map_err(Refusal::Invalid)?;
+        let pause = p
+            .end_of_speech_pause_ms
+            .map(assist::end_of_speech_pause)
+            .transpose()
+            .map_err(Refusal::Invalid)?;
         let ack = p.ack.map(ack_value).transpose()?;
         let tools = p.tools.map(switches_value).transpose()?;
         let chat_override = p.chat_override.map(override_value).transpose()?;
@@ -835,6 +845,9 @@ impl Service {
             }
             if let Some(follow_ups) = p.follow_ups {
                 c.follow_ups = follow_ups;
+            }
+            if let Some(pause) = pause {
+                c.end_of_speech_pause_ms = pause;
             }
             if let Some(keep) = p.keep_conversation_on_new_speaker {
                 c.keep_conversation_on_new_speaker = keep;
@@ -1295,6 +1308,7 @@ impl State {
             language: c.language.clone(),
             place: c.place.clone(),
             follow_ups: c.follow_ups,
+            end_of_speech_pause: c.end_of_speech_pause(),
             keep_conversation_on_new_speaker: c.keep_conversation_on_new_speaker,
             ack,
             switches: c.tools.clone(),
@@ -1401,6 +1415,7 @@ fn view(c: &AssistConfig, secrets: &Secrets, ready: bool, agents: Vec<AgentSeen>
         prompt: c.prompt.clone(),
         prompt_revision: prompt_revision(c.prompt.as_deref()),
         follow_ups: c.follow_ups,
+        end_of_speech_pause_ms: c.end_of_speech_pause().as_millis() as u32,
         keep_conversation_on_new_speaker: c.keep_conversation_on_new_speaker,
         ack: c.ack.clone(),
         ack_spoken: ack::phrase(&c.ack, c.language.as_deref()),
@@ -2665,6 +2680,7 @@ mod tests {
                 prompt: Some(Some(String::new())),
                 prompt_revision: Some(prompt_revision(None)),
                 follow_ups: Some(false),
+                end_of_speech_pause_ms: Some(1_500),
                 keep_conversation_on_new_speaker: Some(true),
                 ack: Some(Ack {
                     enabled: true,
@@ -2683,11 +2699,13 @@ mod tests {
         assert_eq!(view.language.as_deref(), Some("de"));
         assert_eq!(view.prompt.as_deref(), Some(""));
         assert!(!view.follow_ups);
+        assert_eq!(view.end_of_speech_pause_ms, 1_500);
         assert!(view.keep_conversation_on_new_speaker);
         assert_eq!(view.ack.phrase, "Moment.");
         let live = f.live();
         assert_eq!(live.language.as_deref(), Some("de"));
         assert!(!live.follow_ups);
+        assert_eq!(live.end_of_speech_pause, Duration::from_millis(1_500));
         assert!(live.keep_conversation_on_new_speaker);
         assert_eq!(live.switches.get("weather"), Some(&false));
         assert_eq!(f.saved().chat_override.first_text_s, Some(90));
@@ -2738,6 +2756,13 @@ mod tests {
                     ..AssistantPatch::default()
                 },
                 "Enter 1 to 10 requests.",
+            ),
+            (
+                AssistantPatch {
+                    end_of_speech_pause_ms: Some(2_001),
+                    ..AssistantPatch::default()
+                },
+                "The pause is 0.5 to 2 seconds.",
             ),
         ] {
             assert_eq!(

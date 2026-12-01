@@ -239,6 +239,7 @@ impl Brain {
                 frames,
                 noise_seed: self.local.noise_seed,
                 follow_up: kind == RunKind::FollowUp,
+                end_of_speech_pause: live.end_of_speech_pause,
             }
         });
         let (reply, source) = reply_channel(REPLY_AHEAD);
@@ -3133,6 +3134,24 @@ mod tests {
         assert_eq!(run.start.conversation_speaker, None);
         assert_eq!(device.brain.local.conversation_speaker, None);
         assert!(run.start.history.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_request_listens_with_the_owners_pause() {
+        let mut device = TestDevice::ready();
+        let live = device.brain.local.live();
+        device.set_live(AssistLive {
+            chat_gen: live.chat_gen,
+            ready: true,
+            slots: Slots::all(true),
+            end_of_speech_pause: Duration::from_millis(1_500),
+            ..AssistLive::empty()
+        });
+
+        let run = device.request().await;
+
+        let mic = run.start.mic.as_ref().unwrap();
+        assert_eq!(mic.end_of_speech_pause, Duration::from_millis(1_500));
     }
 
     #[tokio::test]

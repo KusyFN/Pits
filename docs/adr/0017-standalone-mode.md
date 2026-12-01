@@ -4,7 +4,8 @@ Status: proposed (2026-11-16), accepted and built (2026-11-18), released in v0.3
 ADR 0005, ADR 0007, ADR 0013, ADR 0020 and ADR 0022; builds on ADR 0008, ADR 0011, ADR 0018 and
 ADR 0021. Amended 2026-11-21: an MCP server's tool list may be larger, a server that lists more than 32
 tools starts with them off, and tool lists refresh in the background. Amended 2026-11-24: an MCP
-server may have a credential that pinnad sends in a header.
+server may have a credential that pinnad sends in a header. Amended 2026-12-01: the owner sets the
+silence that ends a request.
 
 ## Context
 
@@ -291,7 +292,15 @@ server may have a credential that pinnad sends in a header.
   - At most 8 servers.
 - **pinnad detects the end of speech** with the energy VAD that the wake word detector already runs, on
   the frames after the AGC (ADR 0004).
-  - Speech starts after 300 ms of voice and ends after 800 ms of silence.
+  - Speech starts after 300 ms of voice and ends after a silence the owner sets on the dashboard:
+    0.5 to 2 s, 800 ms by default, for requests and follow-ups alike. A normal pause to think takes
+    about 1 s, which 800 ms cuts off (GitHub issue #4). Home Assistant offers the same choice, at
+    0.25, 0.7 or 1.25 s. The longer the silence, the later every reply starts, and a single frame
+    above the noise floor still restarts the count, so a long silence rarely ends in a noisy room
+    and the request runs to the 15 s cap. The range stops at 2 s for that reason. It is stored as
+    `end_of_speech_pause_ms` in `standalone.toml`; a value outside the range gives the default.
+    The other limits stay fixed. The end of speech pinnad logs during Home Assistant requests keeps
+    800 ms.
   - Nothing heard within 5 s ends the request (4 s for a follow-up), and nothing is uploaded.
   - A request records at most 15 s.
 - **The reply streams.**

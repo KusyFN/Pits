@@ -1,6 +1,7 @@
 <!-- Assistant › Conversation: the language, the place, what the brain is told,
-     follow-ups and the acknowledgment, and a box to type a question in. Each
-     setting saves on its own; none needs a provider check. -->
+     follow-ups, the pause that ends a request and the acknowledgment, and a
+     box to type a question in. Each setting saves on its own; none needs a
+     provider check. -->
 <script lang="ts">
   import { Code } from "@connectrpc/connect";
   import { onMount, untrack } from "svelte";
@@ -20,6 +21,7 @@
   import { badge } from "../../lib/view.ts";
   import Group from "../../lib/Group.svelte";
   import Icon from "../../lib/Icon.svelte";
+  import Slider from "../../lib/Slider.svelte";
   import SwitchRow from "../../lib/SwitchRow.svelte";
 
   const s = $derived(device.status);
@@ -354,6 +356,19 @@
       hint="After each reply the satellite listens for 4 seconds more, without the wake word, so you can answer. Silence ends the conversation."
       toggle={(on) => assistant.update({ followUps: on })}
     />
+    <div class="pn-row is-stack">
+      <Slider
+        label="Pause that ends a request"
+        value={view.endOfSpeechPauseMs}
+        min={500}
+        max={2000}
+        step={100}
+        format={(ms) => `${(ms / 1000).toFixed(1)} s`}
+        disabled={!live}
+        hint="How long you can pause before the satellite stops listening. A longer pause gives you time to think, and every reply starts that much later."
+        commit={(ms) => assistant.update({ endOfSpeechPauseMs: ms })}
+      />
+    </div>
     <SwitchRow
       id="keep-conversation"
       label="Continue the conversation when someone else speaks"

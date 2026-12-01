@@ -457,6 +457,7 @@ const assistantView: Assistant = create(AssistantSchema, {
   language: "English",
   place: { name: "Berlin", latitude: 52.52, longitude: 13.405, timeZone: "Europe/Berlin" },
   followUps: true,
+  endOfSpeechPauseMs: 800,
   keepConversationOnNewSpeaker: false,
   ack: { enabled: true, phrase: "One moment." },
   stations: [{ name: "Radio Eins", url: "https://radioeins.example/stream" }],
@@ -529,6 +530,7 @@ const assistant: Partial<ServiceImpl<typeof AssistantService>> = {
     if (req.prompt !== undefined) assistantView.prompt = req.prompt;
     if (req.defaultPrompt) assistantView.prompt = undefined;
     if (req.followUps !== undefined) assistantView.followUps = req.followUps;
+    if (req.endOfSpeechPauseMs !== undefined) assistantView.endOfSpeechPauseMs = req.endOfSpeechPauseMs;
     if (req.keepConversationOnNewSpeaker !== undefined)
       assistantView.keepConversationOnNewSpeaker = req.keepConversationOnNewSpeaker;
     if (req.ack) assistantView.ack = req.ack;

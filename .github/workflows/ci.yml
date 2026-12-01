@@ -1,0 +1,29 @@
+name: ci
+
+# Builds the flake's checks and packages on nixbuild.net (ADR 0040): `just
+# check`, the kernel configuration, the dashboard checks, the boot image round
+# trip, and every part of a release but the root. One job per check or
+# package; what nixbuild.net already built comes from its cache. Pull
+# requests from forks get no token and build nothing.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nix:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: nixbuild/nixbuild-action/.github/workflows/ci-workflow.yml@v27
+    with:
+      # release-parts only links packages that are built on their own.
+      filter_builds: '.top_attr == "checks" or (.top_attr == "packages" and .attr != "release-parts")'
+    secrets:
+      nixbuild_token: ${{ secrets.NIXBUILD_TOKEN }}

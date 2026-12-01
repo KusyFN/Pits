@@ -12,6 +12,7 @@ This page helps you find your way around the
 | --- | --- |
 | `crates/` | Pinna's Rust code, as one Cargo workspace. See [Crates](#crates) |
 | `proto/` | The definition of the control API (`pinna/v1/device.proto`), of standalone mode's setup API (`pinna/v1/assistant.proto`), of the people the satellite recognizes by voice (`pinna/v1/people.proto`) and of the calls between the satellites of a group (`pinna/v1/peer.proto`). Their comments are the [control API reference](/docs/api-reference/) |
+| `nix/` | The Nix builds of every part of a release but the root filesystem, and the checks CI runs. `flake.nix` lists them |
 | `kernel/` | The kernel source reference (`source.env`), Pinna's patches and configuration, and the build script that packages the kernel as a Debian package. |
 | `dashboard/` | The dashboard, written in Svelte. `pinnad` serves it |
 | `services/updates/` | The release service behind `updates.getpinna.dev`, a Cloudflare Worker in TypeScript: update channels, release downloads and the public statistics |

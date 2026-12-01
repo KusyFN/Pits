@@ -3,6 +3,8 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 target_arm := "armv7-unknown-linux-musleabihf"
 build := justfile_directory() / "build"
 out := justfile_directory() / "mkosi/mkosi.output"
+# pinna-bootimg; the Nix builds set the one they built (ADR 0040)
+pinna_bootimg := env("PINNA_BOOTIMG", "cargo run -q -p pinna-bootimg --")
 
 # list tasks
 default:
@@ -105,35 +107,35 @@ image-x86: models rust-x86 ladspa web
 initramfs:
     cargo zigbuild --release --target {{target_arm}} -p pinna-init
     mkdir -p {{build}}
-    cargo run -q -p pinna-bootimg -- initramfs --init target/{{target_arm}}/release/pinna-init \
+    {{pinna_bootimg}} initramfs --init target/{{target_arm}}/release/pinna-init \
         --busybox "$(scripts/fetch-busybox.sh armhf)" --out {{build}}/initramfs.cpio
 
 # initramfs for the x86_64 VM -> build/initramfs-x86.cpio
 initramfs-x86:
     cargo zigbuild --release --target x86_64-unknown-linux-musl -p pinna-init
     mkdir -p {{build}}
-    cargo run -q -p pinna-bootimg -- initramfs --init target/x86_64-unknown-linux-musl/release/pinna-init \
+    {{pinna_bootimg}} initramfs --init target/x86_64-unknown-linux-musl/release/pinna-init \
         --busybox "$(scripts/fetch-busybox.sh amd64)" --out {{build}}/initramfs-x86.cpio
 
 # boot image for boot_a: kernel + DTB from the kernel build + initramfs (pinna-init)
 # The Echo Dot (2nd gen) boots the radar-puffin device tree (the Echo 2nd gen's);
 # it decompiles identically to the DTB in LibreEcho's known-good boot_a, which it is ported from.
 bootimg: initramfs
-    cargo run -q -p pinna-bootimg -- pack \
+    {{pinna_bootimg}} pack \
         --zimage {{build}}/kernel/arch/arm/boot/zImage \
         --dtb {{build}}/kernel/arch/arm/boot/dts/mediatek/mt8163-radar-puffin.dtb \
         --ramdisk {{build}}/initramfs.cpio \
         --out {{build}}/pinna-boot.img
-    cargo run -q -p pinna-bootimg -- info {{build}}/pinna-boot.img
+    {{pinna_bootimg}} info {{build}}/pinna-boot.img
 
 # boot image for the Echo Dot (3rd gen) in LK's 64-bit layout (ADR 0031; not yet booted on one)
 bootimg-mt8516: initramfs
-    cargo run -q -p pinna-bootimg -- pack \
+    {{pinna_bootimg}} pack \
         --image-gz {{build}}/kernel-mt8516/arch/arm64/boot/Image.gz \
         --dtb {{build}}/kernel-mt8516/arch/arm64/boot/dts/mediatek/mt8516-amazon-donut.dtb \
         --ramdisk {{build}}/initramfs.cpio \
         --out {{build}}/pinna-boot-mt8516.img
-    cargo run -q -p pinna-bootimg -- info {{build}}/pinna-boot-mt8516.img
+    {{pinna_bootimg}} info {{build}}/pinna-boot-mt8516.img
 
 # boot image (a U-Boot FIT) for the Echo Dot (5th gen): the MT8519 kernel, its device tree and the initramfs (ADR 0035)
 # Amazon's U-Boot picks the configuration by the board revision's name; a C2N6L4 asks for cannoli-pvt-plastic
@@ -142,7 +144,7 @@ bootimg-mt8516: initramfs
 # Every configuration name the Echo Dot (5th gen)'s U-Boot may boot, as in Fire OS's FIT: a restart
 # asks for cannoli-pvt-aluminum-recovery (pinna-board's CANNOLI_FIT_CONFIGS; just release checks them).
 fit: initramfs
-    cargo run -q -p pinna-bootimg -- fit-pack \
+    {{pinna_bootimg}} fit-pack \
         --zimage {{build}}/kernel-mt8519/arch/arm/boot/zImage \
         --dtb {{build}}/kernel-mt8519/arch/arm/boot/dts/mediatek/cannoli-dvt-plastic.dtb \
         --ramdisk {{build}}/initramfs.cpio \
@@ -155,7 +157,7 @@ fit: initramfs
         --conf cannoli-evt-plastic-recovery=1 --conf cannoli-evt-aluminum-recovery=1 \
         --conf cannoli-hvt-recovery=1 \
         --out {{build}}/pinna-boot-mt8519.itb
-    cargo run -q -p pinna-bootimg -- fit-info {{build}}/pinna-boot-mt8519.itb
+    {{pinna_bootimg}} fit-info {{build}}/pinna-boot-mt8519.itb
 
 # everything needed for a flash: kernel, wake word models, root filesystem, boot image
 all: kernel models image bootimg
@@ -163,11 +165,12 @@ all: kernel models image bootimg
 
 # release artifacts: build/release/{pinna-<version>.root.img, pinna-boot.img, pinna-boot-mt8519.itb,
 # pinna-bootctl-armv7, install-echo-dot-5.sh, flash-gen2.sh, manifest.json(.sig), SHA256SUMS}
+# `just --no-deps release` only collects: the release workflow builds the parts with Nix (ADR 0040).
 # PINNA_SUMMARY and PINNA_NOTES_URL go into the signed manifest (ADR 0022). PINNA_MODELS (space-separated,
 # default: echo-dot-2 echo-2 echo-dot-5) are the models the update manifest serves; each needs a boot image
 # of its board's format (ADR 0035). Every release builds and ships the Echo Dot (5th gen)'s FIT and
 # installer, so it needs just kernel-mt8519 too; the FIT enters the manifest when PINNA_MODELS names echo-dot-5.
-release: image bootimg
+release: image bootimg fit bootctl
     #!/usr/bin/env bash
     set -euo pipefail
     # The models the update manifest serves (ADR 0035).
@@ -188,9 +191,7 @@ release: image bootimg
     # The Echo Dot (5th gen)'s installer: its FIT and the static armv7 tool it
     # runs in TWRP (ADR 0035, Decision 10). The FIT enters the update manifest
     # only when echo-dot-5 is among the models.
-    {{just_executable()}} fit
     cp {{build}}/pinna-boot-mt8519.itb {{build}}/release/pinna-boot-mt8519.itb
-    cargo zigbuild --release --target {{target_arm}} -p pinna-bootctl
     install -m0755 target/{{target_arm}}/release/pinna-bootctl {{build}}/release/pinna-bootctl-armv7
     install -m0755 scripts/install-echo-dot-5.sh {{build}}/release/install-echo-dot-5.sh
     files+=(pinna-boot-mt8519.itb pinna-bootctl-armv7 install-echo-dot-5.sh)
@@ -209,6 +210,10 @@ release: image bootimg
     (cd {{build}}/release && sha256sum -- "${files[@]}" manifest.json manifest.json.sig flash-gen2.sh > SHA256SUMS)
     ls -l {{build}}/release
     cat {{build}}/release/manifest.json
+
+# pinna-bootctl on its own, static armv7: the tool the Echo Dot (5th gen)'s installer runs in TWRP
+bootctl:
+    cargo zigbuild --release --target {{target_arm}} -p pinna-bootctl
 
 # install Pinna on an Echo Dot (5th gen) in TWRP over adb: check, install [--yes] or restore (ADR 0035; needs: just fit image, and pinna-bootctl built for armv7)
 install-echo-dot-5 *args:
@@ -285,8 +290,8 @@ kernel-config:
 
 # boot image round trips: a saved boot_a from before Pinna and our own
 bootimg-roundtrip:
-    if [ -s blobs/boot/boot_a-previous.img ]; then cargo run -q -p pinna-bootimg -- roundtrip blobs/boot/boot_a-previous.img; fi
-    cargo run -q -p pinna-bootimg -- roundtrip {{build}}/pinna-boot.img
+    if [ -s blobs/boot/boot_a-previous.img ]; then {{pinna_bootimg}} roundtrip blobs/boot/boot_a-previous.img; fi
+    {{pinna_bootimg}} roundtrip {{build}}/pinna-boot.img
 
 # the plan's full verification: unit/lint, boot images, kernel configs,
 # ESPHome conformance, wake word parity, end-to-end voice flow, VM boot gates and A/B update/rollback

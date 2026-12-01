@@ -1,18 +1,48 @@
 {
   description = "Pinna — an open, local-first voice satellite OS for the Amazon Echo (2nd gen) family";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # The Rust toolchain that rust-toolchain.toml names, for the Nix builds.
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    crane.url = "github:ipetkov/crane";
+  };
 
   outputs =
-    { nixpkgs, ... }:
+    {
+      nixpkgs,
+      rust-overlay,
+      crane,
+      ...
+    }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      # Every part of a release but the Debian root and the signing (ADR 0040).
+      # A pure build compiles in keys/release.pub and reports the workspace
+      # version; the release workflow sets PINNA_VERSION, and for a dry run
+      # PINNA_RELEASE_PUB, and builds with --impure.
+      pinna = import ./nix {
+        inherit pkgs crane;
+        rustOverlay = rust-overlay;
+        version = builtins.getEnv "PINNA_VERSION";
+        releasePub =
+          let
+            p = builtins.getEnv "PINNA_RELEASE_PUB";
+          in
+          if p == "" then null else /. + p;
+      };
       # Cross toolchains for the ARM32 kernel and the arm64 one (ADR 0031).
       armCross = pkgs.pkgsCross.armv7l-hf-multiplatform.buildPackages;
       arm64Cross = pkgs.pkgsCross.aarch64-multiplatform.buildPackages;
     in
     {
+      packages.${system} = pinna.packages;
+      checks.${system} = pinna.checks;
+
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           # task runner + rust (toolchain pinned by rust-toolchain.toml)

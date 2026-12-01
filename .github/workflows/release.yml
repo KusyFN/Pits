@@ -26,8 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The kernel tree, the Nix store, cargo's target/ and mkosi's Debian
-      # trees need more than the runner's free space.
+      # The Nix store, cargo's target/ and mkosi's Debian trees need more than
+      # the runner's free space.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -63,15 +63,12 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      # Keeps the store paths Nix builds itself between runs, above all the
-      # armv7l cross GCC, which cache.nixos.org doesn't have and which takes
-      # over an hour to build. GitHub scopes caches to the ref, and a tag run
-      # also reads the default branch's: dry runs on main fill the cache that
-      # releases use. No diagnostics to Determinate Systems, no FlakeHub.
-      - uses: DeterminateSystems/magic-nix-cache-action@v15
+      # Nix builds on nixbuild.net, and substitutes what it built before
+      # (ADR 0040): above all the armv7l cross GCC, which cache.nixos.org
+      # doesn't have, and the kernel.
+      - uses: nixbuild/nixbuild-action@v27
         with:
-          use-flakehub: false
-          diagnostic-endpoint: ""
+          nixbuild_token: ${{ secrets.NIXBUILD_TOKEN }}
 
       - name: Rust toolchain (rust-toolchain.toml)
         run: nix develop -c rustup toolchain install
@@ -132,50 +129,29 @@ jobs:
         if: github.event_name != 'push'
         run: nix develop -c just keygen
 
-      # The kernel changes rarely. The key covers its sources, patches and
-      # configuration, the FPGA bitstream it builds in, and the toolchain; the
-      # paths are what bootimg and mkosi
-      # read. It is saved right after it is built, so a later failure doesn't
-      # lose it.
-      - name: Kernel cache
-        id: kernel
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            build/kernel/arch/arm/boot/zImage
-            build/kernel/arch/arm/boot/dts/mediatek/mt8163-radar-puffin.dtb
-            build/debs/linux-image-*.deb
-            build/kernel-mt8519/arch/arm/boot/zImage
-            build/kernel-mt8519/arch/arm/boot/dts/mediatek/cannoli-dvt-plastic.dtb
-          key: kernel-${{ hashFiles('kernel/**', 'scripts/fetch-firmware.sh', 'flake.nix', 'flake.lock') }}
+      # Every part but the root, from the flake (ADR 0040), put where the
+      # scripts and `just release` expect them. --impure: the version, and a
+      # dry run's throwaway key, come from the environment.
+      - name: Parts
+        run: |
+          [ ! -e secrets/release.pub ] || export PINNA_RELEASE_PUB=$PWD/secrets/release.pub
+          nix build --impure --print-build-logs .#release-parts -o build/parts
+          mkdir -p build/rootfs-extra build/debs target/armv7-unknown-linux-musleabihf/release
+          cp -r build/parts/rootfs-extra/. build/rootfs-extra/
+          chmod -R u+w build/rootfs-extra
+          install -m0644 -t build/debs build/parts/debs/*.deb
+          install -m0644 -t build build/parts/pinna-boot.img build/parts/pinna-boot-mt8519.itb
+          install -m0755 build/parts/pinna-bootctl target/armv7-unknown-linux-musleabihf/release/pinna-bootctl
 
-      # git.kernel.org refused the runner's connections (dry run 2), so the
-      # stable tree comes from its GitHub mirror. kernel/build.sh still checks
-      # out exactly LINUX_BASE, so a mirror can't change the source.
-      - name: Kernel
-        if: steps.kernel.outputs.cache-hit != 'true'
-        env:
-          LINUX_LOCAL: https://github.com/gregkh/linux.git
-        run: nix develop -c just kernel kernel-mt8519
-
-      - name: Save the kernel
-        if: steps.kernel.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            build/kernel/arch/arm/boot/zImage
-            build/kernel/arch/arm/boot/dts/mediatek/mt8163-radar-puffin.dtb
-            build/debs/linux-image-*.deb
-            build/kernel-mt8519/arch/arm/boot/zImage
-            build/kernel-mt8519/arch/arm/boot/dts/mediatek/cannoli-dvt-plastic.dtb
-          key: ${{ steps.kernel.outputs.cache-primary-key }}
+      - name: Root
+        run: nix develop -c scripts/build-root.sh
 
       # The models the update manifest serves, named here so that adding a
       # model to the tree doesn't change a release unnoticed.
-      - name: Build
+      - name: Release files
         env:
           PINNA_MODELS: echo-dot-2 echo-2 echo-dot-5
-        run: nix develop -c just models release
+        run: nix develop -c just --no-deps release
 
       - name: Check the files
         run: |

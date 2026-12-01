@@ -14,6 +14,13 @@
 #
 #   DEBUG=1       also merge kernel/debug.config (ftrace, debugfs, sysrq, …)
 #   CHECK_ONLY=1  stop after the config assertions
+#   LINUX_TREE=DIR, DEBIAN_TREE=DIR
+#                 unpacked trees at LINUX_BASE and DEBIAN_BASE (source.env) to
+#                 use instead of fetching them, for builds without network such
+#                 as Nix's. LINUX_TREE must be fresh and writable: the patches
+#                 are applied to it.
+#   KERNEL_REV=R  the package version's suffix instead of g<last commit to kernel/>,
+#                 for builds outside git
 #
 # Source: Debian's linux package (upstream stable + Debian's patch series, see
 # source.env), then kernel/patches/*.patch. Config: allnoconfig + common.config
@@ -28,8 +35,8 @@ root=$(dirname "$here")
 source "$here/source.env"
 
 variant=${1:-device}
-src=$root/build/linux
-deb=$root/build/linux-debian
+src=${LINUX_TREE:-$root/build/linux}
+deb=${DEBIAN_TREE:-$root/build/linux-debian}
 arch=arm
 cross=armv7l-unknown-linux-gnueabihf-
 # The armhf cross compiler, for the vDSO an arm64 kernel gives 32-bit processes.
@@ -72,8 +79,8 @@ checkout_pinned() {
   git -C "$dir" clean -qfdx
 }
 
-checkout_pinned "$deb" "$DEBIAN_REPO" "refs/tags/$DEBIAN_TAG" "$DEBIAN_BASE"
-checkout_pinned "$src" "${LINUX_LOCAL:-$LINUX_REPO}" "refs/tags/$LINUX_TAG" "$LINUX_BASE"
+[ -n "${DEBIAN_TREE:-}" ] || checkout_pinned "$deb" "$DEBIAN_REPO" "refs/tags/$DEBIAN_TAG" "$DEBIAN_BASE"
+[ -n "${LINUX_TREE:-}" ] || checkout_pinned "$src" "${LINUX_LOCAL:-$LINUX_REPO}" "refs/tags/$LINUX_TAG" "$LINUX_BASE"
 
 series=$deb/debian/patches/series
 log "applying Debian $DEBIAN_TAG ($(grep -cvE '^[[:space:]]*(#|$)' "$series") patches) + $(ls "$here"/patches/*.patch | wc -l) Pinna patches"
@@ -172,10 +179,10 @@ install -m0644 "$out/System.map" "$pkgroot/boot/System.map-$krel"
 # Device trees built from the tree. The boot image uses mt8163-radar-puffin.dtb
 # from the build directory (see the justfile's bootimg).
 find "$out/arch/arm/boot/dts/mediatek" -maxdepth 1 -name 'mt8163-*.dtb' -exec install -m0644 {} "$pkgroot/usr/lib/linux-image-$krel/" \;
-version=$(git -C "$root" log -1 --format=%h -- kernel)
+rev=${KERNEL_REV:-g$(git -C "$root" log -1 --format=%h -- kernel)}
 cat > "$pkgroot/DEBIAN/control" <<EOF
 Package: linux-image-$krel
-Version: $krel-1+g$version
+Version: $krel-1+$rev
 Architecture: armhf
 Maintainer: Pinna <pinna@localhost>
 Section: kernel

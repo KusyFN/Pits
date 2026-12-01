@@ -3,7 +3,8 @@
 Status: proposed (2026-11-15), accepted (2026-11-19): the owner confirmed the
 points that were marked *default*. Amends ADR 0003 (who holds the signing
 key, and which public key a build compiles in) and ADR 0010 (SSH keys are no
-longer baked into release images).
+longer baked into release images). Release builds amended by ADR 0040
+(2026-12-01): Nix builds every part but the root on nixbuild.net.
 
 Built (noted 2026-11-17): the key handling, `.github/workflows/release.yml`,
 `PINNA_RELEASE=1`, the checks in `flash-gen2.sh`, the machine id from the
@@ -60,7 +61,8 @@ images also carry the Okay Nabu `.tflite` model (ADR 0013), listed in the same
 ### Release builds
 
 - On a `v*` tag, `.github/workflows/release.yml` builds the kernel, the
-  models, the root and the boot image, with the version from the tag. It
+  models, the root and the boot image, with the version from the tag (since
+  ADR 0040, Nix builds all but the root on nixbuild.net). It
   uploads to a draft GitHub release:
   - `pinna-<version>.root.img`
   - `pinna-boot.img`
@@ -75,7 +77,9 @@ images also carry the Okay Nabu `.tflite` model (ADR 0013), listed in the same
   testing the workflow, not for devices.
 - `PINNA_RELEASE=1` makes the build fail when `secrets/` holds anything of an
   owner's besides the signing key: `authorized_keys`, `machine-id`, `wifi/`,
-  `device/`. It also fails without the wake word models.
+  `device/`. It also fails without the wake word models. (Since ADR 0040,
+  the release's extra tree comes from Nix, which never sees `secrets/`; on
+  the runner only `machine-id` is checked.)
 - `flash-gen2.sh` checks an image against the `SHA256SUMS` next to it, when
   there is one. Flashing a release then needs `fastboot`, bash and coreutils,
   not Rust or Nix. The device still checks the signature (pinna-init).

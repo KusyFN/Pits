@@ -36,21 +36,29 @@ its runner.
   runs each in a fixed-output derivation, so the list of files and their
   hashes stays in one place. The derivation's name carries the script's hash,
   so a changed list can't reuse an old download.
-- The kernel sources are the pins in `kernel/source.env`. `kernel/build.sh`
-  takes an unpacked tree instead of fetching one, so Nix and `just kernel`
-  run the same script.
+- Nix fetches kernel.org's tarball of `LINUX_TAG` and Debian's packaging at
+  `DEBIAN_BASE`, both named in `kernel/source.env`, each checked by its own
+  hash in `nix/kernel.nix`. The tarball's hash takes the place of the
+  `LINUX_BASE` check. Moving a pin means updating those hashes too; the
+  build fails until they match. `kernel/build.sh` takes the unpacked trees
+  instead of fetching its own, so Nix and `just kernel` run the same script.
 - `just` stays the way to build without Nix. The scripts gain options for
   inputs that are already there; none of them needs Nix.
 - The flake's checks are `just check` (fmt, clippy, tests), the kernel
-  configuration, the dashboard checks and the boot image round trip.
+  configuration, the dashboard checks, the release service's tests and the
+  boot image round trip.
 - CI builds the checks and the packages on nixbuild.net for every push to
-  `main` and every pull request from this repository. Pull requests from
-  forks get no token and build nothing there.
+  `main`, every pull request from this repository, and when started by hand.
+  Pull requests from forks get no token and build nothing there.
 - The release workflow builds the parts on nixbuild.net, then runs mkosi and
   seals the root on its runner, with the key in the `release` environment as
   before. The version and, for a dry run, the throwaway public key reach the
   Nix build through the environment (`--impure`); a pure build compiles in
   `keys/release.pub` and reports the workspace version.
+- The tree mkosi copies onto the release's root comes from Nix, whose builds
+  never see `secrets/`, so an owner's files can't reach a release image. On
+  the runner, `PINNA_RELEASE=1` still refuses `secrets/machine-id`
+  (`scripts/build-root.sh`).
 - The token is a repository secret, `NIXBUILD_TOKEN`, with build and store
   access.
 

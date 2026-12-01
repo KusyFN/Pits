@@ -131,9 +131,10 @@ On the devices:
   `pinnasetup`, is the same on every device. While a device has no saved
   network, anyone in range who knows the password can join its hotspot, use
   its dashboard, and see what you type there.
-- **No automated test runs.** The tests run when contributors run them; there
-  is no CI for them yet. The release workflow builds the images but doesn't
-  run the tests.
+- **CI runs only the tests that need no device and no network.** The host
+  checks, the kernel configuration, the dashboard checks and the boot image
+  round trip run on each push. The conformance tests, the voice flow and the
+  virtual machine tests run when contributors run them.
 - **Standalone mode is new.** Its tests run against simulated services. It
   has been tried on an Echo Dot (2nd gen) with OpenRouter and ElevenLabs, not
   yet with each hosted service.

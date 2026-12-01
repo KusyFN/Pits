@@ -159,6 +159,19 @@ You don't need to rebuild everything after each change:
 `just bootimg` uses the kernel from the last `just kernel`. After you change
 the kernel, run `just kernel` before `just bootimg`.
 
+With Nix, `nix build` builds the same parts, except the root filesystem, in
+Nix's store instead of `build/`. On your computer, in the repository:
+
+```sh
+nix build .#kernel-device
+nix build .#bootimg
+```
+
+`nix flake show` lists the parts. These builds compile in the project's key,
+`keys/release.pub`, not yours: a boot image from `nix build` doesn't boot a
+root filesystem that you signed with your own key. Use `just` for images you
+sign yourself.
+
 ## Build for the Echo Dot (5th gen)
 
 The Echo Dot (5th gen) has its own kernel. It installs from TWRP, with the

@@ -26,6 +26,10 @@ Nix is recommended, not required. `nix develop` provides every tool that
 - Don't write recipes, scripts or docs that work only inside Nix. Call tools
   by name, and when one is missing, say which one ("adb not found").
 - `just` lists the tasks. Build output goes to `build/`.
+- The flake also builds every part of a release but the root (`nix/`,
+  `nix build .#<part>`), for CI and the release workflow. Its builds run the
+  same scripts and recipes as `just`; keep it that way, so the two can't
+  drift.
 
 ## Code
 
@@ -77,8 +81,12 @@ changed:
 | Rescue mode or boot stages | `just vm-rescue-test`, `just vm-rescue-test-x86` |
 | The image in `mkosi/`, or anything else the virtual machine runs | `just vm-test-x86` |
 | The setup hotspot, or Wi-Fi joins (`hotspot.rs`, `wifi.rs`) | `just vm-hotspot-test` |
+| `flake.nix`, `nix/`, or a script or recipe that the Nix builds run | `nix build` of the parts it builds, and the release workflow by hand (`workflow_dispatch`) for `release.yml` |
 
-- No CI runs these tests. Run them yourself and say which ones you ran.
+- CI builds the flake's checks and packages on nixbuild.net: `just check`,
+  `just kernel-config`, `just web-check`, `just updates-test`,
+  `just bootimg-roundtrip` and every part but the root. Nothing else runs in
+  CI. Run the rest yourself and say which ones you ran.
 - `just e2e` and `just wakeword-parity` pass without running anything when
   the wake word models are missing (`just models` fetches them). A skip is
   not a pass.

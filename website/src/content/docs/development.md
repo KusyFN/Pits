@@ -64,8 +64,13 @@ just test
 ```
 
 `just test` takes a while, and some of its parts need files that you build
-first. The repository has no CI that runs these tests, so run them yourself
-before you send a change that affects the image or the device.
+first. CI runs `just check`, `just kernel-config`, `just web-check`,
+`just updates-test` and `just bootimg-roundtrip` on each push to `main` and
+on each pull request from a branch of this repository, and builds every part
+of a release but the root filesystem. Pull requests from forks don't run it.
+CI doesn't run the conformance tests, the voice flow or the virtual machine
+tests, so run them yourself before you send a change that affects the image or
+the device.
 
 ## Tests and what they need
 

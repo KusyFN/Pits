@@ -110,6 +110,11 @@ message PeerSender {
   // and `Deliver` from a member without one. A sender that leaves it out, an
   // older Pinna, reads as without.
   bool has_password = 3;
+  // The port its PeerService listens on, where its calls to the receiver go.
+  // The receiver calls back there, at the address the call came from, so a
+  // new member doesn't need to be in its search yet. Port 6054 unless the
+  // satellite's pinnad.toml says otherwise.
+  uint32 peer_port = 4;
   // Answer once in the group is on. A member that has it on claims the wake
   // word with the others. A sender that leaves it out, an older Pinna, reads
   // as off.
@@ -139,6 +144,11 @@ message PeerMember {
   uint64 version = 3;
   // Removed from the group. At equal versions, a removal wins.
   bool removed = 4;
+  // SHA-256 of the member's TLS public key, 32 bytes. A member calls and is
+  // called only with the key this names. Empty while the member's key isn't
+  // known yet: such a member is asked for its list and pinned by its answer,
+  // and nothing else is sent to it until then.
+  bytes key_hash = 5;
 }
 
 // The sender's member list, with its own entry.
@@ -203,8 +213,9 @@ message PeerToolResult {
 message PeerJoinRequest {
   // The group's id: 32 lowercase hex digits.
   string group_id = 1;
-  // The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN.
-  // The receiver keeps it and never shows it.
+  // The group's key, 32 bytes. Sent only over TLS, to the receiver's key,
+  // which the adding satellite takes on first use. The receiver keeps it and
+  // never shows it.
   bytes key = 2;
   // The group's member list.
   repeated PeerMember members = 3;

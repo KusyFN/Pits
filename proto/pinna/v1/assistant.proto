@@ -749,6 +749,9 @@ message SatelliteGroupCandidate {
     // refused this satellite's call as not in this group: its switch was
     // turned off, or it was reset. It is listed in `members` too.
     STATE_LEFT_THE_GROUP = 4;
+    // Its record names a group but no port for the group's calls: an older
+    // Pinna, which can't be called over TLS. Update Pinna there.
+    STATE_UPDATE_PINNA = 5;
   }
   // Whether it can be added, and if not, why.
   State state = 2;

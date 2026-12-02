@@ -1262,7 +1262,7 @@ Request:
 | Field | Type | Description |
 | --- | --- | --- |
 | `group_id` | `string` | The group's id: 32 lowercase hex digits. |
-| `key` | `bytes` | The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN. The receiver keeps it and never shows it. |
+| `key` | `bytes` | The group's key, 32 bytes. Sent only over TLS, to the receiver's key, which the adding satellite takes on first use. The receiver keeps it and never shows it. |
 | `members` | repeated [`PeerMember`](#peermember) | The group's member list. |
 | `sender_mac` | `string` | The adding satellite's MAC, in lowercase colon form. |
 | `web_port` | `uint32` | The adding satellite's dashboard port, to call it back. |
@@ -1944,6 +1944,7 @@ One entry of the member list.
 | `name` | `string` | The last friendly name the search heard. A rename doesn't raise the version. |
 | `version` | `uint64` | Raised by every change of the entry. In a merge the higher version wins. |
 | `removed` | `bool` | Removed from the group. At equal versions, a removal wins. |
+| `key_hash` | `bytes` | SHA-256 of the member's TLS public key, 32 bytes. A member calls and is called only with the key this names. Empty while the member's key isn't known yet: such a member is asked for its list and pinned by its answer, and nothing else is sent to it until then. |
 
 ### PeerMemberList
 
@@ -1973,6 +1974,7 @@ signed too.
 | `web_port` | `uint32` | Its dashboard's port. The receiver calls back at the address the call came from, on this port. |
 | `mode` | [`Mode`](#mode) | Its mode. A member in Home Assistant mode takes messages and calls, except timers, and sends none. A sender that leaves it out reads as Home Assistant mode. |
 | `has_password` | `bool` | It has a dashboard password. A satellite with a password refuses `Call` and `Deliver` from a member without one. A sender that leaves it out, an older Pinna, reads as without. |
+| `peer_port` | `uint32` | The port its PeerService listens on, where its calls to the receiver go. The receiver calls back there, at the address the call came from, so a new member doesn't need to be in its search yet. Port 6054 unless the satellite's pinnad.toml says otherwise. |
 | `answer_once` | `bool` | Answer once in the group is on. A member that has it on claims the wake word with the others. A sender that leaves it out, an older Pinna, reads as off. |
 
 ### PeerToolCall
@@ -2878,6 +2880,7 @@ Whether and why a satellite can be added.
 | `STATE_IN_ANOTHER_GROUP` | It is in another group. A member of this group that refused this satellite's call as not in this group is listed in `members` too. |
 | `STATE_OFF_OR_OLDER` | Satellite group is off there, or its Pinna is older. |
 | `STATE_LEFT_THE_GROUP` | A member of this group whose record says it is in no group, and that refused this satellite's call as not in this group: its switch was turned off, or it was reset. It is listed in `members` too. |
+| `STATE_UPDATE_PINNA` | Its record names a group but no port for the group's calls: an older Pinna, which can't be called over TLS. Update Pinna there. |
 
 ### SendspinState
 

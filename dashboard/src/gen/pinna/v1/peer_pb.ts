@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file pinna/v1/peer.proto.
  */
 export const file_pinna_v1_peer: GenFile = /*@__PURE__*/
-  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCJnCgpQZWVyU2VuZGVyEhAKCHdlYl9wb3J0GAEgASgNEhwKBG1vZGUYAiABKA4yDi5waW5uYS52MS5Nb2RlEhQKDGhhc19wYXNzd29yZBgDIAEoCBITCgthbnN3ZXJfb25jZRgFIAEoCCIxCglQZWVySGVsbG8SJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlciJJCgpQZWVyTWVtYmVyEgsKA21hYxgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAQSDwoHcmVtb3ZlZBgEIAEoCCJdCg5QZWVyTWVtYmVyTGlzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEiUKB21lbWJlcnMYAiADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyIkEKC1BlZXJNZXNzYWdlEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdGV4dBgCIAEoCSLUAQoMUGVlckRlbGl2ZXJ5EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISLwoHb3V0Y29tZRgCIAEoDjIeLnBpbm5hLnYxLlBlZXJEZWxpdmVyeS5PdXRjb21lEg4KBnJlYXNvbhgDIAEoCSJdCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABISCg5PVVRDT01FX1BMQVlFRBABEhAKDE9VVENPTUVfSEVMRBACEhMKD09VVENPTUVfUkVGVVNFRBADIloKDFBlZXJUb29sQ2FsbBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRvb2wYAiABKAkSFgoOYXJndW1lbnRzX2pzb24YAyABKAkiVgoOUGVlclRvb2xSZXN1bHQSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0ZXh0GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIIn0KD1BlZXJKb2luUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCRILCgNrZXkYAiABKAwSJQoHbWVtYmVycxgDIAMoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXISEgoKc2VuZGVyX21hYxgEIAEoCRIQCgh3ZWJfcG9ydBgFIAEoDSI4ChBQZWVySm9pblJlc3BvbnNlEiQKBm1lbWJlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXIytwIKC1BlZXJTZXJ2aWNlEj0KBEpvaW4SGS5waW5uYS52MS5QZWVySm9pblJlcXVlc3QaGi5waW5uYS52MS5QZWVySm9pblJlc3BvbnNlEjoKCEdldEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjkKB0RlbGl2ZXISFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSNgoEQ2FsbBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZWIGcHJvdG8z", [file_pinna_v1_device]);
+  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCJ6CgpQZWVyU2VuZGVyEhAKCHdlYl9wb3J0GAEgASgNEhwKBG1vZGUYAiABKA4yDi5waW5uYS52MS5Nb2RlEhQKDGhhc19wYXNzd29yZBgDIAEoCBIRCglwZWVyX3BvcnQYBCABKA0SEwoLYW5zd2VyX29uY2UYBSABKAgiMQoJUGVlckhlbGxvEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXIiWwoKUGVlck1lbWJlchILCgNtYWMYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgEEg8KB3JlbW92ZWQYBCABKAgSEAoIa2V5X2hhc2gYBSABKAwiXQoOUGVlck1lbWJlckxpc3QSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIlCgdtZW1iZXJzGAIgAygLMhQucGlubmEudjEuUGVlck1lbWJlciJBCgtQZWVyTWVzc2FnZRIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRleHQYAiABKAki1AEKDFBlZXJEZWxpdmVyeRIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEi8KB291dGNvbWUYAiABKA4yHi5waW5uYS52MS5QZWVyRGVsaXZlcnkuT3V0Y29tZRIOCgZyZWFzb24YAyABKAkiXQoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEgoOT1VUQ09NRV9QTEFZRUQQARIQCgxPVVRDT01FX0hFTEQQAhITCg9PVVRDT01FX1JFRlVTRUQQAyJaCgxQZWVyVG9vbENhbGwSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0b29sGAIgASgJEhYKDmFyZ3VtZW50c19qc29uGAMgASgJIlYKDlBlZXJUb29sUmVzdWx0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdGV4dBgCIAEoCRIQCghpc19lcnJvchgDIAEoCCJ9Cg9QZWVySm9pblJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSCwoDa2V5GAIgASgMEiUKB21lbWJlcnMYAyADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyEhIKCnNlbmRlcl9tYWMYBCABKAkSEAoId2ViX3BvcnQYBSABKA0iOAoQUGVlckpvaW5SZXNwb25zZRIkCgZtZW1iZXIYASABKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyMrcCCgtQZWVyU2VydmljZRI9CgRKb2luEhkucGlubmEudjEuUGVlckpvaW5SZXF1ZXN0GhoucGlubmEudjEuUGVlckpvaW5SZXNwb25zZRI6CghHZXRHcm91cBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI6CghQdXRHcm91cBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI5CgdEZWxpdmVyEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjYKBENhbGwSFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGViBnByb3RvMw", [file_pinna_v1_device]);
 
 /**
  * A signed call or answer.
@@ -96,6 +96,16 @@ export type PeerSender = Message<"pinna.v1.PeerSender"> & {
   hasPassword: boolean;
 
   /**
+   * The port its PeerService listens on, where its calls to the receiver go.
+   * The receiver calls back there, at the address the call came from, so a
+   * new member doesn't need to be in its search yet. Port 6054 unless the
+   * satellite's pinnad.toml says otherwise.
+   *
+   * @generated from field: uint32 peer_port = 4;
+   */
+  peerPort: number;
+
+  /**
    * Answer once in the group is on. A member that has it on claims the wake
    * word with the others. A sender that leaves it out, an older Pinna, reads
    * as off.
@@ -168,6 +178,16 @@ export type PeerMember = Message<"pinna.v1.PeerMember"> & {
    * @generated from field: bool removed = 4;
    */
   removed: boolean;
+
+  /**
+   * SHA-256 of the member's TLS public key, 32 bytes. A member calls and is
+   * called only with the key this names. Empty while the member's key isn't
+   * known yet: such a member is asked for its list and pinned by its answer,
+   * and nothing else is sent to it until then.
+   *
+   * @generated from field: bytes key_hash = 5;
+   */
+  keyHash: Uint8Array;
 };
 
 /**
@@ -391,8 +411,9 @@ export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
   groupId: string;
 
   /**
-   * The group's key, 32 bytes. Sent unencrypted, as plain HTTP on the LAN.
-   * The receiver keeps it and never shows it.
+   * The group's key, 32 bytes. Sent only over TLS, to the receiver's key,
+   * which the adding satellite takes on first use. The receiver keeps it and
+   * never shows it.
    *
    * @generated from field: bytes key = 2;
    */

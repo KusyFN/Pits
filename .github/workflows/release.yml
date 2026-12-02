@@ -26,8 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Nix store, cargo's target/ and mkosi's Debian trees need more than
-      # the runner's free space.
+      # The Nix store and mkosi's Debian trees need more than the runner's free
+      # space.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -74,16 +74,6 @@ jobs:
         with:
           nixbuild_token: ${{ secrets.NIXBUILD_TOKEN }}
 
-      - name: Rust toolchain (rust-toolchain.toml)
-        run: nix develop -c rustup toolchain install
-
-      # Dependencies only: rust-cache leaves out the workspace's own crates, so
-      # they, and the public key pinna-image compiles in, build fresh each run.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-
       # Semantic versions only (ADR 0022): v<major>.<minor>.<patch>, or a beta
       # v<major>.<minor>.<patch>-beta.<n>, which becomes a prerelease.
       - name: Version
@@ -126,20 +116,27 @@ jobs:
           umask 077
           mkdir -p secrets
           printf '%s\n' "$KEY" > secrets/release.key
-          compiled=$(nix develop -c cargo run -q -p pinna-image -- key | head -n1)
-          [ "$compiled" = "$(tr -d '[:space:]' < keys/release.pub)" ] || { echo "the build does not compile in keys/release.pub" >&2; exit 1; }
 
+      # pinna-image from a pure build: which key it compiles in doesn't
+      # matter for making one.
       - name: Throwaway key (dry run)
         if: github.event_name != 'push'
-        run: nix develop -c just keygen
+        run: |
+          PINNA_IMAGE=$(nix build --no-link --print-out-paths .#rust-x86)/bin/pinna-image nix develop -c just keygen
 
       # Every part but the root, from the flake (ADR 0040), put where the
       # scripts and `just release` expect them. --impure: the version, and a
-      # dry run's throwaway key, come from the environment.
+      # dry run's throwaway key, come from the environment. The parts'
+      # pinna-image seals the root and writes the manifest; a release's must
+      # compile in keys/release.pub (ADR 0015).
       - name: Parts
         run: |
-          [ ! -e secrets/release.pub ] || export PINNA_RELEASE_PUB=$PWD/secrets/release.pub
+          pub=keys/release.pub
+          [ ! -e secrets/release.pub ] || { pub=secrets/release.pub; export PINNA_RELEASE_PUB=$PWD/$pub; }
           nix build --impure --print-build-logs .#release-parts -o build/parts
+          compiled=$(build/parts/pinna-image key | head -n1)
+          [ "$compiled" = "$(tr -d '[:space:]' < "$pub")" ] || { echo "the build does not compile in $pub" >&2; exit 1; }
+          echo "PINNA_IMAGE=$PWD/build/parts/pinna-image" >> "$GITHUB_ENV"
           mkdir -p build/rootfs-extra build/debs target/armv7-unknown-linux-musleabihf/release
           cp -r build/parts/rootfs-extra/. build/rootfs-extra/
           chmod -R u+w build/rootfs-extra

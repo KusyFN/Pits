@@ -5,6 +5,8 @@ build := justfile_directory() / "build"
 out := justfile_directory() / "mkosi/mkosi.output"
 # pinna-bootimg; the Nix builds set the one they built (ADR 0040)
 pinna_bootimg := env("PINNA_BOOTIMG", "cargo run -q -p pinna-bootimg --")
+# pinna-image; the release workflow sets the one Nix built (ADR 0040)
+pinna_image := env("PINNA_IMAGE", "cargo run -q --release -p pinna-image --")
 
 # list tasks
 default:
@@ -83,7 +85,7 @@ wmt:
 
 # your own signing key: secrets/release.{key,pub}, compiled in instead of keys/release.pub (ADR 0015)
 keygen:
-    cargo run -q -p pinna-image -- keygen --secret secrets/release.key --public secrets/release.pub
+    {{pinna_image}} keygen --secret secrets/release.key --public secrets/release.pub
 
 # dashboard: static files for /usr/share/pinna/web (dashboard/dist)
 web:
@@ -175,11 +177,11 @@ release: image bootimg fit bootctl
     set -euo pipefail
     # The models the update manifest serves (ADR 0035).
     models=${PINNA_MODELS:-echo-dot-2 echo-2 echo-dot-5}
-    v=$(cargo run -q --release -p pinna-image -- info {{build}}/pinna.root.img | sed -n 's/^version: //p')
+    v=$({{pinna_image}} info {{build}}/pinna.root.img | sed -n 's/^version: //p')
     rm -rf {{build}}/release
     mkdir -p {{build}}/release
     cp --reflink=auto {{build}}/pinna.root.img {{build}}/release/pinna-$v.root.img
-    cargo run -q --release -p pinna-image -- verify {{build}}/release/pinna-$v.root.img
+    {{pinna_image}} verify {{build}}/release/pinna-$v.root.img
     args=(--models "${models// /,}")
     files=("pinna-$v.root.img")
     case " $models " in
@@ -204,7 +206,7 @@ release: image bootimg fit bootctl
     esac
     [ -z "${PINNA_SUMMARY:-}" ] || args+=(--summary "$PINNA_SUMMARY")
     [ -z "${PINNA_NOTES_URL:-}" ] || args+=(--notes-url "$PINNA_NOTES_URL")
-    cargo run -q --release -p pinna-image -- manifest \
+    {{pinna_image}} manifest \
         --out {{build}}/release "${args[@]}" {{build}}/release/pinna-$v.root.img
     install -m0755 scripts/flash-gen2.sh {{build}}/release/flash-gen2.sh
     (cd {{build}}/release && sha256sum -- "${files[@]}" manifest.json manifest.json.sig flash-gen2.sh > SHA256SUMS)

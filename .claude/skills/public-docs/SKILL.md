@@ -32,8 +32,9 @@ These pages fall behind most often. Check them on every change:
 - `goals.md`.
 - The landing page's feature cards (`website/src/pages/index.astro`) and the
   features page (`website/src/pages/features.astro`).
-- The dashboard screenshots in `website/public/screenshots/`: after a change
-  to a page they show, run `just screenshots`.
+- The dashboard screenshots: after a change to a page they show, run
+  `just screenshots`, then `just screenshots-upload`, which needs the
+  owner's go-ahead.
 - The README's feature list.
 
 ADRs are decision records, not user docs. Update the record that the change

@@ -167,6 +167,11 @@ minutes of the last one continues it. It is forgotten after 5 minutes without
 a request, when you change the brain or the mode, or when the satellite
 restarts.
 
+What the brain should remember for longer, it keeps as a note, and only when
+someone asks: "Remember that the spare key is in the blue pot." The notes are
+stored on the satellite, and the brain's service gets them with every request.
+See [Keep notes by voice](/docs/people/#keep-notes-by-voice).
+
 ## Switch to standalone mode
 
 Before you switch, set the language and the place under **Conversation**
@@ -251,7 +256,8 @@ Select **Assistant**, then **Tools**.
   pausing and stopping music and radio, clearing a notification, muting the
   microphones, switching back to Home Assistant mode (`switch_assistant`),
   saying which version runs, searching the web (`web_search`), checking for
-  updates, and
+  updates, keeping and removing
+  [notes](/docs/people/#keep-notes-by-voice) (`save_note`, `forget_note`), and
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
   (`send_message`). In a satellite group, the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can

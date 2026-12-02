@@ -62,6 +62,12 @@ These parts are covered by tests that run without hardware:
   speaker** entity, and, in standalone mode, the prompt for a recognized and
   an unrecognized speaker, a typed question and a change of speaker within a
   conversation. Those tests use simulated recognition results.
+- [Notes kept by voice](/docs/people/#keep-notes-by-voice) pass tests
+  without a device: saving, replacing and forgetting a note, the refusals, the
+  notes in the prompt of a later request, and the dashboard's notes API. The
+  notes on the People page were checked against a simulated satellite only.
+  The brain in the tests is scripted, so how a real model saves and reads back
+  notes isn't checked yet.
 - [Standalone mode](/docs/standalone/) runs a request against simulated
   services: a spoken or typed request goes through speech-to-text, the brain's
   tool loop or an agent, and text-to-speech that plays while it streams. The
@@ -159,9 +165,10 @@ On the devices:
 - **More for standalone mode**: several satellites that share one
   conversation. In a satellite group,
   one answer when several hear the wake word.
-- **Tools for each person, and voice notes**: a person's own choice of the
-  tools the brain may use, and notes that a person keeps by voice. For now, a
-  person has extra instructions only.
+- **Tools for each person**: a person's own choice of the tools the brain may
+  use. For now, a person has extra instructions and notes only.
+- **Notes shared by a satellite group**: the notes for everyone, known to
+  every satellite of a group. For now, each satellite keeps its own.
 - **A setup hotspot password that only the owner can learn**, instead of one
   that every device shares.
 - **64-bit ARM**: the MT8163, the processor of the Echo (2nd gen) and the Echo

@@ -1,6 +1,6 @@
 ---
 title: Recognize who speaks
-description: Teach the satellite the voices in your household, so that Home Assistant shows who spoke and, in standalone mode, each person gets their own instructions.
+description: Teach the satellite the voices in your household, so that Home Assistant shows who spoke and, in standalone mode, each person gets their own instructions and notes.
 ---
 
 The satellite can tell the people in your household apart by their voices. You
@@ -39,8 +39,8 @@ the extra instructions of **Everyone else**.
   Home Assistant, not to your speech services, not to your browser. The
   recording of an enrollment stays in memory and is dropped once the
   voiceprint is made. Each person enrolls on each satellite. In standalone
-  mode, your brain's service gets the name and the extra instructions as part
-  of the prompt.
+  mode, your brain's service gets the name, the extra instructions and the
+  notes as part of the prompt.
 - **The log and the timeline name who spoke.** Check both before you share
   them.
 - **Home Assistant keeps a history of who spoke.** It records every change of
@@ -140,7 +140,9 @@ In standalone mode, the prompt is, in order:
 
 1. your prompt, or the voice rules;
 2. the extra instructions of the person, or of **Everyone else**;
-3. the context, such as the time and the place. For a recognized person, it
+3. the [notes](#keep-notes-by-voice): the person's, then the notes for
+   everyone;
+4. the context, such as the time and the place. For a recognized person, it
    includes "The speaker is" and their name. For **Everyone else**, it names
    nobody.
 
@@ -159,6 +161,72 @@ conversation, it starts a new one, and the new speaker doesn't get the earlier
 turns. To let them carry on the same conversation, turn on **Continue the
 conversation when someone else speaks**, under **Assistant > Conversation**.
 Either way, the instructions follow the current speaker.
+
+## Keep notes by voice
+
+In [standalone mode](/docs/standalone/), the brain keeps a note when
+someone asks it to remember something, and answers from its notes later:
+
+- "Remember that the spare key is in the blue pot." Days later: "Where is the
+  spare key?"
+- "No, the spare key is in the green pot." The brain changes the note.
+- "Forget the note about the spare key."
+
+The brain says what it saved or removed, and in whose notes. If it misheard
+you, correct the note or ask the brain to forget it.
+
+There are two kinds of notes:
+
+- **Notes for everyone** are about the home. Every request gets them, whoever
+  speaks, guests included, and anyone at the satellite can add, change or
+  remove them. When the satellite doesn't recognize the speaker, or the
+  request is a typed question, a note goes to the notes for everyone.
+- **A person's notes** are about one enrolled person. Only requests that run
+  as that person get them. A recognized person's note goes to their own notes,
+  unless they ask for it to be for everyone: "Remember for everyone that the
+  plumber comes on Tuesday."
+
+You don't need to enroll anyone to use the notes for everyone.
+
+### What to know about notes
+
+- **The satellite keeps a note only when someone asks.** It doesn't take
+  anything from a conversation on its own.
+- **The brain's service gets the notes with every request.** Don't keep
+  passwords or other secrets in them.
+- **When the satellite takes one person for another,** that request gets the
+  other person's notes and can change them. Recognition is a convenience, not
+  a lock.
+- **A note uses only words the person said in that request,** as the
+  satellite heard them. The brain can't add words that nobody said.
+- **Text from a tool can't change notes.** Once the brain has received
+  another tool's result in a request, such as the weather, it can't save or
+  remove notes in that request. If the brain says it couldn't save a note,
+  ask again in a new request, with nothing else in it.
+- **Each list holds 25 notes**, each at most 200 characters. When a list is
+  full, the brain offers to replace or forget a note.
+- **Notes work with a model as the brain.** An agent, such as Hermes or
+  OpenClaw, keeps its own memory and gets no notes. In Home Assistant mode,
+  the satellite doesn't use notes.
+- **Notes belong to one satellite.** Another satellite, even in the same
+  [satellite group](/docs/satellite-groups/), doesn't know them.
+
+### See and change the notes
+
+Each note shows its date and whether it came by voice or from the dashboard.
+The satellite doesn't need to be in standalone mode to change notes.
+
+1. Open **Voice & sound > People**.
+2. For the notes for everyone, go to **Notes for everyone** at the end of the
+   page. For a person's notes, select **Change** next to the person and go
+   to **Notes**. The list of people shows how many notes each person has.
+3. To add a note, select **Add**, write the note, and select **Add**. To change
+   one, select **Change** next to it, edit it, and select **Save**. To remove
+   one, select **Remove…** next to it, then **Remove**.
+
+To stop the brain from keeping new notes, turn off **Save note** under
+**Assistant > Tools**. To stop it from removing notes, turn off **Forget
+note**. Notes that are already kept stay in the prompt until you remove them.
 
 ## Use Last speaker in Home Assistant
 
@@ -198,8 +266,8 @@ Change the automations that compare the old name.
 1. Open **Voice & sound > People**, and select **Change** next to the person.
 2. To rename, edit the **Name** and select **Save**.
 3. To remove, select **Remove…**, then **Remove**. This deletes the person's
-   name, extra instructions and voiceprint from the satellite. A request that
-   is running finishes with the profile it started with.
+   name, extra instructions, notes and voiceprint from the satellite. A
+   request that is running finishes with the profile it started with.
 
 When the last person is removed, the satellite unloads the speaker model.
 
@@ -231,9 +299,12 @@ On the satellite, in its own storage:
 
 - the people's names and extra instructions, with those of **Everyone else**;
 - one voiceprint for each person: a list of numbers that describes the voice.
-  No audio is stored.
+  No audio is stored;
+- the notes for everyone, and each person's notes. The satellite writes them
+  only when a note is saved, changed or removed.
 
-A factory reset deletes all of it. Removing a person deletes their voiceprint.
+A factory reset deletes all of it. Removing a person deletes their voiceprint
+and their notes.
 The satellite can't promise that flash storage overwrites the bytes.
 
 ## What's next

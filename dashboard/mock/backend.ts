@@ -488,6 +488,7 @@ const group: SatelliteGroupView = {
   on: false,
   inGroup: false,
   control: false,
+  answerOnce: true,
   members: [],
   candidates: [],
 };

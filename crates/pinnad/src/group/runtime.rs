@@ -9,20 +9,21 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use buffa::MessageField;
 use futures::future::join_all;
 use pinna_api::{
-    PeerDelivery, PeerHello, PeerJoinRequest, PeerMember, PeerMemberList, PeerMessage, PeerSender,
-    PeerToolCall, PeerToolResult,
+    PeerDelivery, PeerHello, PeerJoinRequest, PeerMember, PeerMemberList, PeerMessage, PeerNotes,
+    PeerNotesDigest, PeerSender, PeerToolCall, PeerToolResult,
 };
 use tokio::sync::watch;
 
 use super::client::{Client, Failed, To};
 use super::envelope::Rpc;
 use super::model::{self, Member, mac_form, same_mac};
+use super::notes::{NotesStore, Shared};
 use super::persisted::Joined;
 use super::tls::{Identity, KeyHash};
 use super::view::CandidateState;
@@ -98,6 +99,9 @@ pub struct Peer {
     /// Whether it has *Answer once in the group* on, from its last signed call
     /// or answer (ADR 0026). Off until one says otherwise.
     pub answer_once: bool,
+    /// Whether it has *Share notes in the group* on, from its last signed
+    /// call or answer (ADR 0043). Off until one says otherwise.
+    pub share_notes: bool,
     /// When it last answered the search, a call, or called.
     pub last_seen: Option<SystemTime>,
     /// Searches in a row that listed it outside this group while it refused
@@ -148,6 +152,9 @@ pub struct Group {
     /// By MAC digits.
     peers: Mutex<HashMap<String, Peer>>,
     change: Mutex<Option<Change>>,
+    /// The notes for everyone (ADR 0043). Set once, before the group runs;
+    /// `None` until then, and the group takes no notes.
+    notes: OnceLock<Arc<dyn NotesStore>>,
 }
 
 impl Group {
@@ -171,11 +178,26 @@ impl Group {
             limits,
             peers: Mutex::new(HashMap::new()),
             change: Mutex::new(None),
+            notes: OnceLock::new(),
         }
     }
 
     pub fn service(&self) -> &Service {
         &self.service
+    }
+
+    /// Sets the store of the notes for everyone (ADR 0043).
+    // Nothing sets it until the store is wired in (ADR 0043).
+    #[allow(dead_code)]
+    pub fn set_notes(&self, store: Arc<dyn NotesStore>) {
+        if self.notes.set(store).is_err() {
+            tracing::warn!("satellite group: the notes store was set already");
+        }
+    }
+
+    /// The store of the notes for everyone, once one is set.
+    pub fn notes(&self) -> Option<Arc<dyn NotesStore>> {
+        self.notes.get().cloned()
     }
 
     pub fn own_mac(&self) -> &str {
@@ -220,6 +242,7 @@ impl Group {
             mode: crate::api::api_mode(self.status.borrow().mode).into(),
             has_password: crate::auth::has_password(&self.service.dashboard()),
             answer_once: self.service.group().answer_once,
+            share_notes: self.service.group().share_notes,
             ..Default::default()
         }
     }
@@ -265,6 +288,7 @@ impl Group {
             peer.mode = Some(mode);
             peer.has_password = Some(sender.has_password);
             peer.answer_once = sender.answer_once;
+            peer.share_notes = sender.share_notes;
             peer.last_seen = Some(SystemTime::now());
             peer.failure_logged = false;
             // Signed with the key: it is in this group.
@@ -374,10 +398,20 @@ impl Group {
         pins: &[(String, KeyHash)],
     ) -> Result<Merging, Refusal> {
         let before = self.service.group().joined.filter(|j| j.id == id);
+        // Whether the merge takes this satellite out, rather than leaving it
+        // the last member: only then does it drop the others' notes (ADR
+        // 0043). The last member keeps them, so replacing the other
+        // satellite of a pair loses no notes.
+        let removed_here = before.as_ref().is_some_and(|b| {
+            model::own_removed(&model::merge(&b.members, remote).members, &self.own_mac)
+        });
         let merging = self
             .service
             .exchange_members(id, remote, heard, pins, &self.own_mac)
             .await?;
+        if merging == Merging::Forgot && removed_here {
+            self.drop_foreign_notes().await;
+        }
         if merging == Merging::Saved
             && let Some(now) = self.service.group().joined.filter(|j| j.id == id)
         {
@@ -494,6 +528,79 @@ impl Group {
                 &self.own_mac,
                 peer_mac,
                 &list,
+                deadline,
+            )
+            .await?;
+        self.heard(
+            peer_mac,
+            hello.sender.as_option().unwrap_or(&PeerSender::default()),
+            None,
+        );
+        Ok(())
+    }
+
+    /// The notes for everyone of the member `peer_mac` at `to`, as its answer
+    /// to this satellite's digest: nothing when the digests match (ADR 0043).
+    /// Without a store, this satellite's digest is the one of no notes.
+    pub async fn get_notes(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        deadline: Duration,
+    ) -> Result<Shared, Failed> {
+        let own = self.notes().map(|store| store.shared()).unwrap_or_default();
+        let digest = PeerNotesDigest {
+            sender: MessageField::some(self.sender()),
+            digest: own.digest().to_vec(),
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        let (notes, _): (PeerNotes, _) = self
+            .client
+            .signed(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                Rpc::GetNotes,
+                group,
+                &self.own_mac,
+                peer_mac,
+                &digest,
+                deadline,
+            )
+            .await?;
+        self.heard(
+            peer_mac,
+            notes.sender.as_option().unwrap_or(&PeerSender::default()),
+            None,
+        );
+        Ok(Shared::from_wire(&notes))
+    }
+
+    /// Hand the notes for everyone that changed, `notes`, to the member
+    /// `peer_mac` at `to` (ADR 0043).
+    pub async fn put_notes(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        notes: &Shared,
+        deadline: Duration,
+    ) -> Result<(), Failed> {
+        let body = notes.to_wire(self.sender());
+        let identity = self.identity_for(peer_mac)?;
+        let (hello, _): (PeerHello, _) = self
+            .client
+            .signed(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                Rpc::PutNotes,
+                group,
+                &self.own_mac,
+                peer_mac,
+                &body,
                 deadline,
             )
             .await?;
@@ -634,6 +741,70 @@ impl Group {
             }
         }))
         .await;
+    }
+
+    /// Pushes the notes for everyone that changed to every other member
+    /// that is listed, reachable and shares notes (ADR 0043). It doesn't
+    /// wait: a member that misses it takes the notes at its next exchange.
+    /// Nothing a member sent is pushed back, so the push doesn't echo.
+    // Nothing calls it until the store is wired in (ADR 0043).
+    #[allow(dead_code)]
+    pub fn notes_changed(self: &Arc<Self>, changes: Shared) {
+        if changes.notes.is_empty() && changes.removed.is_empty() {
+            return;
+        }
+        let group = self.service.group();
+        if !group.share_notes {
+            return;
+        }
+        let Some(joined) = group.joined else {
+            return;
+        };
+        if self.notes().is_none() {
+            return;
+        }
+        let macs: Vec<String> = others(&joined, &self.own_mac)
+            .filter(|mac| self.peer(mac).is_some_and(|peer| peer.share_notes))
+            .collect();
+        let this = self.clone();
+        tokio::spawn(async move {
+            this.push_notes(&joined, &macs, &changes).await;
+        });
+    }
+
+    async fn push_notes(&self, group: &Joined, macs: &[String], changes: &Shared) {
+        let seen = self.seen();
+        join_all(macs.iter().map(|mac| async {
+            let Some(found) = seen.by_mac(mac) else {
+                return;
+            };
+            if let Err(e) = self
+                .put_notes(&To::heard(found), group, mac, changes, self.limits.exchange)
+                .await
+            {
+                self.failed(mac, &found.friendly_name, "sending notes to", &e);
+            }
+        }))
+        .await;
+    }
+
+    /// Drops the notes this satellite received from other satellites, once
+    /// it is in no group or doesn't share notes (ADR 0043). Called when this
+    /// satellite is taken out: its switch, its sharing, or a removal by
+    /// another member. Not when the others left or were removed: the last
+    /// member keeps the notes. A no-op while it still shares. A failure is
+    /// logged, never failing the change.
+    pub async fn drop_foreign_notes(&self) {
+        let group = self.service.group();
+        if group.share_notes && group.joined.is_some() {
+            return;
+        }
+        let Some(store) = self.notes() else {
+            return;
+        };
+        if let Err(e) = store.drop_foreign().await {
+            tracing::warn!("satellite group: dropping the notes from other satellites: {e:#}");
+        }
     }
 
     /// Add the satellite with `mac`, which the search found, to the group,
@@ -837,6 +1008,14 @@ impl Group {
         Ok(())
     }
 
+    /// Turn *Share notes in the group* on or off (ADR 0043). Off drops the
+    /// notes received from other satellites; it keeps those saved here.
+    pub async fn set_share_notes(&self, share_notes: bool) -> Result<(), Refusal> {
+        self.service.set_group_share_notes(share_notes).await?;
+        self.drop_foreign_notes().await;
+        Ok(())
+    }
+
     /// Turn *Satellite group* on or off. Off leaves the group: the members
     /// are told first, with this satellite's own entry removed, then it
     /// forgets the group.
@@ -856,6 +1035,7 @@ impl Group {
             }
         }
         self.service.set_group_switch(on).await?;
+        self.drop_foreign_notes().await;
         Ok(())
     }
 }

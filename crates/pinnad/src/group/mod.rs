@@ -18,6 +18,7 @@ pub mod client;
 pub mod envelope;
 pub mod exchange;
 pub mod model;
+pub mod notes;
 pub mod peer;
 pub mod persisted;
 pub mod runtime;

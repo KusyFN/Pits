@@ -16,6 +16,8 @@ use super::seal;
 pub enum Rpc {
     GetGroup,
     PutGroup,
+    GetNotes,
+    PutNotes,
     Deliver,
     Call,
 }
@@ -26,6 +28,8 @@ impl Rpc {
         match self {
             Self::GetGroup => "GetGroup",
             Self::PutGroup => "PutGroup",
+            Self::GetNotes => "GetNotes",
+            Self::PutNotes => "PutNotes",
             Self::Deliver => "Deliver",
             Self::Call => "Call",
         }
@@ -36,6 +40,8 @@ impl Rpc {
         match self {
             Self::GetGroup => "GetGroup/call",
             Self::PutGroup => "PutGroup/call",
+            Self::GetNotes => "GetNotes/call",
+            Self::PutNotes => "PutNotes/call",
             Self::Deliver => "Deliver/call",
             Self::Call => "Call/call",
         }
@@ -46,6 +52,8 @@ impl Rpc {
         match self {
             Self::GetGroup => "GetGroup/answer",
             Self::PutGroup => "PutGroup/answer",
+            Self::GetNotes => "GetNotes/answer",
+            Self::PutNotes => "PutNotes/answer",
             Self::Deliver => "Deliver/answer",
             Self::Call => "Call/answer",
         }
@@ -205,7 +213,14 @@ mod tests {
 
     #[test]
     fn every_purpose_is_its_own() {
-        let all = [Rpc::GetGroup, Rpc::PutGroup, Rpc::Deliver, Rpc::Call];
+        let all = [
+            Rpc::GetGroup,
+            Rpc::PutGroup,
+            Rpc::GetNotes,
+            Rpc::PutNotes,
+            Rpc::Deliver,
+            Rpc::Call,
+        ];
         let mut purposes: Vec<&str> = all.iter().flat_map(|r| [r.call(), r.answer()]).collect();
         purposes.sort_unstable();
         purposes.dedup();

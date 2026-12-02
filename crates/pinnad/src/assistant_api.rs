@@ -303,6 +303,7 @@ fn render_group(v: GroupView, group: Option<&Group>) -> SatelliteGroupView {
         in_group: v.in_group,
         control: v.control,
         answer_once: v.answer_once,
+        share_notes: v.share_notes,
         members: v
             .members
             .into_iter()
@@ -314,6 +315,8 @@ fn render_group(v: GroupView, group: Option<&Group>) -> SatelliteGroupView {
                 SatelliteGroupMember {
                     mode: peer.mode.map(|mode| crate::api::api_mode(mode).into()),
                     has_password: peer.has_password,
+                    // Heard from the same signed call or answer as the mode.
+                    shares_notes: peer.mode.map(|_| peer.share_notes),
                     last_seen_unix_ms: peer.last_seen.map_or(0, unix_ms),
                     mac: m.mac,
                     name: m.name,
@@ -732,6 +735,13 @@ impl AssistantService for AssistantApi {
                 .set_group_answer_once(answer_once)
                 .await
                 .map_err(refused)?;
+        }
+        if let Some(share_notes) = request.share_notes {
+            match &self.group {
+                Some(group) => group.set_share_notes(share_notes).await,
+                None => self.service.set_group_share_notes(share_notes).await,
+            }
+            .map_err(refused)?;
         }
         Response::ok(SetSatelliteGroupResponse {
             group: self.group_view(),

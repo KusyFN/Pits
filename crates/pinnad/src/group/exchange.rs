@@ -16,9 +16,11 @@ use futures::future::join_all;
 
 use super::client::To;
 use super::model::{Member, same_mac};
+use super::notes::NotesStore;
+use super::persisted::Joined;
 use super::runtime::{Group, listed, others};
 use super::tls::KeyHash;
-use crate::satellites::Seen;
+use crate::satellites::{Found, Seen};
 use crate::standalone::service::group::Merging;
 
 /// Searches in a row a member must answer outside the group before it counts
@@ -33,6 +35,50 @@ pub fn unpinned(group: &super::persisted::Joined, mac: &str) -> bool {
         .members
         .iter()
         .any(|m| !m.removed && m.key_hash.is_none() && same_mac(&m.mac, mac))
+}
+
+/// Pulls the notes for everyone from each of `reached` that shares them, and
+/// merges them into `store` (ADR 0043). One line per member whose merge
+/// changed something, with the counts and never a text.
+async fn pull_notes(
+    group: &Group,
+    joined: &Joined,
+    reached: &[(&str, &Found)],
+    store: &dyn NotesStore,
+) {
+    let limit = group.limits().exchange;
+    let pulls = join_all(
+        reached
+            .iter()
+            .filter(|(mac, _)| group.peer(mac).is_some_and(|peer| peer.share_notes))
+            .map(|(mac, found)| async move {
+                let answer = group.get_notes(&To::heard(found), joined, mac, limit).await;
+                (*mac, *found, answer)
+            }),
+    )
+    .await;
+    for (mac, found, answer) in pulls {
+        match answer {
+            Ok(remote) if remote.notes.is_empty() && remote.removed.is_empty() => {}
+            Ok(remote) => match store.merge(remote).await {
+                Ok(changes) if !changes.is_empty() => tracing::info!(
+                    "satellite group: notes for everyone from {}: {} new, {} changed, {} removed",
+                    found.friendly_name,
+                    changes.added.len(),
+                    changes.changed.len(),
+                    changes.removed.len()
+                ),
+                Ok(_) => {}
+                Err(e) => tracing::warn!(
+                    "satellite group: merging the notes for everyone from {}: {e:#}",
+                    found.friendly_name
+                ),
+            },
+            Err(failed) => {
+                group.failed(mac, &found.friendly_name, "asking for notes from", &failed)
+            }
+        }
+    }
 }
 
 /// Run an exchange after every search, for as long as pinnad does.
@@ -84,6 +130,7 @@ pub async fn once(group: &Group, seen: &Seen, last: Option<u64>) {
     let mut lists: Vec<Member> = Vec::new();
     let mut pins: Vec<(String, KeyHash)> = Vec::new();
     let mut heard: Vec<(String, String)> = Vec::new();
+    let mut reached: Vec<(&str, &Found)> = Vec::new();
     for (mac, found, answer) in answers {
         if found.missed == 0 {
             group.seen_by_search(mac);
@@ -95,6 +142,7 @@ pub async fn once(group: &Group, seen: &Seen, last: Option<u64>) {
         group.outside(mac, outside);
         match answer {
             Ok((list, key)) => {
+                reached.push((mac, found));
                 lists.extend(list);
                 if unpinned(&joined, mac) {
                     pins.push((mac.to_owned(), key));
@@ -117,6 +165,11 @@ pub async fn once(group: &Group, seen: &Seen, last: Option<u64>) {
             tracing::info!("satellite group: the minute's exchange: {e}");
             return;
         }
+    }
+    if group.service().group().share_notes
+        && let Some(store) = group.notes()
+    {
+        pull_notes(group, &joined, &reached, &*store).await;
     }
 
     let Some(now) = group

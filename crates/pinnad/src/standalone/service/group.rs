@@ -133,6 +133,18 @@ impl Service {
         Ok(())
     }
 
+    /// Turn *Share notes in the group* on or off (ADR 0043).
+    pub(crate) async fn set_group_share_notes(&self, share_notes: bool) -> Result<(), Refusal> {
+        self.commit(|d| {
+            let mut group = d.group();
+            group.share_notes = share_notes;
+            d.put_group(&group);
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Save a group this satellite started by adding another one, after that
     /// one took it ([`Joined::start`] makes it). Refused unless the switch
     /// is on and this satellite is in no group.
@@ -477,6 +489,18 @@ mod tests {
         assert!(f.file("standalone.toml").contains("answer_once = false"));
         f.service.set_group_answer_once(true).await.unwrap();
         assert!(f.reload().group().answer_once);
+    }
+
+    #[tokio::test]
+    async fn share_notes_is_off_by_default_and_saved_when_switched() {
+        let f = Fixture::new();
+        assert!(!f.service.group().share_notes);
+        f.service.set_group_share_notes(true).await.unwrap();
+        assert!(f.service.group().share_notes);
+        assert!(f.reload().group().share_notes);
+        assert!(f.file("standalone.toml").contains("share_notes = true"));
+        f.service.set_group_share_notes(false).await.unwrap();
+        assert!(!f.reload().group().share_notes);
     }
 
     #[tokio::test]

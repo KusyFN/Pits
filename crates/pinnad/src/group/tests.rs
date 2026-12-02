@@ -2,6 +2,7 @@
 //! `AssistantService` on its own port on 127.0.0.1, and a search whose
 //! results the test hands it. No test reaches a real satellite on the LAN.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,9 +20,10 @@ use pinna_api::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
-use super::client::Transport;
+use super::client::{Failed, To, Transport};
 use super::envelope::{self, Rpc};
 use super::model::{Member, same_mac};
+use super::notes::{Changes, Key as NoteKey, NotesStore, Shared, SharedNote, Source};
 use super::peer::{NOT_IN_THIS_GROUP, PeerApi};
 use super::runtime::{Change, to_wire};
 use super::seal::Key;
@@ -453,6 +455,46 @@ impl Sat {
         self.seen.borrow().search
     }
 
+    /// Gives this satellite an in-memory notes store and turns *Share notes
+    /// in the group* on, which is off by default (ADR 0043).
+    async fn with_notes(&self) {
+        self.group.set_notes(Arc::new(MemoryNotes::new(&self.mac)));
+        self.group.set_share_notes(true).await.unwrap();
+    }
+
+    /// The notes for everyone this satellite holds.
+    fn notes(&self) -> Shared {
+        self.group.notes().unwrap().shared()
+    }
+
+    /// Saves a note for everyone here, as voice or the dashboard does, and
+    /// pushes it to the members at once (ADR 0043).
+    async fn save(&self, id: u64, text: &str, revision: u64) {
+        let note = note(&self.mac, id, text, revision);
+        self.group
+            .notes()
+            .unwrap()
+            .merge(note.clone())
+            .await
+            .unwrap();
+        self.group.notes_changed(note);
+    }
+
+    /// Removes a note for everyone here and pushes the removal at once.
+    async fn remove_note(&self, id: u64) {
+        let removal = Shared {
+            notes: BTreeMap::new(),
+            removed: BTreeSet::from([key(&self.mac, id)]),
+        };
+        self.group
+            .notes()
+            .unwrap()
+            .merge(removal.clone())
+            .await
+            .unwrap();
+        self.group.notes_changed(removal);
+    }
+
     /// A signed call to this satellite, as `from` would make it with
     /// `group`'s key.
     fn sealed(group: &Joined, from: &Sat, rpc: Rpc, body: &impl buffa::Message) -> PeerEnvelope {
@@ -552,6 +594,73 @@ fn outcome(delivery: &PeerDelivery) -> (Outcome, &str) {
         delivery.outcome.as_known().unwrap(),
         delivery.reason.as_str(),
     )
+}
+
+/// The notes for everyone in memory, merged by the pure rule (ADR 0043).
+struct MemoryNotes {
+    /// This satellite's MAC: its own notes stay when the group is left.
+    own: String,
+    shared: Mutex<Shared>,
+}
+
+impl MemoryNotes {
+    fn new(own: &str) -> Self {
+        Self {
+            own: own.into(),
+            shared: Mutex::new(Shared::default()),
+        }
+    }
+}
+
+impl NotesStore for MemoryNotes {
+    fn shared(&self) -> Shared {
+        self.shared.lock().unwrap().clone()
+    }
+
+    fn merge(&self, remote: Shared) -> BoxFuture<'_, anyhow::Result<Changes>> {
+        Box::pin(async move { Ok(self.shared.lock().unwrap().merge(&remote)) })
+    }
+
+    fn drop_foreign(&self) -> BoxFuture<'_, anyhow::Result<()>> {
+        Box::pin(async move {
+            self.shared.lock().unwrap().drop_foreign(&self.own);
+            Ok(())
+        })
+    }
+}
+
+fn key(origin: &str, id: u64) -> NoteKey {
+    NoteKey {
+        origin: origin.into(),
+        id,
+    }
+}
+
+/// A note as `origin` saved it.
+fn note(origin: &str, id: u64, text: &str, revision: u64) -> Shared {
+    Shared {
+        notes: BTreeMap::from([(
+            key(origin, id),
+            SharedNote {
+                text: text.into(),
+                saved_unix_ms: 1_000,
+                source: Source::Voice,
+                revision,
+            },
+        )]),
+        removed: BTreeSet::new(),
+    }
+}
+
+/// Waits for what the group pushes in the background to arrive.
+async fn arrives(mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        if done() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the notes didn't arrive in time");
 }
 
 /// Every satellite's search finds every other one, as they are now.
@@ -892,6 +1001,22 @@ impl PeerService for AfterJoin {
         request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<PeerEnvelope> {
         self.inner.put_group(ctx, request).await
+    }
+
+    async fn get_notes(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        self.inner.get_notes(ctx, request).await
+    }
+
+    async fn put_notes(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        self.inner.put_notes(ctx, request).await
     }
 
     async fn deliver(
@@ -3364,4 +3489,303 @@ async fn a_removed_member_is_never_pinned() {
         .unwrap();
     assert!(entry.removed);
     assert_eq!(entry.key_hash, None);
+}
+
+#[tokio::test]
+async fn the_minutes_exchange_brings_a_note_from_one_member_to_the_others() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b, c]).await;
+    for sat in [a, b, c] {
+        sat.with_notes().await;
+    }
+    // Kept without a push, so only the minute's exchange can carry it.
+    a.group
+        .notes()
+        .unwrap()
+        .merge(note(&a.mac, 3, "the key is in the blue pot", 1))
+        .await
+        .unwrap();
+    all_find(&[a, b, c]);
+    b.exchange(None).await;
+    c.exchange(None).await;
+    for sat in [a, b, c] {
+        assert!(
+            sat.notes().notes.contains_key(&key(&a.mac, 3)),
+            "{}",
+            sat.name
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_change_is_pushed_at_once_to_a_reachable_member() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    a.with_notes().await;
+    b.with_notes().await;
+    // A learns from B's answer that it shares notes.
+    all_find(&[a, b]);
+    a.exchange(None).await;
+    assert!(a.group.peer(&b.mac).unwrap().share_notes);
+    a.save(3, "the key is in the blue pot", 1).await;
+    arrives(|| !b.notes().notes.is_empty()).await;
+    assert_eq!(
+        b.notes().notes.keys().collect::<Vec<_>>(),
+        vec![&key(&a.mac, 3)]
+    );
+}
+
+#[tokio::test]
+async fn a_removal_reaches_a_member_that_was_off_and_its_stale_copy_does_not_bring_it_back() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b, c]).await;
+    for sat in [a, b, c] {
+        sat.with_notes().await;
+    }
+    all_find(&[a, b, c]);
+    a.exchange(None).await;
+    a.save(3, "the key is in the blue pot", 1).await;
+    arrives(|| b.notes().notes.len() == 1 && c.notes().notes.len() == 1).await;
+    // C is off while A removes the note: A's search doesn't list it, so
+    // the push skips it.
+    a.finds(&[b]);
+    a.remove_note(3).await;
+    arrives(|| b.notes().notes.is_empty()).await;
+    assert_eq!(c.notes().notes.len(), 1, "C was off and still holds it");
+
+    // Back on, B asks C and gets the note back in C's answer: B already has
+    // the removal, so the note stays out.
+    all_find(&[a, b, c]);
+    b.exchange(None).await;
+    assert!(b.notes().notes.is_empty());
+    // C takes the removal from the members, and its copy goes.
+    c.exchange(None).await;
+    assert!(c.notes().notes.is_empty());
+    assert!(c.notes().removed.contains(&key(&a.mac, 3)));
+}
+
+#[tokio::test]
+async fn the_view_says_which_members_share_notes_from_their_signed_answers() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b, c]).await;
+    b.with_notes().await;
+    all_find(&[a, b, c]);
+    a.exchange(None).await;
+    let view = a.view().await;
+    let shares = |name: &str| {
+        view.members
+            .iter()
+            .find(|m| m.name == name)
+            .unwrap()
+            .shares_notes
+    };
+    assert_eq!(shares("Kitchen"), Some(true));
+    assert_eq!(shares("Office"), Some(false));
+    // This satellite's own switch is on the page already.
+    assert_eq!(shares("Hall"), None);
+}
+
+#[tokio::test]
+async fn a_member_with_share_notes_off_refuses_both_calls_and_is_not_called() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    a.with_notes().await;
+    b.with_notes().await;
+    b.group.set_share_notes(false).await.unwrap();
+    // A's exchange hears from B that its switch is off.
+    all_find(&[a, b]);
+    a.exchange(None).await;
+    assert!(!a.group.peer(&b.mac).unwrap().share_notes);
+
+    a.save(3, "the key is in the blue pot", 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(b.notes().notes.is_empty());
+
+    let joined = a.joined().unwrap();
+    let found = b.found();
+    let limit = limits().exchange;
+    match a
+        .group
+        .get_notes(&To::heard(&found), &joined, &b.mac, limit)
+        .await
+    {
+        Err(Failed::Refused(e)) => {
+            assert_eq!(e.code, ErrorCode::FailedPrecondition);
+            assert_eq!(
+                e.message.as_deref(),
+                Some("Share notes in the group is off on this satellite.")
+            );
+        }
+        _ => panic!("GetNotes wasn't refused"),
+    }
+    let change = note(&a.mac, 4, "the bins go out on Monday", 1);
+    match a
+        .group
+        .put_notes(&To::heard(&found), &joined, &b.mac, &change, limit)
+        .await
+    {
+        Err(Failed::Refused(e)) => assert_eq!(e.code, ErrorCode::FailedPrecondition),
+        _ => panic!("PutNotes wasn't refused"),
+    }
+    assert!(b.notes().notes.is_empty());
+}
+
+#[tokio::test]
+async fn a_member_without_a_store_answers_unimplemented_and_the_exchange_carries_on() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b, c]).await;
+    // B keeps no store, though its switch is on, so A calls it.
+    a.with_notes().await;
+    c.with_notes().await;
+    b.group.set_share_notes(true).await.unwrap();
+    c.group
+        .notes()
+        .unwrap()
+        .merge(note(&c.mac, 2, "the bins go out on Monday", 1))
+        .await
+        .unwrap();
+    all_find(&[a, b, c]);
+    a.exchange(None).await;
+    assert!(a.notes().notes.contains_key(&key(&c.mac, 2)));
+    assert_eq!(a.current(), macs(&[a, b, c]));
+
+    let answer = a
+        .group
+        .get_notes(
+            &To::heard(&b.found()),
+            &a.joined().unwrap(),
+            &b.mac,
+            limits().exchange,
+        )
+        .await;
+    match answer {
+        Err(Failed::Refused(e)) => assert_eq!(e.code, ErrorCode::Unimplemented),
+        _ => panic!("GetNotes wasn't refused by the member without a store"),
+    }
+}
+
+#[tokio::test]
+async fn leaving_the_group_drops_the_notes_received_from_others_and_keeps_its_own() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    a.with_notes().await;
+    b.with_notes().await;
+    a.group
+        .notes()
+        .unwrap()
+        .merge(note(&a.mac, 1, "the key is in the blue pot", 1))
+        .await
+        .unwrap();
+    b.group
+        .notes()
+        .unwrap()
+        .merge(note(&b.mac, 1, "the bins go out on Monday", 1))
+        .await
+        .unwrap();
+    all_find(&[a, b]);
+    b.exchange(None).await;
+    a.exchange(None).await;
+    assert_eq!(a.notes().notes.len(), 2);
+    assert_eq!(b.notes().notes.len(), 2);
+
+    // Sharing off drops what B received, and keeps what it saved.
+    b.group.set_share_notes(false).await.unwrap();
+    assert_eq!(
+        b.notes().notes.keys().collect::<Vec<_>>(),
+        vec![&key(&b.mac, 1)]
+    );
+
+    // Leaving drops what A received, and keeps what it saved.
+    a.group.set_switch(false).await.unwrap();
+    assert_eq!(
+        a.notes().notes.keys().collect::<Vec<_>>(),
+        vec![&key(&a.mac, 1)]
+    );
+}
+
+#[tokio::test]
+async fn the_last_member_keeps_every_note_and_the_removed_one_only_its_own() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    a.with_notes().await;
+    b.with_notes().await;
+    a.group
+        .notes()
+        .unwrap()
+        .merge(note(&a.mac, 1, "the key is in the blue pot", 1))
+        .await
+        .unwrap();
+    b.group
+        .notes()
+        .unwrap()
+        .merge(note(&b.mac, 1, "the bins go out on Monday", 1))
+        .await
+        .unwrap();
+    all_find(&[a, b]);
+    b.exchange(None).await;
+    a.exchange(None).await;
+    assert_eq!(a.notes().notes.len(), 2);
+
+    // Removing the other satellite of a pair ends the group. The one left
+    // didn't leave: it keeps the notes, so a replacement gets them again.
+    let view = a.remove(b).await.unwrap();
+    assert!(!view.in_group);
+    assert_eq!(a.notes().notes.len(), 2);
+    // The removed one was taken out: it keeps only what it saved.
+    assert_eq!(b.joined(), None);
+    assert_eq!(
+        b.notes().notes.keys().collect::<Vec<_>>(),
+        vec![&key(&b.mac, 1)]
+    );
+}
+
+#[tokio::test]
+async fn equal_digests_answer_with_no_notes() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    a.with_notes().await;
+    b.with_notes().await;
+    for sat in [a, b] {
+        sat.group
+            .notes()
+            .unwrap()
+            .merge(note(&a.mac, 3, "the key is in the blue pot", 1))
+            .await
+            .unwrap();
+    }
+    let joined = a.joined().unwrap();
+    let limit = limits().exchange;
+    let same = a
+        .group
+        .get_notes(&To::heard(&b.found()), &joined, &b.mac, limit)
+        .await
+        .unwrap();
+    assert_eq!(same, Shared::default());
+
+    // B holds a note A lacks, so the digests differ and B's notes come back.
+    b.group
+        .notes()
+        .unwrap()
+        .merge(note(&b.mac, 4, "the bins go out on Monday", 1))
+        .await
+        .unwrap();
+    let differ = a
+        .group
+        .get_notes(&To::heard(&b.found()), &joined, &b.mac, limit)
+        .await
+        .unwrap();
+    // Its answer is all of B's notes: A's note comes back too, and A keeps it once.
+    assert_eq!(
+        differ.notes.keys().collect::<Vec<_>>(),
+        vec![&key(&a.mac, 3), &key(&b.mac, 4)]
+    );
 }

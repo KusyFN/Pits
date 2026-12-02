@@ -114,6 +114,8 @@ pub struct GroupConfig {
     pub control: bool,
     /// The *Answer once in the group* switch (ADR 0026).
     pub answer_once: bool,
+    /// The *Share notes in the group* switch (ADR 0043).
+    pub share_notes: bool,
     /// Switches a newer pinnad keeps here, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -126,6 +128,7 @@ impl Default for GroupConfig {
             id: String::new(),
             control: true,
             answer_once: true,
+            share_notes: false,
             extra: toml::Table::new(),
         }
     }
@@ -414,6 +417,7 @@ on = true
 id = "00112233445566778899aabbccddeeff"
 control = false
 answer_once = true
+share_notes = true
 
 [[group_member]]
 mac = "02:00:00:00:00:01"
@@ -443,6 +447,7 @@ x = 1
         assert!(!c.group.control);
         assert_eq!(c.group.id, "00112233445566778899aabbccddeeff");
         assert!(c.group.answer_once);
+        assert!(c.group.share_notes);
         assert_eq!(
             c.group_member,
             [

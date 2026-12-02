@@ -16,6 +16,8 @@ pub struct GroupView {
     pub control: bool,
     /// The *Answer once in the group* switch (ADR 0026).
     pub answer_once: bool,
+    /// The *Share notes in the group* switch (ADR 0043).
+    pub share_notes: bool,
     /// Not removed, by name.
     pub members: Vec<MemberView>,
     /// Every satellite the search found except the members of this group,
@@ -138,6 +140,7 @@ pub fn view(
         in_group: joined.is_some(),
         control: group.control,
         answer_once: group.answer_once,
+        share_notes: group.share_notes,
         members: listed,
         candidates,
     }
@@ -198,6 +201,7 @@ mod tests {
             on: true,
             control: true,
             answer_once: true,
+            share_notes: true,
             joined: Some(Joined {
                 id: ID.into(),
                 key: Key::new([7; 32]),

@@ -33,7 +33,7 @@ use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest,
 use pinna_api::peer_delivery::Outcome;
 use pinna_api::{
     PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList,
-    PeerMessage, PeerSender, PeerService, PeerToolCall, PeerToolResult,
+    PeerMessage, PeerNotes, PeerNotesDigest, PeerSender, PeerService, PeerToolCall, PeerToolResult,
 };
 use pinna_mcp::ToolOutput;
 use serde_json::{Map, Value};
@@ -44,6 +44,7 @@ use super::client::To;
 use super::envelope::{self, Parts, Rpc, Unopened};
 use super::exchange::unpinned;
 use super::model::same_mac;
+use super::notes::{NotesStore, Shared};
 use super::persisted::Joined;
 use super::runtime::{Change, Group, from_wire, is_member, to_wire};
 use super::seal::{KEY_LEN, Key};
@@ -61,6 +62,8 @@ use crate::voice::{Delivery, Input, Taken, messages};
 /// the other satellite left (ADR 0026).
 pub const NOT_IN_THIS_GROUP: &str = "This satellite is not in this group.";
 const BAD_TAG: &str = "The call isn't signed with the group's key.";
+const NO_NOTES_STORE: &str = "This satellite can't keep notes for everyone yet.";
+const NOTES_OFF: &str = "Share notes in the group is off on this satellite.";
 const BAD_BODY: &str = "The call's body isn't the message the call takes.";
 const NOT_A_MEMBER: &str = "The caller isn't a member of this group.";
 const BAD_KEY: &str = "The group's key isn't 32 bytes.";
@@ -313,6 +316,19 @@ impl PeerApi {
             .joined
             .filter(|now| now.id == joined.id)
             .unwrap_or(joined)
+    }
+
+    /// The notes store, once the call is from a member (ADR 0043): refused
+    /// when there is none, and when *Share notes in the group* is off here.
+    fn notes_store(&self) -> Result<Arc<dyn NotesStore>, ConnectError> {
+        let store = self
+            .group
+            .notes()
+            .ok_or_else(|| ConnectError::unimplemented(NO_NOTES_STORE))?;
+        if !self.group.service().group().share_notes {
+            return Err(ConnectError::failed_precondition(NOTES_OFF));
+        }
+        Ok(store)
     }
 
     /// An answer, signed as this satellite.
@@ -579,6 +595,81 @@ impl PeerService for PeerApi {
             ..Default::default()
         };
         Response::ok(self.answer(&joined, Rpc::PutGroup, &hello))
+    }
+
+    async fn get_notes(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, digest): (_, PeerNotesDigest) = self.open(Rpc::GetNotes, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = &sender_of(digest.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, sender, ctx.peer_addr(), key)
+            .await?;
+        let store = self.notes_store()?;
+        let shared = store.shared();
+        // Equal digests mean the member has what this satellite has: an
+        // empty answer, with only the sender.
+        let notes = if digest.digest == shared.digest() {
+            PeerNotes {
+                sender: MessageField::some(self.group.sender()),
+                ..Default::default()
+            }
+        } else {
+            shared.to_wire(self.group.sender())
+        };
+        Response::ok(self.answer(&joined, Rpc::GetNotes, &notes))
+    }
+
+    async fn put_notes(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, wire): (_, PeerNotes) = self.open(Rpc::PutNotes, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = &sender_of(wire.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, sender, ctx.peer_addr(), key)
+            .await?;
+        let store = self.notes_store()?;
+        let from = name_in(&joined, &caller);
+        match store.merge(Shared::from_wire(&wire)).await {
+            Ok(changes) if !changes.is_empty() => tracing::info!(
+                "satellite group: notes for everyone from {from}: {} new, {} changed, {} removed",
+                changes.added.len(),
+                changes.changed.len(),
+                changes.removed.len()
+            ),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!("satellite group: saving the notes for everyone from {from}: {e:#}");
+                return Err(ConnectError::internal(
+                    "This satellite couldn't save the notes for everyone. Try again.",
+                ));
+            }
+        }
+        let hello = PeerHello {
+            sender: MessageField::some(self.group.sender()),
+            ..Default::default()
+        };
+        Response::ok(self.answer(&joined, Rpc::PutNotes, &hello))
     }
 
     async fn deliver(

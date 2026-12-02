@@ -27,6 +27,8 @@ pub struct Persisted {
     pub control: bool,
     /// The *Answer once in the group* switch (ADR 0026).
     pub answer_once: bool,
+    /// The *Share notes in the group* switch (ADR 0043).
+    pub share_notes: bool,
     /// The group this satellite is in; `None` in no group, and always while
     /// the switch is off.
     pub joined: Option<Joined>,
@@ -41,6 +43,7 @@ impl Default for Persisted {
             on: false,
             control: true,
             answer_once: true,
+            share_notes: false,
             joined: None,
             tls: None,
         }
@@ -112,6 +115,7 @@ impl Persisted {
             on: config.on,
             control: config.control,
             answer_once: config.answer_once,
+            share_notes: config.share_notes,
             joined,
             tls,
         }
@@ -128,6 +132,7 @@ impl Persisted {
         config.on = self.on;
         config.control = self.control;
         config.answer_once = self.answer_once;
+        config.share_notes = self.share_notes;
         // Kept as it is when there is none: leaving a group keeps the key.
         if let Some(tls) = &self.tls {
             let encoded = STANDARD.encode(tls.pkcs8());
@@ -237,6 +242,7 @@ mod tests {
             on: true,
             control: false,
             answer_once: true,
+            share_notes: true,
             joined: Some(joined()),
         };
         let (config, members, secrets) = written(&group);
@@ -265,6 +271,7 @@ mod tests {
             on: true,
             control: true,
             answer_once: true,
+            share_notes: true,
             joined: Some(joined()),
         };
         let (config, members, secrets) = written(&on);
@@ -325,6 +332,7 @@ mod tests {
             on: true,
             control: true,
             answer_once: true,
+            share_notes: true,
             joined: Some(joined()),
         });
         let members = [
@@ -343,6 +351,7 @@ mod tests {
             on: true,
             control: true,
             answer_once: true,
+            share_notes: true,
             joined: Some(joined()),
         });
         Persisted {
@@ -350,6 +359,7 @@ mod tests {
             on: true,
             control: true,
             answer_once: true,
+            share_notes: true,
             joined: None,
         }
         .write(&mut config, &mut members, &mut secrets);
@@ -379,6 +389,7 @@ mod tests {
             on: true,
             control: true,
             answer_once: true,
+            share_notes: true,
             joined: Some(joined()),
         };
         let debug = format!("{group:?}");

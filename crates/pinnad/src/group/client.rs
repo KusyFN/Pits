@@ -177,6 +177,8 @@ impl Client {
                         let answer = match rpc {
                             Rpc::GetGroup => client.get_group_with_options(call, options).await,
                             Rpc::PutGroup => client.put_group_with_options(call, options).await,
+                            Rpc::GetNotes => client.get_notes_with_options(call, options).await,
+                            Rpc::PutNotes => client.put_notes_with_options(call, options).await,
                             Rpc::Deliver => client.deliver_with_options(call, options).await,
                             Rpc::Call => client.call_with_options(call, options).await,
                         }?;

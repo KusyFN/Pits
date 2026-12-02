@@ -219,6 +219,17 @@ runs a second `pinnad` on a computer beside one that already holds the port.
 | `port` | `8928` | The TCP port the player listens on, on every address. The record names it, so Music Assistant finds the player on it |
 | `record` | `"/run/systemd/dnssd/pinna-sendspin.dnssd"` | The file that announces the player through systemd-resolved. Anywhere else, Pinna writes and removes the file but doesn't tell systemd-resolved, so nothing is announced |
 
+### `[arbitration]`
+
+Where the satellite group's wake word claims go, while the group is on. For
+developers: a test runs a second `pinnad` on a computer beside one that
+already holds the port, and can shorten the wait.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `port` | `6054` | The UDP port the claims use, on every address. Every member of a group needs the same port |
+| `window_ms` | `200` | How long a satellite holds a wake word for the others' claims, in milliseconds. The value is a placeholder until it is measured |
+
 ### `[dev]`
 
 | Setting | Default | Description |

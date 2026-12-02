@@ -94,6 +94,10 @@ or `code`, appear once they first count something.
 | `pinna_bluetooth_paired_devices` | Phones paired over Bluetooth |
 | `pinna_wakes_total{word}` | Wake word detections, per wake word ID, such as `alexa_v0.1` |
 | `pinna_wake_near_misses_total` | Sounds that almost woke the device |
+| `pinna_wake_claims_sent_total` | Wake word claims sent to the other satellites of the group |
+| `pinna_wake_claims_received_total` | Wake word claims received from the other satellites of the group |
+| `pinna_wakes_won_total` | Wake words answered while another satellite of the group heard them too |
+| `pinna_wakes_stood_down_total` | Wake words this satellite left to a louder satellite of the group |
 | `pinna_assist_runs_total` | Voice requests started, in either mode. In standalone mode, a question typed on the dashboard counts too, and a follow-up counts once it hears speech |
 | `pinna_assist_errors_total{code}` | Voice requests that Home Assistant ended with an error, by its error code, such as `stt-no-text-recognized` or `intent-failed`. Other codes count as `other`. Failed standalone requests count in `pinna_standalone_errors_total` instead |
 | `pinna_reply_first_audio_seconds` | Histogram of the time from the end of your speech to the first sound of the reply, in either mode, in buckets from 0.25 to 13 seconds |

@@ -126,7 +126,23 @@ own voice. The opening is in the receiving satellite's **Language**, under
 **Conversation**. With no **Language** set, or one that Pinna has no wording
 for, it is in English.
 
-If two satellites hear the wake word, both answer. Choosing one is planned.
+## One answer to the wake word
+
+When several satellites of a group hear the same wake word, only one answers
+it: the one that heard it loudest. Each satellite that hears the word tells
+the others how loud it was, and waits a fifth of a second for theirs. A
+satellite that hears a louder one lights its ring for the wait, then turns
+the ring off, makes no sound and starts no request. The answering satellite
+shows its ring and answers as it does without a group. The Overview of the
+satellite that stood down names the one that answered.
+
+Turn this off on a satellite with **Answer once in the group**, on its
+**Satellite group** page. While it's off, that satellite sends no claims and
+ignores the others', so it answers every word it hears, as it did before.
+
+A claim that doesn't reach another satellite in time is lost, and then both
+satellites answer. The satellites don't wait for a claim that never comes.
+Satellites only hear each other's claims on the same network.
 
 ### How messages play
 

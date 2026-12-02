@@ -32,7 +32,7 @@ Before you begin:
    only once its own switch is on.
 3. Wait about a minute. The other satellites see the switch after their next
    search, which runs once a minute. Until then, they show this one as
-   **Satellite group is off there, or its Pinna is older**.
+   **Satellite group is off there**.
 4. On one of them, under **Other satellites**, select **Add** next to another
    satellite. This starts a group of the two. Adding takes up to 15 seconds,
    and **Members** then lists both.
@@ -46,9 +46,13 @@ found, and what each one offers:
 - **In another group**: it belongs to another group. To move it to this one,
   turn its switch off and on again on its dashboard, which takes it out of
   that group.
-- **Satellite group is off there, or its Pinna is older**: on its dashboard,
-  turn on **Satellite group**, or [update it](/docs/update/). If you just
-  turned it on, wait about a minute.
+- **Satellite group is off there**: on its dashboard, turn on **Satellite
+  group**. If you just turned it on, wait about a minute.
+- **Update Pinna there**: its Pinna is older than this version, and it can't
+  take part until it is [updated](/docs/update/).
+
+A satellite that runs an older Pinna is never sent a message or a tool call,
+and can't be added.
 
 The list says when a name is refused: rename that satellite first, on
 **System** on its dashboard. A satellite that still has the name Pinna gave
@@ -114,9 +118,23 @@ satellite first." Set a password on the satellite that sends. A member that
 runs an older Pinna can't say that it has a password, so it counts as a
 member without one.
 
-The group's key doesn't change. A member that you removed, and that kept the
-key, can still call the other members. To shut it out, turn off **Satellite
-group** on every member so that the group ends, and set it up again.
+## How the members talk
+
+Members call each other over an encrypted connection on TCP port 6054, so
+a message, a tool call and its result, and the member list don't cross your
+network readable. Each satellite has its own key. A member calls the others
+only with the key its entry in the member list holds, and a call with
+another key is refused.
+
+When a satellite is added, the one that adds it takes the new satellite's
+key from the first connection it makes to it. Someone who can intercept that
+first connection can take the key. Adding a satellite on your own network
+doesn't need anything else from you.
+
+The group's key doesn't change. A member that you removed still holds it,
+but once the other members hear of the removal, the removed satellite can't
+call them. To shut it out completely, turn off **Satellite group** on every
+member so that the group ends, and set it up again.
 
 ## Pass messages between satellites
 

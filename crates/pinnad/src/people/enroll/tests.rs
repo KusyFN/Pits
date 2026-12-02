@@ -178,6 +178,10 @@ async fn it_is_refused_with_a_sentence_and_nothing_captured() {
     );
     drop(recording);
     let first = rig.enroller.start(WHO, "p1", &grant, None).await.unwrap();
+    // The first enrollment started loading the rig's model, which is no
+    // model. Once that load fails, a start is refused for the model before
+    // the recorder is asked, so keep the model loading.
+    rig.people.recognizer().stay_loading();
     let again = rig.grant().await;
     let e = refused(&mut rig, "p1", &again).await;
     assert!(e.message.unwrap().contains("Another enrollment"));

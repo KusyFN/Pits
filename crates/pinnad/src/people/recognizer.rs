@@ -189,6 +189,16 @@ impl Recognizer {
         }
     }
 
+    /// Stand at Loading, as while a real model loads, and forget the load in
+    /// flight. A test's model file is no model: its load fails on another
+    /// thread, at a moment the test doesn't choose.
+    #[cfg(test)]
+    pub fn stay_loading(&self) {
+        let mut shared = lock(&self.shared);
+        shared.generation += 1;
+        shared.state = State::Loading;
+    }
+
     fn start_load(&self, shared: &mut Shared) {
         shared.generation += 1;
         shared.state = State::Loading;

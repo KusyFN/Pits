@@ -11,6 +11,8 @@
 //! other members while pinnad runs, with the changes the dashboard makes,
 //! and `exchange` merges the members' lists after every search.
 
+pub mod arbiter;
+pub mod claim;
 pub mod client;
 pub mod envelope;
 pub mod exchange;

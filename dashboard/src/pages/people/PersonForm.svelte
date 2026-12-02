@@ -195,6 +195,12 @@
     </div>
   </div>
 
+  <div class="pn-row">
+    <div class="pn-row-text">
+      <span class="pn-row-label">Notes</span>
+      <span class="pn-row-hint">What {person.name} asked the satellite to remember. Only requests that run as {person.name} get them.</span>
+    </div>
+  </div>
   <div class="pn-row-children">
     <NoteList list={person.id} label="{person.name}'s notes" />
   </div>

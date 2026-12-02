@@ -6,6 +6,7 @@
 
   import type { Note } from "../../gen/pinna/v1/people_pb.ts";
   import { chars } from "../../lib/assistant.ts";
+  import Confirm from "../../lib/Confirm.svelte";
   import { device } from "../../lib/device.svelte.ts";
   import Icon from "../../lib/Icon.svelte";
   import InstructionsField from "../../lib/InstructionsField.svelte";
@@ -36,6 +37,9 @@
   const tooLong = $derived(maxNote > 0 && chars(text) > maxNote);
   // The sentence that refused an edit or a removal, shown next to the note it is about.
   let error = $state<{ id: string; text: string } | null>(null);
+  // The note the owner asked to remove, waiting for the dialog's answer.
+  let removing = $state<Note | null>(null);
+  let confirming = $state(false);
 
   $effect(() => {
     if (people.notes && editing && editing !== "new" && !mine.some((n) => n.id === editing)) editing = null;
@@ -95,8 +99,20 @@
       return;
     }
     error = null;
+    toasts.show("Removed");
     await tick();
     document.getElementById(next ? `change-note-${next}` : `add-note-${list}`)?.focus();
+  }
+
+  // Escape closes only the note's form, not the person's around it; Ctrl+Enter saves.
+  function keys(e: KeyboardEvent, afterId: string | null) {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      void closeForm(afterId);
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      (e.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
+    }
   }
 </script>
 
@@ -123,6 +139,7 @@
         >
           <InstructionsField
             id="note-text-{note.id}"
+            onkeydown={(e) => keys(e, note.id)}
             label="Note"
             bind:value={text}
             max={maxNote}
@@ -155,13 +172,16 @@
           Change
         </button>
         <button
-          class="pn-btn pn-btn-sm pn-btn-quiet"
+          class="pn-btn pn-btn-sm pn-btn-quiet remove"
           type="button"
           disabled={!live || people.busy || editing !== null}
           aria-label="Remove note"
-          onclick={() => remove(note)}
+          onclick={() => {
+            removing = note;
+            confirming = true;
+          }}
         >
-          Remove
+          Remove…
         </button>
       </div>
     {/if}
@@ -186,6 +206,7 @@
       >
         <InstructionsField
           id="note-text-new"
+          onkeydown={(e) => keys(e, null)}
           label="Note"
           bind:value={text}
           max={maxNote}
@@ -217,6 +238,19 @@
   {/if}
 {/if}
 
+<Confirm
+  bind:open={confirming}
+  title="Remove this note?"
+  action="Remove"
+  danger
+  confirm={() => {
+    if (removing) void remove(removing);
+  }}
+>
+  <p>{removing?.text}</p>
+  <p>The satellite forgets it. To keep it again, add it here or say it again.</p>
+</Confirm>
+
 <style>
   .form {
     display: flex;
@@ -230,5 +264,8 @@
   }
   .note-text {
     white-space: pre-wrap;
+  }
+  .remove {
+    color: var(--danger);
   }
 </style>

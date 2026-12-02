@@ -21,6 +21,12 @@
   const view = $derived(people.view);
   const standalone = $derived(isStandalone(s));
   const list = $derived(view?.people ?? []);
+  const everyoneNotes = $derived((people.notes ?? []).filter((n) => n.list === "everyone").length);
+  // "2 notes" under a person's voice line, so their notes can be found from the list.
+  function noteCount(id: string): string {
+    const n = (people.notes ?? []).filter((note) => note.list === id).length;
+    return n === 0 ? "" : n === 1 ? "1 note" : `${n} notes`;
+  }
   const recognition = $derived(recognitionLine(view?.recognition, list.length > 0));
   const full = $derived(view?.limits ? addReason(list.length, view.limits.maxPeople) : null);
   const blocked = $derived(enrollBlocked(s, recorder.here));
@@ -73,9 +79,12 @@
       <p>Anyone the satellite doesn't recognize gets Everyone else, so set limits there.</p>
       <p>Voiceprints stay on this satellite. Each person enrolls on each satellite.</p>
       <p>In standalone mode, the brain's service gets a person's name, extra instructions and notes, in the prompt.</p>
-      <p>Notes are kept only when someone asks. The brain gets them with every request, so don't keep secrets in them.</p>
-      <p>Notes for everyone reach anyone who talks to the satellite, guests included, and anyone can add to them.</p>
-      <p>An agent keeps its own memory.</p>
+      <p>
+        Notes are kept only when someone asks the satellite to remember something. The brain gets them with every
+        request, so don't keep secrets in them.
+      </p>
+      <p>Anyone who talks to the satellite, guests included, gets the notes for everyone and can change them.</p>
+      <p>Notes are used in standalone mode with a model as the brain. An agent keeps its own memory.</p>
       <p>If you use Home Assistant, it keeps a history of who spoke, as Last speaker.</p>
     </div>
   </div>
@@ -112,6 +121,7 @@
           <div class="pn-row-text">
             <span class="pn-row-label">{p.name}</span>
             <span class="pn-row-hint">{voiceLine(p.voice)}</span>
+            {#if noteCount(p.id)}<span class="pn-row-hint">{noteCount(p.id)}</span>{/if}
             {#if close}<span class="pn-row-hint is-caution">{close}</span>{/if}
           </div>
           <button
@@ -202,6 +212,7 @@
   </Group>
 
   <Group title="Notes for everyone">
+    {#snippet aside()}{#if everyoneNotes}{everyoneNotes}{/if}{/snippet}
     <NoteList list="everyone" label="The notes for everyone" />
   </Group>
 {:else if people.error}

@@ -14,6 +14,7 @@
     error = null,
     disabled = false,
     oninput,
+    onkeydown,
   }: {
     id: string;
     label: string;
@@ -23,6 +24,7 @@
     error?: string | null;
     disabled?: boolean;
     oninput?: () => void;
+    onkeydown?: (e: KeyboardEvent) => void;
   } = $props();
 
   const tooLong = $derived(max > 0 && chars(value) > max);
@@ -43,6 +45,7 @@
     aria-describedby="{id}-count {id}-hint"
     aria-invalid={error || tooLong ? "true" : undefined}
     {oninput}
+    {onkeydown}
   ></textarea>
   {#if error}<span class="pn-field-error" role="alert"><Icon name="alert" />{error}</span>{/if}
   <span id="{id}-hint" class="pn-field-hint">

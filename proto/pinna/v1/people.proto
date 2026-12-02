@@ -302,6 +302,13 @@ message Note {
   NoteSource source = 5;
   // Goes up with every change. An edit names the revision it was made on.
   uint64 revision = 6;
+  // The name of the satellite the note was saved on, for a note for everyone
+  // while `GetNotesResponse.shared_in_group` is true. Empty otherwise.
+  string satellite = 7;
+  // Another satellite of the group saved this note for everyone, while
+  // `GetNotesResponse.shared_in_group` is true. Changing it replaces it on
+  // every satellite with a note saved on this one.
+  bool saved_elsewhere = 8;
 }
 
 message GetNotesRequest {}
@@ -309,6 +316,9 @@ message GetNotesRequest {}
 message GetNotesResponse {
   // Every note, oldest first.
   repeated Note notes = 1;
+  // The notes for everyone are shared with the satellite group: this
+  // satellite is in a group and its Share notes in the group switch is on.
+  bool shared_in_group = 2;
 }
 
 message SetNoteRequest {

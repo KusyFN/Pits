@@ -3,6 +3,7 @@ syntax = "proto3";
 package pinna.v1;
 
 import "pinna/v1/device.proto";
+import "pinna/v1/people.proto";
 
 // The calls the satellites of a group (ADR 0026) make to each other. Only
 // those satellites call it, by IP address, on the dashboard's port, with the
@@ -27,6 +28,7 @@ import "pinna/v1/device.proto";
 // - `unavailable`: a `Join` while the receiver is adding a satellite itself.
 // - `invalid_argument`: the body isn't the message the call takes, or the
 //   key in a `Join` isn't 32 bytes.
+// - `unimplemented`: the receiver has no notes store (`GetNotes`, `PutNotes`).
 service PeerService {
   // Adds the receiver to the sender's group: the group id, its key and its
   // member list. The only unsigned call, since the receiver has no key yet.
@@ -46,6 +48,17 @@ service PeerService {
   // Hands over member list entries for the receiver to merge. Body
   // `PeerMemberList`, answer `PeerHello`.
   rpc PutGroup(PeerEnvelope) returns (PeerEnvelope);
+  // Returns the receiver's notes for everyone and its removals. Body
+  // `PeerNotesDigest`, answer `PeerNotes`. The answer carries nothing but the
+  // sender when the digest matches the receiver's own. It is refused with
+  // `failed_precondition` when the receiver's Share notes in the group switch
+  // is off, with "Share notes in the group is off on this satellite.", with
+  // `permission_denied` for a sender that is not a member, and with
+  // `unimplemented` when the receiver has no notes store.
+  rpc GetNotes(PeerEnvelope) returns (PeerEnvelope);
+  // Hands the receiver the notes for everyone and the removals that changed.
+  // Body `PeerNotes`, answer `PeerHello`. Refused as `GetNotes` is.
+  rpc PutNotes(PeerEnvelope) returns (PeerEnvelope);
   // Hands the receiver a message to say in its own voice, such as "Message
   // from Kitchen: dinner is ready." Body `PeerMessage`, answer `PeerDelivery`,
   // sent once the receiver has taken the message, before it plays. The
@@ -119,6 +132,9 @@ message PeerSender {
   // word with the others. A sender that leaves it out, an older Pinna, reads
   // as off.
   bool answer_once = 5;
+  // Share notes in the group is on. A sender that leaves it out, an older
+  // Pinna, reads as off.
+  bool share_notes = 6;
 
   // The mode is here and not in the mDNS record, so a mode change doesn't
   // restart systemd-resolved (ADR 0024). The port is here because a new
@@ -208,6 +224,53 @@ message PeerToolResult {
   string text = 2;
   // The tool failed or was refused; `text` says why.
   bool is_error = 3;
+}
+
+// The notes for everyone that a member holds, as a digest: a member asks for
+// the notes only when its digest differs.
+message PeerNotesDigest {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // SHA-256 of the sender's notes for everyone and removals: the note's
+  // satellite, its number and its revision, in key order, then the removals.
+  // The text isn't covered; it changes only with the revision.
+  bytes digest = 2;
+}
+
+// The notes for everyone, and the removals, that a member hands over.
+message PeerNotes {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The notes, sorted by satellite and then by number.
+  repeated PeerNote notes = 2;
+  // The removals, one entry per satellite.
+  repeated PeerNoteRemovals removed = 3;
+}
+
+// A note for everyone, as a member shares it.
+message PeerNote {
+  // The MAC of the satellite that saved the note, in lowercase colon form.
+  string origin = 1;
+  // The number the satellite gave the note, such as 3 for `n3`.
+  uint64 id = 2;
+  // Goes up with every change of the text. Only the satellite that saved the
+  // note raises it.
+  uint64 revision = 3;
+  // The text, 1 to 200 characters.
+  string text = 4;
+  // When the note was saved, in milliseconds since the Unix epoch.
+  uint64 saved_unix_ms = 5;
+  // Whether the note was said or typed on the dashboard.
+  NoteSource source = 6;
+}
+
+// The removed notes of one satellite.
+message PeerNoteRemovals {
+  // The MAC of the satellite that saved the removed notes, in lowercase colon
+  // form.
+  string origin = 1;
+  // The numbers of the removed notes, ascending.
+  repeated uint64 ids = 2;
 }
 
 message PeerJoinRequest {

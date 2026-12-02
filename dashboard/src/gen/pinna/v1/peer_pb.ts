@@ -6,13 +6,15 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Mode } from "./device_pb";
 import { file_pinna_v1_device } from "./device_pb";
+import type { NoteSource } from "./people_pb";
+import { file_pinna_v1_people } from "./people_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file pinna/v1/peer.proto.
  */
 export const file_pinna_v1_peer: GenFile = /*@__PURE__*/
-  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCJ6CgpQZWVyU2VuZGVyEhAKCHdlYl9wb3J0GAEgASgNEhwKBG1vZGUYAiABKA4yDi5waW5uYS52MS5Nb2RlEhQKDGhhc19wYXNzd29yZBgDIAEoCBIRCglwZWVyX3BvcnQYBCABKA0SEwoLYW5zd2VyX29uY2UYBSABKAgiMQoJUGVlckhlbGxvEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXIiWwoKUGVlck1lbWJlchILCgNtYWMYASABKAkSDAoEbmFtZRgCIAEoCRIPCgd2ZXJzaW9uGAMgASgEEg8KB3JlbW92ZWQYBCABKAgSEAoIa2V5X2hhc2gYBSABKAwiXQoOUGVlck1lbWJlckxpc3QSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIlCgdtZW1iZXJzGAIgAygLMhQucGlubmEudjEuUGVlck1lbWJlciJBCgtQZWVyTWVzc2FnZRIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRleHQYAiABKAki1AEKDFBlZXJEZWxpdmVyeRIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEi8KB291dGNvbWUYAiABKA4yHi5waW5uYS52MS5QZWVyRGVsaXZlcnkuT3V0Y29tZRIOCgZyZWFzb24YAyABKAkiXQoHT3V0Y29tZRIXChNPVVRDT01FX1VOU1BFQ0lGSUVEEAASEgoOT1VUQ09NRV9QTEFZRUQQARIQCgxPVVRDT01FX0hFTEQQAhITCg9PVVRDT01FX1JFRlVTRUQQAyJaCgxQZWVyVG9vbENhbGwSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0b29sGAIgASgJEhYKDmFyZ3VtZW50c19qc29uGAMgASgJIlYKDlBlZXJUb29sUmVzdWx0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdGV4dBgCIAEoCRIQCghpc19lcnJvchgDIAEoCCJ9Cg9QZWVySm9pblJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSCwoDa2V5GAIgASgMEiUKB21lbWJlcnMYAyADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyEhIKCnNlbmRlcl9tYWMYBCABKAkSEAoId2ViX3BvcnQYBSABKA0iOAoQUGVlckpvaW5SZXNwb25zZRIkCgZtZW1iZXIYASABKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyMrcCCgtQZWVyU2VydmljZRI9CgRKb2luEhkucGlubmEudjEuUGVlckpvaW5SZXF1ZXN0GhoucGlubmEudjEuUGVlckpvaW5SZXNwb25zZRI6CghHZXRHcm91cBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI6CghQdXRHcm91cBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI5CgdEZWxpdmVyEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjYKBENhbGwSFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGViBnByb3RvMw", [file_pinna_v1_device]);
+  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCKPAQoKUGVlclNlbmRlchIQCgh3ZWJfcG9ydBgBIAEoDRIcCgRtb2RlGAIgASgOMg4ucGlubmEudjEuTW9kZRIUCgxoYXNfcGFzc3dvcmQYAyABKAgSEQoJcGVlcl9wb3J0GAQgASgNEhMKC2Fuc3dlcl9vbmNlGAUgASgIEhMKC3NoYXJlX25vdGVzGAYgASgIIjEKCVBlZXJIZWxsbxIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyIlsKClBlZXJNZW1iZXISCwoDbWFjGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHdmVyc2lvbhgDIAEoBBIPCgdyZW1vdmVkGAQgASgIEhAKCGtleV9oYXNoGAUgASgMIl0KDlBlZXJNZW1iZXJMaXN0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISJQoHbWVtYmVycxgCIAMoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXIiQQoLUGVlck1lc3NhZ2USJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0ZXh0GAIgASgJItQBCgxQZWVyRGVsaXZlcnkSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIvCgdvdXRjb21lGAIgASgOMh4ucGlubmEudjEuUGVlckRlbGl2ZXJ5Lk91dGNvbWUSDgoGcmVhc29uGAMgASgJIl0KB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhIKDk9VVENPTUVfUExBWUVEEAESEAoMT1VUQ09NRV9IRUxEEAISEwoPT1VUQ09NRV9SRUZVU0VEEAMiWgoMUGVlclRvb2xDYWxsEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdG9vbBgCIAEoCRIWCg5hcmd1bWVudHNfanNvbhgDIAEoCSJWCg5QZWVyVG9vbFJlc3VsdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRleHQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgiRwoPUGVlck5vdGVzRGlnZXN0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDgoGZGlnZXN0GAIgASgMIoEBCglQZWVyTm90ZXMSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIhCgVub3RlcxgCIAMoCzISLnBpbm5hLnYxLlBlZXJOb3RlEisKB3JlbW92ZWQYAyADKAsyGi5waW5uYS52MS5QZWVyTm90ZVJlbW92YWxzIoMBCghQZWVyTm90ZRIOCgZvcmlnaW4YASABKAkSCgoCaWQYAiABKAQSEAoIcmV2aXNpb24YAyABKAQSDAoEdGV4dBgEIAEoCRIVCg1zYXZlZF91bml4X21zGAUgASgEEiQKBnNvdXJjZRgGIAEoDjIULnBpbm5hLnYxLk5vdGVTb3VyY2UiLwoQUGVlck5vdGVSZW1vdmFscxIOCgZvcmlnaW4YASABKAkSCwoDaWRzGAIgAygEIn0KD1BlZXJKb2luUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCRILCgNrZXkYAiABKAwSJQoHbWVtYmVycxgDIAMoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXISEgoKc2VuZGVyX21hYxgEIAEoCRIQCgh3ZWJfcG9ydBgFIAEoDSI4ChBQZWVySm9pblJlc3BvbnNlEiQKBm1lbWJlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXIyrwMKC1BlZXJTZXJ2aWNlEj0KBEpvaW4SGS5waW5uYS52MS5QZWVySm9pblJlcXVlc3QaGi5waW5uYS52MS5QZWVySm9pblJlc3BvbnNlEjoKCEdldEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCEdldE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjkKB0RlbGl2ZXISFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSNgoEQ2FsbBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZWIGcHJvdG8z", [file_pinna_v1_device, file_pinna_v1_people]);
 
 /**
  * A signed call or answer.
@@ -113,6 +115,14 @@ export type PeerSender = Message<"pinna.v1.PeerSender"> & {
    * @generated from field: bool answer_once = 5;
    */
   answerOnce: boolean;
+
+  /**
+   * Share notes in the group is on. A sender that leaves it out, an older
+   * Pinna, reads as off.
+   *
+   * @generated from field: bool share_notes = 6;
+   */
+  shareNotes: boolean;
 };
 
 /**
@@ -400,6 +410,158 @@ export const PeerToolResultSchema: GenMessage<PeerToolResult> = /*@__PURE__*/
   messageDesc(file_pinna_v1_peer, 8);
 
 /**
+ * The notes for everyone that a member holds, as a digest: a member asks for
+ * the notes only when its digest differs.
+ *
+ * @generated from message pinna.v1.PeerNotesDigest
+ */
+export type PeerNotesDigest = Message<"pinna.v1.PeerNotesDigest"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * SHA-256 of the sender's notes for everyone and removals: the note's
+   * satellite, its number and its revision, in key order, then the removals.
+   * The text isn't covered; it changes only with the revision.
+   *
+   * @generated from field: bytes digest = 2;
+   */
+  digest: Uint8Array;
+};
+
+/**
+ * Describes the message pinna.v1.PeerNotesDigest.
+ * Use `create(PeerNotesDigestSchema)` to create a new message.
+ */
+export const PeerNotesDigestSchema: GenMessage<PeerNotesDigest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 9);
+
+/**
+ * The notes for everyone, and the removals, that a member hands over.
+ *
+ * @generated from message pinna.v1.PeerNotes
+ */
+export type PeerNotes = Message<"pinna.v1.PeerNotes"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The notes, sorted by satellite and then by number.
+   *
+   * @generated from field: repeated pinna.v1.PeerNote notes = 2;
+   */
+  notes: PeerNote[];
+
+  /**
+   * The removals, one entry per satellite.
+   *
+   * @generated from field: repeated pinna.v1.PeerNoteRemovals removed = 3;
+   */
+  removed: PeerNoteRemovals[];
+};
+
+/**
+ * Describes the message pinna.v1.PeerNotes.
+ * Use `create(PeerNotesSchema)` to create a new message.
+ */
+export const PeerNotesSchema: GenMessage<PeerNotes> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 10);
+
+/**
+ * A note for everyone, as a member shares it.
+ *
+ * @generated from message pinna.v1.PeerNote
+ */
+export type PeerNote = Message<"pinna.v1.PeerNote"> & {
+  /**
+   * The MAC of the satellite that saved the note, in lowercase colon form.
+   *
+   * @generated from field: string origin = 1;
+   */
+  origin: string;
+
+  /**
+   * The number the satellite gave the note, such as 3 for `n3`.
+   *
+   * @generated from field: uint64 id = 2;
+   */
+  id: bigint;
+
+  /**
+   * Goes up with every change of the text. Only the satellite that saved the
+   * note raises it.
+   *
+   * @generated from field: uint64 revision = 3;
+   */
+  revision: bigint;
+
+  /**
+   * The text, 1 to 200 characters.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+
+  /**
+   * When the note was saved, in milliseconds since the Unix epoch.
+   *
+   * @generated from field: uint64 saved_unix_ms = 5;
+   */
+  savedUnixMs: bigint;
+
+  /**
+   * Whether the note was said or typed on the dashboard.
+   *
+   * @generated from field: pinna.v1.NoteSource source = 6;
+   */
+  source: NoteSource;
+};
+
+/**
+ * Describes the message pinna.v1.PeerNote.
+ * Use `create(PeerNoteSchema)` to create a new message.
+ */
+export const PeerNoteSchema: GenMessage<PeerNote> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 11);
+
+/**
+ * The removed notes of one satellite.
+ *
+ * @generated from message pinna.v1.PeerNoteRemovals
+ */
+export type PeerNoteRemovals = Message<"pinna.v1.PeerNoteRemovals"> & {
+  /**
+   * The MAC of the satellite that saved the removed notes, in lowercase colon
+   * form.
+   *
+   * @generated from field: string origin = 1;
+   */
+  origin: string;
+
+  /**
+   * The numbers of the removed notes, ascending.
+   *
+   * @generated from field: repeated uint64 ids = 2;
+   */
+  ids: bigint[];
+};
+
+/**
+ * Describes the message pinna.v1.PeerNoteRemovals.
+ * Use `create(PeerNoteRemovalsSchema)` to create a new message.
+ */
+export const PeerNoteRemovalsSchema: GenMessage<PeerNoteRemovals> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 12);
+
+/**
  * @generated from message pinna.v1.PeerJoinRequest
  */
 export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
@@ -446,7 +608,7 @@ export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
  * Use `create(PeerJoinRequestSchema)` to create a new message.
  */
 export const PeerJoinRequestSchema: GenMessage<PeerJoinRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_peer, 9);
+  messageDesc(file_pinna_v1_peer, 13);
 
 /**
  * @generated from message pinna.v1.PeerJoinResponse
@@ -465,7 +627,7 @@ export type PeerJoinResponse = Message<"pinna.v1.PeerJoinResponse"> & {
  * Use `create(PeerJoinResponseSchema)` to create a new message.
  */
 export const PeerJoinResponseSchema: GenMessage<PeerJoinResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_peer, 10);
+  messageDesc(file_pinna_v1_peer, 14);
 
 /**
  * The calls the satellites of a group (ADR 0026) make to each other. Only
@@ -491,6 +653,7 @@ export const PeerJoinResponseSchema: GenMessage<PeerJoinResponse> = /*@__PURE__*
  * - `unavailable`: a `Join` while the receiver is adding a satellite itself.
  * - `invalid_argument`: the body isn't the message the call takes, or the
  *   key in a `Join` isn't 32 bytes.
+ * - `unimplemented`: the receiver has no notes store (`GetNotes`, `PutNotes`).
  *
  * @generated from service pinna.v1.PeerService
  */
@@ -533,6 +696,33 @@ export const PeerService: GenService<{
    * @generated from rpc pinna.v1.PeerService.PutGroup
    */
   putGroup: {
+    methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Returns the receiver's notes for everyone and its removals. Body
+   * `PeerNotesDigest`, answer `PeerNotes`. The answer carries nothing but the
+   * sender when the digest matches the receiver's own. It is refused with
+   * `failed_precondition` when the receiver's Share notes in the group switch
+   * is off, with "Share notes in the group is off on this satellite.", with
+   * `permission_denied` for a sender that is not a member, and with
+   * `unimplemented` when the receiver has no notes store.
+   *
+   * @generated from rpc pinna.v1.PeerService.GetNotes
+   */
+  getNotes: {
+    methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Hands the receiver the notes for everyone and the removals that changed.
+   * Body `PeerNotes`, answer `PeerHello`. Refused as `GetNotes` is.
+   *
+   * @generated from rpc pinna.v1.PeerService.PutNotes
+   */
+  putNotes: {
     methodKind: "unary";
     input: typeof PeerEnvelopeSchema;
     output: typeof PeerEnvelopeSchema;

@@ -1208,6 +1208,7 @@ Request:
 | `on` | optional `bool` | Satellite group. Off leaves the group. |
 | `control` | optional `bool` | Control from the group: the other members may run this satellite's device tools. |
 | `answer_once` | optional `bool` | Answer once in the group: when several satellites of the group hear the wake word, only the one that heard it loudest answers. |
+| `share_notes` | optional `bool` | Share notes in the group: the notes for everyone are the same on every member that has it on. |
 
 Returns one field, `group`: [`SatelliteGroupView`](#satellitegroupview).
 
@@ -1251,194 +1252,6 @@ Request:
 | `mac` | `string` | The member's MAC, as `SatelliteGroupMember.mac` has it. Not this satellite's: it leaves by switching Satellite group off. |
 
 Returns one field, `group`: [`SatelliteGroupView`](#satellitegroupview).
-
-## PeerService
-
-The calls the satellites of a group make to each other. Only
-those satellites call it, by IP address, on the dashboard's port, with the
-group's key; browsers and scripts don't need it. The satellite serves it on
-port 80 with the dashboard, beside `DeviceService`, `AssistantService` and
-`PeopleService`, not on `127.0.0.1:7470`.
-
-Every call and answer except `Join` is a `PeerEnvelope`, signed with the
-group's key. A handler never sees the bytes that were sent, so the tag
-covers the inner message's bytes, carried in the envelope. The receiver
-checks the tag on those bytes before it decodes them. There is no replay
-protection: the LAN is trusted. A call from another satellite doesn't keep
-a new Wi-Fi network on trial: only opening the dashboard does.
-
-A refusal is an unsigned Connect error, so it never makes a satellite
-forget the group:
-- `unauthenticated`: the tag is wrong.
-- `failed_precondition`: the receiver is in no group, or in another one,
-  with "This satellite is not in this group."; or it refuses a `Join` now.
-- `permission_denied`: the sender is still not a member after the receiver
-  fetched and merged its list.
-- `unavailable`: a `Join` while the receiver is adding a satellite itself.
-- `invalid_argument`: the body isn't the message the call takes, or the
-  key in a `Join` isn't 32 bytes.
-
-### Join
-
-Adds the receiver to the sender's group: the group id, its key and its
-member list. The only unsigned call, since the receiver has no key yet.
-Accepted only while the receiver's Satellite group switch is on and it is
-in no group. With a dashboard password set, the receiver also needs
-`AllowGroupJoin` in the last 10 minutes. The answer is the receiver's own
-entry.
-
-Request:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. |
-| `key` | `bytes` | The group's key, 32 bytes. Sent only over TLS, to the receiver's key, which the adding satellite takes on first use. The receiver keeps it and never shows it. |
-| `members` | repeated [`PeerMember`](#peermember) | The group's member list. |
-| `sender_mac` | `string` | The adding satellite's MAC, in lowercase colon form. |
-| `web_port` | `uint32` | The adding satellite's dashboard port, to call it back. |
-
-Response:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `member` | [`PeerMember`](#peermember) | The joiner's own entry: its MAC and friendly name. |
-
-### GetGroup
-
-Returns the receiver's member list. Body `PeerHello`, answer
-`PeerMemberList`. Needs only a valid tag, so a member can learn that it
-was removed. After each search for other satellites, which runs once a
-minute, a member asks every other member the search lists for its list
-and merges them. A member that the others' lists mark removed forgets the
-group. When every other member has answered two searches in a row outside
-the group and refused its `GetGroup`, it leaves the group too.
-
-A signed call or answer.
-
-A signed call or answer.
-
-Request:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-Response:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-### PutGroup
-
-Hands over member list entries for the receiver to merge. Body
-`PeerMemberList`, answer `PeerHello`.
-
-A signed call or answer.
-
-A signed call or answer.
-
-Request:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-Response:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-### Deliver
-
-Hands the receiver a message to say in its own voice, such as "Message
-from Kitchen: dinner is ready." Body `PeerMessage`, answer `PeerDelivery`,
-sent once the receiver has taken the message, before it plays. The
-receiver takes messages in either mode. It refuses one when its Group
-messages switch is off, before its text-to-speech has passed its check,
-without a working speaker, when the text is empty or longer than 500
-characters, and when it is busy: its queue is nearly full, or it doesn't
-take the message within 2 seconds. A message it didn't take in time never
-plays later. A receiver with a dashboard password refuses a sender
-without one.
-
-A signed call or answer.
-
-A signed call or answer.
-
-Request:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-Response:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-### Call
-
-Has the receiver run one of its device tools for the sender's brain, as
-its /mcp would. Body `PeerToolCall`, answer `PeerToolResult`. The tools
-are the volume (`set_volume`, `change_volume`), the reply volume, the
-ring, the media player (`play_url`, `pause_media`, `resume_media`,
-`stop_media`), radio (`play_station`, `list_stations`), timers
-(`set_timer`, `list_timers`, `cancel_timer`) and `cancel_request`. A tool
-switched off with `UpdateAssistant` is refused, and the call counts among
-the two that run at once. A call that takes longer than 7 seconds from its
-arrival ends with an error, though what it started may still happen; the
-sender waits 9.5 seconds in all. For a call from a member it doesn't list
-yet, the receiver first fetches that member's list, and when that takes
-all 7 seconds the tool doesn't run. `cancel_request` also stops a message
-or `speak` that plays, and drops the message. The receiver refuses, as a
-result with `is_error` set and one sentence, when Control from the group
-is off, for any other tool, for the timer tools in Home Assistant mode
-(Home Assistant owns its timers), and for arguments that name a
-`satellite`: it never passes a call on. A receiver with a dashboard
-password refuses a sender without one.
-
-A signed call or answer.
-
-A signed call or answer.
-
-Request:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
-
-Response:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
-| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
-| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
-| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
 
 ## PeopleService
 
@@ -1580,6 +1393,7 @@ Response:
 | Field | Type | Description |
 | --- | --- | --- |
 | `notes` | repeated [`Note`](#note) | Every note, oldest first. |
+| `shared_in_group` | `bool` | The notes for everyone are shared with the satellite group: this satellite is in a group and its Share notes in the group switch is on. |
 
 ### SetNote
 
@@ -1613,6 +1427,254 @@ Request:
 | `id` | `string` | The note to remove. |
 
 The response is empty.
+
+## PeerService
+
+The calls the satellites of a group make to each other. Only
+those satellites call it, by IP address, on the dashboard's port, with the
+group's key; browsers and scripts don't need it. The satellite serves it on
+port 80 with the dashboard, beside `DeviceService`, `AssistantService` and
+`PeopleService`, not on `127.0.0.1:7470`.
+
+Every call and answer except `Join` is a `PeerEnvelope`, signed with the
+group's key. A handler never sees the bytes that were sent, so the tag
+covers the inner message's bytes, carried in the envelope. The receiver
+checks the tag on those bytes before it decodes them. There is no replay
+protection: the LAN is trusted. A call from another satellite doesn't keep
+a new Wi-Fi network on trial: only opening the dashboard does.
+
+A refusal is an unsigned Connect error, so it never makes a satellite
+forget the group:
+- `unauthenticated`: the tag is wrong.
+- `failed_precondition`: the receiver is in no group, or in another one,
+  with "This satellite is not in this group."; or it refuses a `Join` now.
+- `permission_denied`: the sender is still not a member after the receiver
+  fetched and merged its list.
+- `unavailable`: a `Join` while the receiver is adding a satellite itself.
+- `invalid_argument`: the body isn't the message the call takes, or the
+  key in a `Join` isn't 32 bytes.
+- `unimplemented`: the receiver has no notes store (`GetNotes`, `PutNotes`).
+
+### Join
+
+Adds the receiver to the sender's group: the group id, its key and its
+member list. The only unsigned call, since the receiver has no key yet.
+Accepted only while the receiver's Satellite group switch is on and it is
+in no group. With a dashboard password set, the receiver also needs
+`AllowGroupJoin` in the last 10 minutes. The answer is the receiver's own
+entry.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. |
+| `key` | `bytes` | The group's key, 32 bytes. Sent only over TLS, to the receiver's key, which the adding satellite takes on first use. The receiver keeps it and never shows it. |
+| `members` | repeated [`PeerMember`](#peermember) | The group's member list. |
+| `sender_mac` | `string` | The adding satellite's MAC, in lowercase colon form. |
+| `web_port` | `uint32` | The adding satellite's dashboard port, to call it back. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `member` | [`PeerMember`](#peermember) | The joiner's own entry: its MAC and friendly name. |
+
+### GetGroup
+
+Returns the receiver's member list. Body `PeerHello`, answer
+`PeerMemberList`. Needs only a valid tag, so a member can learn that it
+was removed. After each search for other satellites, which runs once a
+minute, a member asks every other member the search lists for its list
+and merges them. A member that the others' lists mark removed forgets the
+group. When every other member has answered two searches in a row outside
+the group and refused its `GetGroup`, it leaves the group too.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### PutGroup
+
+Hands over member list entries for the receiver to merge. Body
+`PeerMemberList`, answer `PeerHello`.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### GetNotes
+
+Returns the receiver's notes for everyone and its removals. Body
+`PeerNotesDigest`, answer `PeerNotes`. The answer carries nothing but the
+sender when the digest matches the receiver's own. It is refused with
+`failed_precondition` when the receiver's Share notes in the group switch
+is off, with "Share notes in the group is off on this satellite.", with
+`permission_denied` for a sender that is not a member, and with
+`unimplemented` when the receiver has no notes store.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### PutNotes
+
+Hands the receiver the notes for everyone and the removals that changed.
+Body `PeerNotes`, answer `PeerHello`. Refused as `GetNotes` is.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### Deliver
+
+Hands the receiver a message to say in its own voice, such as "Message
+from Kitchen: dinner is ready." Body `PeerMessage`, answer `PeerDelivery`,
+sent once the receiver has taken the message, before it plays. The
+receiver takes messages in either mode. It refuses one when its Group
+messages switch is off, before its text-to-speech has passed its check,
+without a working speaker, when the text is empty or longer than 500
+characters, and when it is busy: its queue is nearly full, or it doesn't
+take the message within 2 seconds. A message it didn't take in time never
+plays later. A receiver with a dashboard password refuses a sender
+without one.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### Call
+
+Has the receiver run one of its device tools for the sender's brain, as
+its /mcp would. Body `PeerToolCall`, answer `PeerToolResult`. The tools
+are the volume (`set_volume`, `change_volume`), the reply volume, the
+ring, the media player (`play_url`, `pause_media`, `resume_media`,
+`stop_media`), radio (`play_station`, `list_stations`), timers
+(`set_timer`, `list_timers`, `cancel_timer`) and `cancel_request`. A tool
+switched off with `UpdateAssistant` is refused, and the call counts among
+the two that run at once. A call that takes longer than 7 seconds from its
+arrival ends with an error, though what it started may still happen; the
+sender waits 9.5 seconds in all. For a call from a member it doesn't list
+yet, the receiver first fetches that member's list, and when that takes
+all 7 seconds the tool doesn't run. `cancel_request` also stops a message
+or `speak` that plays, and drops the message. The receiver refuses, as a
+result with `is_error` set and one sentence, when Control from the group
+is off, for any other tool, for the timer tools in Home Assistant mode
+(Home Assistant owns its timers), and for arguments that name a
+`satellite`: it never passes a call on. A receiver with a dashboard
+password refuses a sender without one.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
 
 ## Messages
 
@@ -2011,6 +2073,8 @@ with a model.
 | `saved_unix_ms` | `uint64` | When the note was saved or last changed, in milliseconds since the Unix epoch. |
 | `source` | [`NoteSource`](#notesource) | How it was saved or last changed. |
 | `revision` | `uint64` | Goes up with every change. An edit names the revision it was made on. |
+| `satellite` | `string` | The name of the satellite the note was saved on, for a note for everyone while `GetNotesResponse.shared_in_group` is true. Empty otherwise. |
+| `saved_elsewhere` | `bool` | Another satellite of the group saved this note for everyone, while `GetNotesResponse.shared_in_group` is true. Changing it replaces it on every satellite with a note saved on this one. |
 
 ### PeerDelivery
 
@@ -2061,6 +2125,48 @@ A message from a member, said by the receiver in its own voice.
 | `sender` | [`PeerSender`](#peersender) | The sender's facts. |
 | `text` | `string` | The text to say, at most 500 characters. Empty is refused. |
 
+### PeerNote
+
+A note for everyone, as a member shares it.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `origin` | `string` | The MAC of the satellite that saved the note, in lowercase colon form. |
+| `id` | `uint64` | The number the satellite gave the note, such as 3 for `n3`. |
+| `revision` | `uint64` | Goes up with every change of the text. Only the satellite that saved the note raises it. |
+| `text` | `string` | The text, 1 to 200 characters. |
+| `saved_unix_ms` | `uint64` | When the note was saved, in milliseconds since the Unix epoch. |
+| `source` | [`NoteSource`](#notesource) | Whether the note was said or typed on the dashboard. |
+
+### PeerNoteRemovals
+
+The removed notes of one satellite.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `origin` | `string` | The MAC of the satellite that saved the removed notes, in lowercase colon form. |
+| `ids` | repeated `uint64` | The numbers of the removed notes, ascending. |
+
+### PeerNotes
+
+The notes for everyone, and the removals, that a member hands over.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `notes` | repeated [`PeerNote`](#peernote) | The notes, sorted by satellite and then by number. |
+| `removed` | repeated [`PeerNoteRemovals`](#peernoteremovals) | The removals, one entry per satellite. |
+
+### PeerNotesDigest
+
+The notes for everyone that a member holds, as a digest: a member asks for
+the notes only when its digest differs.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `digest` | `bytes` | SHA-256 of the sender's notes for everyone and removals: the note's satellite, its number and its revision, in key order, then the removals. The text isn't covered; it changes only with the revision. |
+
 ### PeerSender
 
 The sender's facts. Every inner message starts with them, so they are
@@ -2073,6 +2179,7 @@ signed too.
 | `has_password` | `bool` | It has a dashboard password. A satellite with a password refuses `Call` and `Deliver` from a member without one. A sender that leaves it out, an older Pinna, reads as without. |
 | `peer_port` | `uint32` | The port its PeerService listens on, where its calls to the receiver go. The receiver calls back there, at the address the call came from, so a new member doesn't need to be in its search yet. Port 6054 unless the satellite's pinnad.toml says otherwise. |
 | `answer_once` | `bool` | Answer once in the group is on. A member that has it on claims the wake word with the others. A sender that leaves it out, an older Pinna, reads as off. |
+| `share_notes` | `bool` | Share notes in the group is on. A sender that leaves it out, an older Pinna, reads as off. |
 
 ### PeerToolCall
 
@@ -2266,6 +2373,7 @@ A member of this satellite's group.
 | `mode` | optional [`Mode`](#mode) | Its mode, from its last signed answer. Unset until one arrived, and for this satellite. |
 | `last_seen_unix_ms` | `uint64` | When it last answered the search or a call, in milliseconds since the Unix epoch; 0 when it hasn't since pinnad started, and for this satellite. Kept in memory only. |
 | `has_password` | optional `bool` | It has a dashboard password, from its last signed call or answer. Unset until one arrived, and for this satellite. |
+| `shares_notes` | optional `bool` | It has Share notes in the group on, from its last signed call or answer. Unset until one arrived, and for this satellite. |
 
 ### SatelliteGroupView
 
@@ -2277,6 +2385,7 @@ The satellite group as the dashboard's Satellite group page shows it.
 | `in_group` | `bool` | This satellite is in a group. |
 | `control` | `bool` | The Control from the group switch. On by default. |
 | `answer_once` | `bool` | The Answer once in the group switch. On by default. Only the one of the satellites that hear the wake word that heard it loudest answers it. |
+| `share_notes` | `bool` | The Share notes in the group switch. Off by default. |
 | `members` | repeated [`SatelliteGroupMember`](#satellitegroupmember) | The group's members, this satellite included, by name. Empty in no group. |
 | `candidates` | repeated [`SatelliteGroupCandidate`](#satellitegroupcandidate) | The other satellites the search found, except the members of this group. A member counts as outside the group only when its record doesn't name this group and it refused this satellite's call as not in this group after the latest search, since a record can be older than the member's Add. Such a member is in both lists: here, and in `members`. It is `STATE_IN_ANOTHER_GROUP` when its record names another group, and `STATE_LEFT_THE_GROUP` otherwise. Empty while the switch is off. |
 

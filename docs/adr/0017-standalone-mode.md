@@ -239,19 +239,29 @@ service.
     them across the rounds). The later versions filter the results by running code at the service,
     which costs time a voice reply doesn't have, and aren't eligible for zero data retention by
     default.
+  - OpenRouter: its `openrouter:web_search` server tool with Exa as the engine, at most 2 searches a
+    request, for every model. OpenRouter runs the search and leaves it out of `tool_calls`; the
+    sources come as annotations, which a spoken reply drops, and nothing goes back. Its `native`
+    engine uses the model's own search where it has one, but falls back to Exa where it hasn't
+    (measured with `deepseek/deepseek-v4.1-flash`, 2026-12-02), and for Gemini models it is Google's
+    grounding with the terms below. Exa for every model names one search service on the dashboard,
+    at one price. Chat Completions has no way to carry a search into the next round, so a round that
+    searched and called a tool may search again in the next one (seen in the same check).
   - Not Gemini: Google's terms for Grounding with Google Search require showing Google's Search
     Suggestions with every grounded answer, with no exception for voice, and a satellite has no
-    screen. Not OpenRouter: its `openrouter:web_search` searches with Exa when the model has none of
-    its own, a service the owner didn't pick. Not OpenAI: Chat Completions searches only with its
-    separate search models; the `web_search` tool is the Responses API's. Mistral, Groq, Ollama and
-    LM Studio offer no search there. An agent searches with its own tools.
-  - The switch starts off: each search is billed by the service ($10 per 1,000 at Anthropic,
-    2026-12-02), and its results add input tokens to every later round of the request. With a brain
-    that can't search, the dashboard shows the switch disabled and says why, and nothing is sent.
+    screen. Not OpenAI: Chat Completions searches only with its separate search models; the
+    `web_search` tool is the Responses API's. Mistral, Groq, Ollama and LM Studio offer no search
+    there. An agent searches with its own tools.
+  - The switch starts off: each search is billed by the service ($10 per 1,000 at Anthropic, $7 per
+    1,000 with Exa at OpenRouter, 2026-12-02), and its results add input tokens to every later round
+    of the request. With a brain that can't search, the dashboard shows the switch disabled and says
+    why, and nothing is sent.
   - It is the brain's only. `/mcp` doesn't offer it, it isn't a function the model sees among the 64,
     and a call to a function of that name is refused.
   - The query is what the model writes from the request. It goes to the brain's service, which already
-    has the request, and that service's search provider. pinnad doesn't log it or the results.
+    has the request, and that service's search provider: Exa at OpenRouter, which the dashboard
+    names next to the switch, so the owner picks it by turning the switch on. pinnad doesn't log the
+    query or the results.
   - A spoken reply can't show links. Anthropic asks that what it outputs show its sources, so while
     the switch is on, pinnad's context asks the brain to name the source of what it found in a few
     words. The context, not the voice rules, so an owner's own prompt keeps it.
@@ -263,9 +273,10 @@ service.
     Anthropic requires when the round also called a tool or paused (`pause_turn`). A paused round
     counts toward the 5 rounds. The conversation keeps the reply's text only, so a follow-up doesn't
     carry the search results, and the brain searches again if it needs them.
-  - A search that fails at the service comes back to the model, which says so. A service that refuses
-    search (an Anthropic organization can switch it off) fails the request with a 400, and the
-    dashboard names the switch.
+  - A search that fails at the service comes back to the model, which says so. An Anthropic
+    organization can switch search off; its requests then fail with a 400, and for an Anthropic
+    brain the dashboard's sentence names the switch. OpenRouter searches with Exa for any model, and
+    its 400 keeps the sentence about Thinking.
 - **Local time comes from the time zone setting** (ADR 0007), for the time tool and the brain. Unset is
   UTC. The place search returns the place's time zone, and the dashboard offers it when the device's
   differs.

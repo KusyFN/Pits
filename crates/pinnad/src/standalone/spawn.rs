@@ -1031,6 +1031,7 @@ mod tests {
             ..AssistLive::empty()
         };
         assert!(live(PresetId::Anthropic, Some(true)).web_search());
+        assert!(live(PresetId::OpenRouter, Some(true)).web_search());
         // It starts off.
         assert!(!live(PresetId::Anthropic, None).web_search());
         assert!(!live(PresetId::Anthropic, Some(false)).web_search());

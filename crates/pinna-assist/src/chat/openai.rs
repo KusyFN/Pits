@@ -1,4 +1,9 @@
 //! OpenAI-compatible streaming chat completions.
+//!
+//! On OpenRouter, web search is its `openrouter:web_search` server tool
+//! (ADR 0017). OpenRouter runs it and leaves it out of `tool_calls`; the
+//! sources come as `url_citation` annotations, which a spoken reply drops,
+//! and the count in `usage.server_tool_use_details`. Nothing goes back.
 
 use std::collections::BTreeMap;
 
@@ -14,6 +19,17 @@ use crate::{
     http::Endpoint,
     presets::{PresetId, Reasoning},
 };
+
+/// OpenRouter's search, with Exa for every model: one service the dashboard
+/// can name and one price, never Google's grounding with its display terms
+/// (ADR 0017). `native` falls back to Exa for a model without its own
+/// search anyway (seen with deepseek/deepseek-v4.1-flash, 2026-12-02).
+fn openrouter_search() -> Value {
+    json!({
+        "type": "openrouter:web_search",
+        "parameters": {"engine": "exa", "max_results": 5, "max_uses": 2},
+    })
+}
 
 #[derive(Clone)]
 pub struct OpenAiChat {
@@ -90,21 +106,26 @@ impl OpenAiChat {
         if let Some(reasoning) = self.reasoning {
             body["reasoning_effort"] = reasoning.effort().into();
         }
-        if !req.tools.is_empty() {
-            body["tools"] = req
-                .tools
-                .iter()
-                .map(|tool| {
-                    json!({
-                        "type": "function",
-                        "function": {
-                            "name": tool.name,
-                            "description": tool.description,
-                            "parameters": tool.input_schema,
-                        },
-                    })
+        let mut tools: Vec<Value> = req
+            .tools
+            .iter()
+            .map(|tool| {
+                json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.input_schema,
+                    },
                 })
-                .collect();
+            })
+            .collect();
+        if req.web_search && self.endpoint.preset == PresetId::OpenRouter {
+            tools.push(openrouter_search());
+        }
+        if !tools.is_empty() {
+            body["tools"] = Value::Array(tools);
+            // OpenRouter doesn't search then either.
             if !req.calls_allowed {
                 body["tool_choice"] = "none".into();
             }
@@ -148,6 +169,7 @@ struct Decoder {
     input: u64,
     output: u64,
     usage_seen: bool,
+    searches: u64,
 }
 
 impl Decoder {
@@ -158,6 +180,7 @@ impl Decoder {
             input: 0,
             output: 0,
             usage_seen: false,
+            searches: 0,
         }
     }
 
@@ -173,6 +196,9 @@ impl Decoder {
                     input: self.input,
                     output: self.output,
                 });
+            }
+            if self.searches > 0 {
+                deltas.push(ChatDelta::Searches(self.searches));
             }
             deltas.push(ChatDelta::End);
             return Ok(deltas);
@@ -205,6 +231,9 @@ impl Decoder {
             self.usage_seen = true;
             self.input = self.input.saturating_add(usage.prompt_tokens);
             self.output = self.output.saturating_add(usage.completion_tokens);
+            if let Some(server) = usage.server_tool_use_details {
+                self.searches = self.searches.saturating_add(server.web_search_requests);
+            }
         }
         Ok(deltas)
     }
@@ -280,6 +309,15 @@ struct Usage {
     prompt_tokens: u64,
     #[serde(default)]
     completion_tokens: u64,
+    /// OpenRouter's count of the searches it ran.
+    #[serde(default)]
+    server_tool_use_details: Option<ServerToolUse>,
+}
+
+#[derive(Deserialize)]
+struct ServerToolUse {
+    #[serde(default)]
+    web_search_requests: u64,
 }
 
 #[cfg(test)]
@@ -676,5 +714,147 @@ mod tests {
                 .request_json(&req);
             assert_eq!(body["reasoning_effort"], effort);
         }
+    }
+
+    /// What OpenRouter streamed for a search and a timer in one round
+    /// (deepseek/deepseek-v4.1-flash, 2026-12-02), trimmed: the search itself
+    /// is left out of `tool_calls`, so the timer is at index 1.
+    #[tokio::test]
+    async fn an_openrouter_search_is_counted_and_its_annotations_dropped() {
+        let server = FakeServer::start().await;
+        let delta = |delta: Value| {
+            event(json!({
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": delta, "finish_reason": null}]
+            }))
+        };
+        let chunks = [
+            delta(json!({"role": "assistant", "content": "", "reasoning": "Let me search"})),
+            delta(
+                json!({"role": "assistant", "content": null, "tool_calls": [{
+                    "index": 1,
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "set_timer", "arguments": ""}
+                }]}),
+            ),
+            delta(
+                json!({"role": "assistant", "content": null, "tool_calls": [{
+                    "index": 1,
+                    "function": {"arguments": "{\"seconds\":120}"}
+                }]}),
+            ),
+            ": OPENROUTER PROCESSING\n\n".into(),
+            delta(json!({"role": "assistant", "content": "", "annotations": [{
+                "type": "url_citation",
+                "url_citation": {
+                    "url": "https://www.nasa.gov/artemis-news/",
+                    "title": "Artemis News - NASA",
+                    "start_index": 0,
+                    "end_index": 0,
+                    "content": "Artemis III astronaut visits the VAB"
+                }
+            }]})),
+            event(json!({
+                "object": "chat.completion.chunk",
+                "choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "tool_calls"}],
+                "usage": {
+                    "prompt_tokens": 780,
+                    "completion_tokens": 115,
+                    "cost": 0.00716925,
+                    "server_tool_use_details": {
+                        "web_search_requests": 1,
+                        "tool_calls_requested": 1,
+                        "tool_calls_executed": 1
+                    }
+                }
+            })),
+            "data: [DONE]\n\n".into(),
+        ];
+        server.script(
+            Method::POST,
+            "/v1/chat/completions",
+            FakeResponse::sse(chunks, Duration::ZERO),
+        );
+        let deltas = collect(
+            &adapter(&server),
+            ChatRequest {
+                system: "Be brief.",
+                messages: &[],
+                tools: &[],
+                calls_allowed: true,
+                max_tokens: 500,
+                user: None,
+                web_search: true,
+            },
+        )
+        .await;
+        assert_eq!(
+            deltas,
+            vec![
+                Ok(ChatDelta::Call(ToolCall {
+                    id: "call-1".into(),
+                    name: "set_timer".into(),
+                    args: json!({"seconds": 120}),
+                })),
+                Ok(ChatDelta::Usage {
+                    input: 780,
+                    output: 115,
+                }),
+                Ok(ChatDelta::Searches(1)),
+                Ok(ChatDelta::End),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn only_openrouter_gets_its_search_tool() {
+        let server = FakeServer::start().await;
+        let req = ChatRequest {
+            system: "Be brief.",
+            messages: &[],
+            tools: &[],
+            calls_allowed: true,
+            max_tokens: 10,
+            user: None,
+            web_search: true,
+        };
+        let body = adapter_for(&server, PresetId::OpenRouter).request_json(&req);
+        assert_eq!(
+            body["tools"],
+            json!([{
+                "type": "openrouter:web_search",
+                "parameters": {"engine": "exa", "max_results": 5, "max_uses": 2}
+            }])
+        );
+        assert!(body.get("tool_choice").is_none());
+        // The last round: OpenRouter doesn't search under tool_choice none.
+        let last = ChatRequest {
+            calls_allowed: false,
+            ..req
+        };
+        assert_eq!(
+            adapter_for(&server, PresetId::OpenRouter).request_json(&last)["tool_choice"],
+            "none"
+        );
+        for preset in [PresetId::OpenAi, PresetId::Ollama, PresetId::Custom] {
+            assert!(
+                adapter_for(&server, preset)
+                    .request_json(&req)
+                    .get("tools")
+                    .is_none(),
+                "{preset:?}"
+            );
+        }
+        let off = ChatRequest {
+            web_search: false,
+            ..req
+        };
+        assert!(
+            adapter_for(&server, PresetId::OpenRouter)
+                .request_json(&off)
+                .get("tools")
+                .is_none()
+        );
     }
 }

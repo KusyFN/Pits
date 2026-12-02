@@ -282,9 +282,9 @@ pub struct Preset {
     pub model: Option<&'static str>,
     pub behaviour: Behaviour,
     /// Its brain's service can search the web on the endpoint pinnad uses
-    /// (ADR 0017). Anthropic only: Gemini's terms require a screen,
-    /// OpenRouter searches with a service the owner didn't pick, and OpenAI
-    /// searches only with separate models there.
+    /// (ADR 0017): Anthropic, and OpenRouter (with Exa). Not Gemini, whose
+    /// terms require a screen, nor OpenAI, which searches only with separate
+    /// models there.
     pub web_search: bool,
 }
 
@@ -336,7 +336,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
-        web_search: false,
+        web_search: true,
     },
     Preset {
         id: PresetId::Anthropic,

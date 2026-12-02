@@ -1,0 +1,67 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommitTypeAll(chore)",
+    "helpers:pinGitHubActionDigests",
+    "schedule:weekly"
+  ],
+  "minimumReleaseAge": "7 days",
+  "prConcurrentLimit": 5,
+  "osvVulnerabilityAlerts": true,
+  "nix": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-3 1 * *"]
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "Rust crates"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "!/^0\\./",
+      "groupName": "Rust crates"
+    },
+    {
+      "matchFileNames": ["dashboard/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dashboard packages"
+    },
+    {
+      "matchFileNames": ["website/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "website packages"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "A 0.x minor bump breaks the API in Cargo.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^0\\./",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The Nix builds take the toolchain from rust-overlay, so flake.lock must know the new version first; new clippy lints usually need fixes too.",
+      "matchFileNames": ["rust-toolchain.toml"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "tract-tflite is patched in from vendor/tract-tflite, so tract moves by hand.",
+      "matchPackageNames": ["/^tract-/"],
+      "enabled": false
+    }
+  ]
+}

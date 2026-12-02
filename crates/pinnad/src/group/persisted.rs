@@ -22,6 +22,8 @@ pub struct Persisted {
     pub on: bool,
     /// The *Control from the group* switch.
     pub control: bool,
+    /// The *Answer once in the group* switch (ADR 0026).
+    pub answer_once: bool,
     /// The group this satellite is in; `None` in no group, and always while
     /// the switch is off.
     pub joined: Option<Joined>,
@@ -32,6 +34,7 @@ impl Default for Persisted {
         Self {
             on: false,
             control: true,
+            answer_once: true,
             joined: None,
         }
     }
@@ -97,6 +100,7 @@ impl Persisted {
         Self {
             on: config.on,
             control: config.control,
+            answer_once: config.answer_once,
             joined,
         }
     }
@@ -111,6 +115,7 @@ impl Persisted {
     ) {
         config.on = self.on;
         config.control = self.control;
+        config.answer_once = self.answer_once;
         match &self.joined {
             Some(joined) => {
                 config.id.clone_from(&joined.id);
@@ -188,6 +193,7 @@ mod tests {
         let group = Persisted {
             on: true,
             control: false,
+            answer_once: true,
             joined: Some(joined()),
         };
         let (config, members, secrets) = written(&group);
@@ -214,6 +220,7 @@ mod tests {
         let on = Persisted {
             on: true,
             control: true,
+            answer_once: true,
             joined: Some(joined()),
         };
         let (config, members, secrets) = written(&on);
@@ -272,6 +279,7 @@ mod tests {
         let (config, _, secrets) = written(&Persisted {
             on: true,
             control: true,
+            answer_once: true,
             joined: Some(joined()),
         });
         let members = [
@@ -288,11 +296,13 @@ mod tests {
         let (mut config, mut members, mut secrets) = written(&Persisted {
             on: true,
             control: true,
+            answer_once: true,
             joined: Some(joined()),
         });
         Persisted {
             on: true,
             control: true,
+            answer_once: true,
             joined: None,
         }
         .write(&mut config, &mut members, &mut secrets);
@@ -320,6 +330,7 @@ mod tests {
         let group = Persisted {
             on: true,
             control: true,
+            answer_once: true,
             joined: Some(joined()),
         };
         let debug = format!("{group:?}");

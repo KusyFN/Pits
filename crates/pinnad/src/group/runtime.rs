@@ -8,7 +8,7 @@
 //! the other satellite first and commits after, never while a commit runs.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -91,6 +91,9 @@ pub struct Peer {
     /// Whether it has a dashboard password, from its last signed call or
     /// answer (ADR 0029). A sender that leaves the fact out counts as without.
     pub has_password: Option<bool>,
+    /// Whether it has *Answer once in the group* on, from its last signed call
+    /// or answer (ADR 0026). Off until one says otherwise.
+    pub answer_once: bool,
     /// When it last answered the search, a call, or called.
     pub last_seen: Option<SystemTime>,
     /// Searches in a row that listed it outside this group while it refused
@@ -191,6 +194,7 @@ impl Group {
             web_port: self.web_port.into(),
             mode: crate::api::api_mode(self.status.borrow().mode).into(),
             has_password: crate::auth::has_password(&self.service.dashboard()),
+            answer_once: self.service.group().answer_once,
             ..Default::default()
         }
     }
@@ -235,6 +239,7 @@ impl Group {
         self.with_peer(mac, |peer| {
             peer.mode = Some(mode);
             peer.has_password = Some(sender.has_password);
+            peer.answer_once = sender.answer_once;
             peer.last_seen = Some(SystemTime::now());
             peer.failure_logged = false;
             // Signed with the key: it is in this group.
@@ -244,6 +249,64 @@ impl Group {
                 peer.web_port = u16::try_from(sender.web_port).ok().filter(|p| *p != 0);
             }
         });
+    }
+
+    /// Whether the satellite with `mac` can claim the wake word for this
+    /// group (ADR 0026): a member the search lists, with *Answer once in the
+    /// group* on as its last signed call or answer said. The one place that
+    /// decides it, so a rule for who can claim is added here only.
+    pub fn can_claim(&self, mac: &str) -> bool {
+        let listed = self.seen().by_mac(mac).is_some();
+        listed && self.peer(mac).is_some_and(|peer| peer.answer_once)
+    }
+
+    /// Whether this satellite arbitrates the wake word: in a group, with
+    /// *Answer once in the group* on.
+    pub fn arbitrating(&self) -> bool {
+        let group = self.service.group();
+        group.on && group.answer_once && group.joined.is_some()
+    }
+
+    /// Whether another member could send a claim now, so a detection waits
+    /// for it (ADR 0026).
+    pub fn claimers(&self) -> bool {
+        self.other_members()
+            .iter()
+            .any(|(m, _)| self.can_claim(&m.mac))
+    }
+
+    /// The claim addresses of the members that can claim: the first IPv4
+    /// address the search heard, then the first IPv6 one, on `port`.
+    pub fn claim_targets(&self, port: u16) -> Vec<SocketAddr> {
+        let seen = self.seen();
+        self.other_members()
+            .iter()
+            .filter(|(m, _)| self.can_claim(&m.mac))
+            .filter_map(|(m, _)| seen.by_mac(&m.mac))
+            .flat_map(|found| {
+                let v4 = found
+                    .ipv4
+                    .first()
+                    .map(|ip| SocketAddr::new(IpAddr::V4(*ip), port));
+                let v6 = found
+                    .ipv6
+                    .first()
+                    .map(|ip| SocketAddr::new(IpAddr::V6(*ip), port));
+                v4.into_iter().chain(v6)
+            })
+            .collect()
+    }
+
+    /// The name a member answers to: the search's friendly name, else the
+    /// last name the list kept, for a log line and the Overview.
+    pub fn member_name(&self, mac: &str) -> String {
+        if let Some(found) = self.seen().by_mac(mac) {
+            return found.friendly_name.clone();
+        }
+        self.service
+            .group()
+            .joined
+            .map_or_else(|| mac.to_owned(), |joined| name_of(&joined, mac))
     }
 
     /// The search heard `mac` just now.

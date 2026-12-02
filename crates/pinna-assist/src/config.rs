@@ -112,8 +112,9 @@ pub struct GroupConfig {
     pub id: String,
     /// The *Control from the group* switch.
     pub control: bool,
-    /// Switches a newer pinnad keeps here, such as the arbitration's, kept
-    /// as they are.
+    /// The *Answer once in the group* switch (ADR 0026).
+    pub answer_once: bool,
+    /// Switches a newer pinnad keeps here, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -124,6 +125,7 @@ impl Default for GroupConfig {
             on: false,
             id: String::new(),
             control: true,
+            answer_once: true,
             extra: toml::Table::new(),
         }
     }
@@ -436,8 +438,7 @@ x = 1
         assert!(c.group.on);
         assert!(!c.group.control);
         assert_eq!(c.group.id, "00112233445566778899aabbccddeeff");
-        // A switch a newer image added to [group] is kept, not dropped.
-        assert_eq!(c.group.extra["answer_once"].as_bool(), Some(true));
+        assert!(c.group.answer_once);
         assert_eq!(
             c.group_member,
             [

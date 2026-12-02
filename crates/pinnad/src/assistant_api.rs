@@ -299,6 +299,7 @@ fn render_group(v: GroupView, group: Option<&Group>) -> SatelliteGroupView {
         on: v.on,
         in_group: v.in_group,
         control: v.control,
+        answer_once: v.answer_once,
         members: v
             .members
             .into_iter()
@@ -706,6 +707,12 @@ impl AssistantService for AssistantApi {
         if let Some(control) = request.control {
             self.service
                 .set_group_control(control)
+                .await
+                .map_err(refused)?;
+        }
+        if let Some(answer_once) = request.answer_once {
+            self.service
+                .set_group_answer_once(answer_once)
                 .await
                 .map_err(refused)?;
         }

@@ -110,6 +110,10 @@ message PeerSender {
   // and `Deliver` from a member without one. A sender that leaves it out, an
   // older Pinna, reads as without.
   bool has_password = 3;
+  // Answer once in the group is on. A member that has it on claims the wake
+  // word with the others. A sender that leaves it out, an older Pinna, reads
+  // as off.
+  bool answer_once = 5;
 
   // The mode is here and not in the mDNS record, so a mode change doesn't
   // restart systemd-resolved (ADR 0024). The port is here because a new

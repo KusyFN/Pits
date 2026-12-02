@@ -83,9 +83,10 @@ service AssistantService {
   // Returns the satellite group (ADR 0026): its switches, its members and the
   // satellites the search found. The group's key is never returned.
   rpc GetSatelliteGroup(GetSatelliteGroupRequest) returns (GetSatelliteGroupResponse);
-  // Turns Satellite group or Control from the group on or off. Turning
-  // Satellite group off leaves the group: the other members the search lists
-  // are told first, then this satellite forgets the group.
+  // Turns Satellite group, Control from the group or Answer once in the
+  // group on or off. Turning Satellite group off leaves the group: the other
+  // members the search lists are told first, then this satellite forgets the
+  // group.
   rpc SetSatelliteGroup(SetSatelliteGroupRequest) returns (SetSatelliteGroupResponse);
   // Adds a satellite the search found to this satellite's group, or starts a
   // group of the two. The satellite added takes the group first, which it
@@ -654,6 +655,9 @@ message SetSatelliteGroupRequest {
   // Control from the group: the other members may run this satellite's
   // device tools.
   optional bool control = 2;
+  // Answer once in the group: when several satellites of the group hear the
+  // wake word, only the one that heard it loudest answers.
+  optional bool answer_once = 3;
 }
 
 message SetSatelliteGroupResponse {
@@ -687,6 +691,9 @@ message SatelliteGroupView {
   bool in_group = 2;
   // The Control from the group switch. On by default.
   bool control = 3;
+  // The Answer once in the group switch. On by default. Only the one of the
+  // satellites that hear the wake word that heard it loudest answers it.
+  bool answer_once = 6;
   // The group's members, this satellite included, by name. Empty in no
   // group.
   repeated SatelliteGroupMember members = 4;

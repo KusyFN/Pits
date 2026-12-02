@@ -112,6 +112,18 @@ impl Service {
         Ok(())
     }
 
+    /// Turn *Answer once in the group* on or off (ADR 0026).
+    pub(crate) async fn set_group_answer_once(&self, answer_once: bool) -> Result<(), Refusal> {
+        self.commit(|d| {
+            let mut group = d.group();
+            group.answer_once = answer_once;
+            d.put_group(&group);
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Save a group this satellite started by adding another one, after that
     /// one took it ([`Joined::start`] makes it). Refused unless the switch
     /// is on and this satellite is in no group.
@@ -428,6 +440,18 @@ mod tests {
         f.service.set_group_switch(false).await.unwrap();
         assert_eq!(f.service.group().record(), None);
         assert!(!f.reload().group().on);
+    }
+
+    #[tokio::test]
+    async fn answer_once_is_on_by_default_and_saved_when_switched() {
+        let f = Fixture::new();
+        assert!(f.service.group().answer_once);
+        f.service.set_group_answer_once(false).await.unwrap();
+        assert!(!f.service.group().answer_once);
+        assert!(!f.reload().group().answer_once);
+        assert!(f.file("standalone.toml").contains("answer_once = false"));
+        f.service.set_group_answer_once(true).await.unwrap();
+        assert!(f.reload().group().answer_once);
     }
 
     #[tokio::test]

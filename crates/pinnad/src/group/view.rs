@@ -14,6 +14,8 @@ pub struct GroupView {
     pub on: bool,
     pub in_group: bool,
     pub control: bool,
+    /// The *Answer once in the group* switch (ADR 0026).
+    pub answer_once: bool,
     /// Not removed, by name.
     pub members: Vec<MemberView>,
     /// Every satellite the search found except the members of this group,
@@ -130,6 +132,7 @@ pub fn view(
         on: group.on,
         in_group: joined.is_some(),
         control: group.control,
+        answer_once: group.answer_once,
         members: listed,
         candidates,
     }
@@ -186,6 +189,7 @@ mod tests {
         Persisted {
             on: true,
             control: true,
+            answer_once: true,
             joined: Some(Joined {
                 id: ID.into(),
                 key: Key::new([7; 32]),

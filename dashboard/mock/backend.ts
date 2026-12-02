@@ -717,13 +717,19 @@ function assistantReply() {
   return { assistant: assistantView };
 }
 
+// In a group of three, so the Satellite group page shows its members (and
+// the website's screenshot of it does).
 const group: SatelliteGroupView = {
   $typeName: "pinna.v1.SatelliteGroupView",
-  on: false,
-  inGroup: false,
-  control: false,
+  on: true,
+  inGroup: true,
+  control: true,
   answerOnce: true,
-  members: [],
+  members: [
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:2a:91:4e", name: "Kitchen", thisSatellite: true, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now()), hasPassword: false },
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:5c:17:a3", name: "Living room", thisSatellite: false, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now() - 40_000), hasPassword: false },
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:83:e0:6d", name: "Bedroom", thisSatellite: false, mode: Mode.STANDALONE, lastSeenUnixMs: BigInt(Date.now() - 3 * MINUTE), hasPassword: true },
+  ],
   candidates: [],
 };
 

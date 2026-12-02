@@ -14,11 +14,12 @@ use connectrpc::{
 };
 use futures::StreamExt;
 use pinna_api::{
-    DeletePersonRequest, DeletePersonResponse, EnrollDone, EnrollEvent, EnrollFailed,
-    EnrollFailure, EnrollProgress, EnrollRequest, EnrollStarted, EveryoneElse as EveryoneElseView,
-    GetPeopleRequest, GetPeopleResponse, Limits, PeopleService, Person as PersonMessage,
-    Recognition, RecognitionState, SetEveryoneElseRequest, SetEveryoneElseResponse,
-    SetPersonRequest, SetPersonResponse, VoiceState,
+    DeleteNoteRequest, DeleteNoteResponse, DeletePersonRequest, DeletePersonResponse, EnrollDone,
+    EnrollEvent, EnrollFailed, EnrollFailure, EnrollProgress, EnrollRequest, EnrollStarted,
+    EveryoneElse as EveryoneElseView, GetNotesRequest, GetNotesResponse, GetPeopleRequest,
+    GetPeopleResponse, Limits, PeopleService, Person as PersonMessage, Recognition,
+    RecognitionState, SetEveryoneElseRequest, SetEveryoneElseResponse, SetNoteRequest,
+    SetNoteResponse, SetPersonRequest, SetPersonResponse, VoiceState,
 };
 
 use crate::api::{caller, session_cookie};
@@ -235,6 +236,36 @@ impl PeopleService for PeopleApi {
             enrollment
                 .into_stream()
                 .map(|event| Ok(enroll_event(event))),
+        ))
+    }
+
+    async fn get_notes(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, GetNotesRequest>,
+    ) -> ServiceResult<GetNotesResponse> {
+        Err(ConnectError::unimplemented(
+            "Notes aren't built yet (ADR 0042).",
+        ))
+    }
+
+    async fn set_note(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, SetNoteRequest>,
+    ) -> ServiceResult<SetNoteResponse> {
+        Err(ConnectError::unimplemented(
+            "Notes aren't built yet (ADR 0042).",
+        ))
+    }
+
+    async fn delete_note(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, DeleteNoteRequest>,
+    ) -> ServiceResult<DeleteNoteResponse> {
+        Err(ConnectError::unimplemented(
+            "Notes aren't built yet (ADR 0042).",
         ))
     }
 }

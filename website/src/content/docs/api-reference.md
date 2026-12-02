@@ -1443,8 +1443,8 @@ Response:
 ## PeopleService
 
 The people the satellite recognizes by voice: their names, the
-extra instructions each one gets, and the state of their voiceprints. The
-dashboard's **Voice & sound > People** page uses it. The satellite serves it
+extra instructions each one gets, and the state of their voiceprints. Also
+the notes the brain keeps when someone asks it to remember something. The dashboard's **Voice & sound > People** page uses it. The satellite serves it
 on port 80 with the dashboard, behind the same sign-in as
 `AssistantService`, in either mode. Voiceprints never leave the satellite:
 no response carries one.
@@ -1453,13 +1453,15 @@ A refused change changes nothing. Its message is one sentence for the
 owner, with one of these codes:
 - `invalid_argument`: the request is wrong in itself, for example an empty
   name, a name used by another person or by Everyone else, a name over 40
-  characters or instructions over 1,000.
+  characters, instructions over 1,000, an empty note, a note over 200
+  characters, or a new note for a full list.
 - `aborted`: the request names a `revision` that changed meanwhile, or a
-  person who was removed meanwhile. Read the list again with `GetPeople`,
-  then retry.
+  person or a note that was removed meanwhile. Read the list again with
+  `GetPeople` or `GetNotes`, then retry.
 - `failed_precondition`: the satellite refuses now, for example an
   enrollment while the microphones are off or the satellite isn't idle.
-- `not_found`: the person isn't on the list.
+- `not_found`: the person isn't on the list, or a note names a list that
+  isn't there.
 - `permission_denied`: the `grant` of `Enroll` has expired, was already
   used or belongs to another session.
 - `unavailable`: the speaker model can't be loaded, or the satellite can't
@@ -1565,6 +1567,52 @@ Streams messages with these fields:
 | `progress` | [`EnrollProgress`](#enrollprogress), one of `event` | About every 200 ms while the satellite listens. |
 | `done` | [`EnrollDone`](#enrolldone), one of `event` | Last, when the voiceprint is saved. |
 | `failed` | [`EnrollFailed`](#enrollfailed), one of `event` | Last, when nothing was saved. |
+
+### GetNotes
+
+Returns every note: the notes for everyone and each person's, oldest
+first.
+
+The request is empty.
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `notes` | repeated [`Note`](#note) | Every note, oldest first. |
+
+### SetNote
+
+Adds a note, or changes a note's text or list, and returns the note as
+saved. A list that holds `Limits.max_notes` notes refuses a new one with
+`invalid_argument`.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The note to change. Empty adds a note. |
+| `revision` | `uint64` | The revision the edit was made on. Ignored when adding. |
+| `list` | `string` | `everyone`, or the id of a person on the list. |
+| `text` | `string` | What to remember: 1 to `Limits.max_note` characters. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `note` | [`Note`](#note) | The note as saved. |
+
+### DeleteNote
+
+Removes a note. An `id` that isn't there succeeds and changes nothing.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The note to remove. |
+
+The response is empty.
 
 ## Messages
 
@@ -1830,6 +1878,8 @@ What the satellite accepts.
 | `max_people` | `uint32` | The most people on the list: 10. |
 | `max_instructions` | `uint32` | The most characters of extra instructions in a profile: 1,000. |
 | `max_name` | `uint32` | The most characters in a name: 40. |
+| `max_notes` | `uint32` | The most notes in one list: 25. |
+| `max_note` | `uint32` | The most characters in a note: 200. |
 
 ### LogLine
 
@@ -1946,6 +1996,21 @@ Music on the media lane, from Home Assistant, AirPlay, Bluetooth, Sendspin or
 | `station` | `string` | An internet radio station's name, from its ICY metadata. It is empty when none is known. |
 | `source` | `string` | While a stream plays, the source that its header names: `airplay`, `bluetooth` or `sendspin`. `sendspin` also shows while its group waits paused after a pause from the satellite, when `state` is `MEDIA_STATE_PAUSED` and the track is the one it last played. It is empty otherwise. |
 | `error_url` | `string` | With `error`, the URL that failed. `url` is what still plays, if anything. |
+
+### Note
+
+Something the brain was asked to remember. The brain gets the notes of the
+profile a request runs with, and the notes for everyone, in standalone mode
+with a model.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Assigned by the satellite, such as `n1`. Never reused. |
+| `list` | `string` | `everyone` for the notes for everyone, or the id of the person whose note it is. |
+| `text` | `string` | What to remember, at most `Limits.max_note` characters. |
+| `saved_unix_ms` | `uint64` | When the note was saved or last changed, in milliseconds since the Unix epoch. |
+| `source` | [`NoteSource`](#notesource) | How it was saved or last changed. |
+| `revision` | `uint64` | Goes up with every change. An edit names the revision it was made on. |
 
 ### PeerDelivery
 
@@ -2815,6 +2880,16 @@ Which service answers voice requests.
 | --- | --- |
 | `MODE_HOME_ASSISTANT` | Home Assistant answers voice requests, through its Assist pipeline. |
 | `MODE_STANDALONE` | The satellite answers voice requests itself, with the services set up in `AssistantService`. |
+
+### NoteSource
+
+How a note was last saved.
+
+| Value | Description |
+| --- | --- |
+| `NOTE_SOURCE_UNSPECIFIED` | Not set. |
+| `NOTE_SOURCE_VOICE` | Someone asked the satellite to remember it. |
+| `NOTE_SOURCE_DASHBOARD` | Someone added or changed it on the dashboard. |
 
 ### PeerDelivery.Outcome
 

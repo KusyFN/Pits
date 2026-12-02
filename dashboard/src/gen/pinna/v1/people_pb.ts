@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file pinna/v1/people.proto.
  */
 export const file_pinna_v1_people: GenFile = /*@__PURE__*/
-  fileDesc("ChVwaW5uYS92MS9wZW9wbGUucHJvdG8SCHBpbm5hLnYxIjYKDEV2ZXJ5b25lRWxzZRIUCgxpbnN0cnVjdGlvbnMYASABKAkSEAoIcmV2aXNpb24YAiABKAQigQEKBlBlcnNvbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhQKDGluc3RydWN0aW9ucxgDIAEoCRIQCghyZXZpc2lvbhgEIAEoBBIjCgV2b2ljZRgFIAEoDjIULnBpbm5hLnYxLlZvaWNlU3RhdGUSEAoIY2xvc2VfdG8YBiADKAkiSAoLUmVjb2duaXRpb24SKQoFc3RhdGUYASABKA4yGi5waW5uYS52MS5SZWNvZ25pdGlvblN0YXRlEg4KBnJlYXNvbhgCIAEoCSJICgZMaW1pdHMSEgoKbWF4X3Blb3BsZRgBIAEoDRIYChBtYXhfaW5zdHJ1Y3Rpb25zGAIgASgNEhAKCG1heF9uYW1lGAMgASgNIhIKEEdldFBlb3BsZVJlcXVlc3QisgEKEUdldFBlb3BsZVJlc3BvbnNlEi0KDWV2ZXJ5b25lX2Vsc2UYASABKAsyFi5waW5uYS52MS5FdmVyeW9uZUVsc2USIAoGcGVvcGxlGAIgAygLMhAucGlubmEudjEuUGVyc29uEioKC3JlY29nbml0aW9uGAMgASgLMhUucGlubmEudjEuUmVjb2duaXRpb24SIAoGbGltaXRzGAQgASgLMhAucGlubmEudjEuTGltaXRzIlQKEFNldFBlcnNvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSDAoEbmFtZRgDIAEoCRIUCgxpbnN0cnVjdGlvbnMYBCABKAkiNQoRU2V0UGVyc29uUmVzcG9uc2USIAoGcGVyc29uGAEgASgLMhAucGlubmEudjEuUGVyc29uIiEKE0RlbGV0ZVBlcnNvblJlcXVlc3QSCgoCaWQYASABKAkiFgoURGVsZXRlUGVyc29uUmVzcG9uc2UiQAoWU2V0RXZlcnlvbmVFbHNlUmVxdWVzdBIUCgxpbnN0cnVjdGlvbnMYASABKAkSEAoIcmV2aXNpb24YAiABKAQiSAoXU2V0RXZlcnlvbmVFbHNlUmVzcG9uc2USLQoNZXZlcnlvbmVfZWxzZRgBIAEoCzIWLnBpbm5hLnYxLkV2ZXJ5b25lRWxzZSIqCg1FbnJvbGxSZXF1ZXN0EgoKAmlkGAEgASgJEg0KBWdyYW50GAIgASgJIsABCgtFbnJvbGxFdmVudBIqCgdzdGFydGVkGAEgASgLMhcucGlubmEudjEuRW5yb2xsU3RhcnRlZEgAEiwKCHByb2dyZXNzGAIgASgLMhgucGlubmEudjEuRW5yb2xsUHJvZ3Jlc3NIABIkCgRkb25lGAMgASgLMhQucGlubmEudjEuRW5yb2xsRG9uZUgAEigKBmZhaWxlZBgEIAEoCzIWLnBpbm5hLnYxLkVucm9sbEZhaWxlZEgAQgcKBWV2ZW50IiAKDUVucm9sbFN0YXJ0ZWQSDwoHc2Vjb25kcxgBIAEoDSJWCg5FbnJvbGxQcm9ncmVzcxIVCg1zZWNvbmRzX2hlYXJkGAEgASgCEhkKEXNlY29uZHNfb2Zfc3BlZWNoGAIgASgCEhIKCmxldmVsX2RiZnMYAyABKAIiWwoKRW5yb2xsRG9uZRIgCgZwZXJzb24YASABKAsyEC5waW5uYS52MS5QZXJzb24SGQoRc2Vjb25kc19vZl9zcGVlY2gYAiABKAISEAoIY2xvc2VfdG8YAyADKAkiSAoMRW5yb2xsRmFpbGVkEicKBnJlYXNvbhgBIAEoDjIXLnBpbm5hLnYxLkVucm9sbEZhaWx1cmUSDwoHbWVzc2FnZRgCIAEoCSqVAQoKVm9pY2VTdGF0ZRIbChdWT0lDRV9TVEFURV9VTlNQRUNJRklFRBAAEhQKEFZPSUNFX1NUQVRFX05PTkUQARIYChRWT0lDRV9TVEFURV9FTlJPTExFRBACEhsKF1ZPSUNFX1NUQVRFX09USEVSX01PREVMEAMSHQoZVk9JQ0VfU1RBVEVfT0xERVJfQ0FQVFVSRRAEKrYBChBSZWNvZ25pdGlvblN0YXRlEiEKHVJFQ09HTklUSU9OX1NUQVRFX1VOU1BFQ0lGSUVEEAASIAocUkVDT0dOSVRJT05fU1RBVEVfTk9UX05FRURFRBABEh0KGVJFQ09HTklUSU9OX1NUQVRFX0xPQURJTkcQAhIbChdSRUNPR05JVElPTl9TVEFURV9SRUFEWRADEiEKHVJFQ09HTklUSU9OX1NUQVRFX1VOQVZBSUxBQkxFEAQq+wEKDUVucm9sbEZhaWx1cmUSHgoaRU5ST0xMX0ZBSUxVUkVfVU5TUEVDSUZJRUQQABIcChhFTlJPTExfRkFJTFVSRV9UT09fU0hPUlQQARIcChhFTlJPTExfRkFJTFVSRV9UT09fUVVJRVQQAhIaChZFTlJPTExfRkFJTFVSRV9DTElQUEVEEAMSHwobRU5ST0xMX0ZBSUxVUkVfSU5DT05TSVNURU5UEAQSGAoURU5ST0xMX0ZBSUxVUkVfRU5ERUQQBRIXChNFTlJPTExfRkFJTFVSRV9CVVNZEAYSHgoaRU5ST0xMX0ZBSUxVUkVfVU5BVkFJTEFCTEUQBzL+AgoNUGVvcGxlU2VydmljZRJECglHZXRQZW9wbGUSGi5waW5uYS52MS5HZXRQZW9wbGVSZXF1ZXN0GhsucGlubmEudjEuR2V0UGVvcGxlUmVzcG9uc2USRAoJU2V0UGVyc29uEhoucGlubmEudjEuU2V0UGVyc29uUmVxdWVzdBobLnBpbm5hLnYxLlNldFBlcnNvblJlc3BvbnNlEk0KDERlbGV0ZVBlcnNvbhIdLnBpbm5hLnYxLkRlbGV0ZVBlcnNvblJlcXVlc3QaHi5waW5uYS52MS5EZWxldGVQZXJzb25SZXNwb25zZRJWCg9TZXRFdmVyeW9uZUVsc2USIC5waW5uYS52MS5TZXRFdmVyeW9uZUVsc2VSZXF1ZXN0GiEucGlubmEudjEuU2V0RXZlcnlvbmVFbHNlUmVzcG9uc2USOgoGRW5yb2xsEhcucGlubmEudjEuRW5yb2xsUmVxdWVzdBoVLnBpbm5hLnYxLkVucm9sbEV2ZW50MAFiBnByb3RvMw");
+  fileDesc("ChVwaW5uYS92MS9wZW9wbGUucHJvdG8SCHBpbm5hLnYxIjYKDEV2ZXJ5b25lRWxzZRIUCgxpbnN0cnVjdGlvbnMYASABKAkSEAoIcmV2aXNpb24YAiABKAQigQEKBlBlcnNvbhIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEhQKDGluc3RydWN0aW9ucxgDIAEoCRIQCghyZXZpc2lvbhgEIAEoBBIjCgV2b2ljZRgFIAEoDjIULnBpbm5hLnYxLlZvaWNlU3RhdGUSEAoIY2xvc2VfdG8YBiADKAkiSAoLUmVjb2duaXRpb24SKQoFc3RhdGUYASABKA4yGi5waW5uYS52MS5SZWNvZ25pdGlvblN0YXRlEg4KBnJlYXNvbhgCIAEoCSJtCgZMaW1pdHMSEgoKbWF4X3Blb3BsZRgBIAEoDRIYChBtYXhfaW5zdHJ1Y3Rpb25zGAIgASgNEhAKCG1heF9uYW1lGAMgASgNEhEKCW1heF9ub3RlcxgEIAEoDRIQCghtYXhfbm90ZRgFIAEoDSISChBHZXRQZW9wbGVSZXF1ZXN0IrIBChFHZXRQZW9wbGVSZXNwb25zZRItCg1ldmVyeW9uZV9lbHNlGAEgASgLMhYucGlubmEudjEuRXZlcnlvbmVFbHNlEiAKBnBlb3BsZRgCIAMoCzIQLnBpbm5hLnYxLlBlcnNvbhIqCgtyZWNvZ25pdGlvbhgDIAEoCzIVLnBpbm5hLnYxLlJlY29nbml0aW9uEiAKBmxpbWl0cxgEIAEoCzIQLnBpbm5hLnYxLkxpbWl0cyJUChBTZXRQZXJzb25SZXF1ZXN0EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgEEgwKBG5hbWUYAyABKAkSFAoMaW5zdHJ1Y3Rpb25zGAQgASgJIjUKEVNldFBlcnNvblJlc3BvbnNlEiAKBnBlcnNvbhgBIAEoCzIQLnBpbm5hLnYxLlBlcnNvbiIhChNEZWxldGVQZXJzb25SZXF1ZXN0EgoKAmlkGAEgASgJIhYKFERlbGV0ZVBlcnNvblJlc3BvbnNlIkAKFlNldEV2ZXJ5b25lRWxzZVJlcXVlc3QSFAoMaW5zdHJ1Y3Rpb25zGAEgASgJEhAKCHJldmlzaW9uGAIgASgEIkgKF1NldEV2ZXJ5b25lRWxzZVJlc3BvbnNlEi0KDWV2ZXJ5b25lX2Vsc2UYASABKAsyFi5waW5uYS52MS5FdmVyeW9uZUVsc2UiKgoNRW5yb2xsUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVncmFudBgCIAEoCSLAAQoLRW5yb2xsRXZlbnQSKgoHc3RhcnRlZBgBIAEoCzIXLnBpbm5hLnYxLkVucm9sbFN0YXJ0ZWRIABIsCghwcm9ncmVzcxgCIAEoCzIYLnBpbm5hLnYxLkVucm9sbFByb2dyZXNzSAASJAoEZG9uZRgDIAEoCzIULnBpbm5hLnYxLkVucm9sbERvbmVIABIoCgZmYWlsZWQYBCABKAsyFi5waW5uYS52MS5FbnJvbGxGYWlsZWRIAEIHCgVldmVudCIgCg1FbnJvbGxTdGFydGVkEg8KB3NlY29uZHMYASABKA0iVgoORW5yb2xsUHJvZ3Jlc3MSFQoNc2Vjb25kc19oZWFyZBgBIAEoAhIZChFzZWNvbmRzX29mX3NwZWVjaBgCIAEoAhISCgpsZXZlbF9kYmZzGAMgASgCIlsKCkVucm9sbERvbmUSIAoGcGVyc29uGAEgASgLMhAucGlubmEudjEuUGVyc29uEhkKEXNlY29uZHNfb2Zfc3BlZWNoGAIgASgCEhAKCGNsb3NlX3RvGAMgAygJIkgKDEVucm9sbEZhaWxlZBInCgZyZWFzb24YASABKA4yFy5waW5uYS52MS5FbnJvbGxGYWlsdXJlEg8KB21lc3NhZ2UYAiABKAkifQoETm90ZRIKCgJpZBgBIAEoCRIMCgRsaXN0GAIgASgJEgwKBHRleHQYAyABKAkSFQoNc2F2ZWRfdW5peF9tcxgEIAEoBBIkCgZzb3VyY2UYBSABKA4yFC5waW5uYS52MS5Ob3RlU291cmNlEhAKCHJldmlzaW9uGAYgASgEIhEKD0dldE5vdGVzUmVxdWVzdCIxChBHZXROb3Rlc1Jlc3BvbnNlEh0KBW5vdGVzGAEgAygLMg4ucGlubmEudjEuTm90ZSJKCg5TZXROb3RlUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBBIMCgRsaXN0GAMgASgJEgwKBHRleHQYBCABKAkiLwoPU2V0Tm90ZVJlc3BvbnNlEhwKBG5vdGUYASABKAsyDi5waW5uYS52MS5Ob3RlIh8KEURlbGV0ZU5vdGVSZXF1ZXN0EgoKAmlkGAEgASgJIhQKEkRlbGV0ZU5vdGVSZXNwb25zZSqVAQoKVm9pY2VTdGF0ZRIbChdWT0lDRV9TVEFURV9VTlNQRUNJRklFRBAAEhQKEFZPSUNFX1NUQVRFX05PTkUQARIYChRWT0lDRV9TVEFURV9FTlJPTExFRBACEhsKF1ZPSUNFX1NUQVRFX09USEVSX01PREVMEAMSHQoZVk9JQ0VfU1RBVEVfT0xERVJfQ0FQVFVSRRAEKrYBChBSZWNvZ25pdGlvblN0YXRlEiEKHVJFQ09HTklUSU9OX1NUQVRFX1VOU1BFQ0lGSUVEEAASIAocUkVDT0dOSVRJT05fU1RBVEVfTk9UX05FRURFRBABEh0KGVJFQ09HTklUSU9OX1NUQVRFX0xPQURJTkcQAhIbChdSRUNPR05JVElPTl9TVEFURV9SRUFEWRADEiEKHVJFQ09HTklUSU9OX1NUQVRFX1VOQVZBSUxBQkxFEAQq+wEKDUVucm9sbEZhaWx1cmUSHgoaRU5ST0xMX0ZBSUxVUkVfVU5TUEVDSUZJRUQQABIcChhFTlJPTExfRkFJTFVSRV9UT09fU0hPUlQQARIcChhFTlJPTExfRkFJTFVSRV9UT09fUVVJRVQQAhIaChZFTlJPTExfRkFJTFVSRV9DTElQUEVEEAMSHwobRU5ST0xMX0ZBSUxVUkVfSU5DT05TSVNURU5UEAQSGAoURU5ST0xMX0ZBSUxVUkVfRU5ERUQQBRIXChNFTlJPTExfRkFJTFVSRV9CVVNZEAYSHgoaRU5ST0xMX0ZBSUxVUkVfVU5BVkFJTEFCTEUQBypbCgpOb3RlU291cmNlEhsKF05PVEVfU09VUkNFX1VOU1BFQ0lGSUVEEAASFQoRTk9URV9TT1VSQ0VfVk9JQ0UQARIZChVOT1RFX1NPVVJDRV9EQVNIQk9BUkQQAjLKBAoNUGVvcGxlU2VydmljZRJECglHZXRQZW9wbGUSGi5waW5uYS52MS5HZXRQZW9wbGVSZXF1ZXN0GhsucGlubmEudjEuR2V0UGVvcGxlUmVzcG9uc2USRAoJU2V0UGVyc29uEhoucGlubmEudjEuU2V0UGVyc29uUmVxdWVzdBobLnBpbm5hLnYxLlNldFBlcnNvblJlc3BvbnNlEk0KDERlbGV0ZVBlcnNvbhIdLnBpbm5hLnYxLkRlbGV0ZVBlcnNvblJlcXVlc3QaHi5waW5uYS52MS5EZWxldGVQZXJzb25SZXNwb25zZRJWCg9TZXRFdmVyeW9uZUVsc2USIC5waW5uYS52MS5TZXRFdmVyeW9uZUVsc2VSZXF1ZXN0GiEucGlubmEudjEuU2V0RXZlcnlvbmVFbHNlUmVzcG9uc2USOgoGRW5yb2xsEhcucGlubmEudjEuRW5yb2xsUmVxdWVzdBoVLnBpbm5hLnYxLkVucm9sbEV2ZW50MAESQQoIR2V0Tm90ZXMSGS5waW5uYS52MS5HZXROb3Rlc1JlcXVlc3QaGi5waW5uYS52MS5HZXROb3Rlc1Jlc3BvbnNlEj4KB1NldE5vdGUSGC5waW5uYS52MS5TZXROb3RlUmVxdWVzdBoZLnBpbm5hLnYxLlNldE5vdGVSZXNwb25zZRJHCgpEZWxldGVOb3RlEhsucGlubmEudjEuRGVsZXRlTm90ZVJlcXVlc3QaHC5waW5uYS52MS5EZWxldGVOb3RlUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * The profile for everyone who isn't on the list.
@@ -154,6 +154,20 @@ export type Limits = Message<"pinna.v1.Limits"> & {
    * @generated from field: uint32 max_name = 3;
    */
   maxName: number;
+
+  /**
+   * The most notes in one list: 25.
+   *
+   * @generated from field: uint32 max_notes = 4;
+   */
+  maxNotes: number;
+
+  /**
+   * The most characters in a note: 200.
+   *
+   * @generated from field: uint32 max_note = 5;
+   */
+  maxNote: number;
 };
 
 /**
@@ -551,6 +565,189 @@ export const EnrollFailedSchema: GenMessage<EnrollFailed> = /*@__PURE__*/
   messageDesc(file_pinna_v1_people, 17);
 
 /**
+ * Something the brain was asked to remember. The brain gets the notes of the
+ * profile a request runs with, and the notes for everyone, in standalone mode
+ * with a model.
+ *
+ * @generated from message pinna.v1.Note
+ */
+export type Note = Message<"pinna.v1.Note"> & {
+  /**
+   * Assigned by the satellite, such as `n1`. Never reused.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * `everyone` for the notes for everyone, or the id of the person whose note
+   * it is.
+   *
+   * @generated from field: string list = 2;
+   */
+  list: string;
+
+  /**
+   * What to remember, at most `Limits.max_note` characters.
+   *
+   * @generated from field: string text = 3;
+   */
+  text: string;
+
+  /**
+   * When the note was saved or last changed, in milliseconds since the Unix
+   * epoch.
+   *
+   * @generated from field: uint64 saved_unix_ms = 4;
+   */
+  savedUnixMs: bigint;
+
+  /**
+   * How it was saved or last changed.
+   *
+   * @generated from field: pinna.v1.NoteSource source = 5;
+   */
+  source: NoteSource;
+
+  /**
+   * Goes up with every change. An edit names the revision it was made on.
+   *
+   * @generated from field: uint64 revision = 6;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message pinna.v1.Note.
+ * Use `create(NoteSchema)` to create a new message.
+ */
+export const NoteSchema: GenMessage<Note> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 18);
+
+/**
+ * @generated from message pinna.v1.GetNotesRequest
+ */
+export type GetNotesRequest = Message<"pinna.v1.GetNotesRequest"> & {
+};
+
+/**
+ * Describes the message pinna.v1.GetNotesRequest.
+ * Use `create(GetNotesRequestSchema)` to create a new message.
+ */
+export const GetNotesRequestSchema: GenMessage<GetNotesRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 19);
+
+/**
+ * @generated from message pinna.v1.GetNotesResponse
+ */
+export type GetNotesResponse = Message<"pinna.v1.GetNotesResponse"> & {
+  /**
+   * Every note, oldest first.
+   *
+   * @generated from field: repeated pinna.v1.Note notes = 1;
+   */
+  notes: Note[];
+};
+
+/**
+ * Describes the message pinna.v1.GetNotesResponse.
+ * Use `create(GetNotesResponseSchema)` to create a new message.
+ */
+export const GetNotesResponseSchema: GenMessage<GetNotesResponse> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 20);
+
+/**
+ * @generated from message pinna.v1.SetNoteRequest
+ */
+export type SetNoteRequest = Message<"pinna.v1.SetNoteRequest"> & {
+  /**
+   * The note to change. Empty adds a note.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The revision the edit was made on. Ignored when adding.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * `everyone`, or the id of a person on the list.
+   *
+   * @generated from field: string list = 3;
+   */
+  list: string;
+
+  /**
+   * What to remember: 1 to `Limits.max_note` characters.
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message pinna.v1.SetNoteRequest.
+ * Use `create(SetNoteRequestSchema)` to create a new message.
+ */
+export const SetNoteRequestSchema: GenMessage<SetNoteRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 21);
+
+/**
+ * @generated from message pinna.v1.SetNoteResponse
+ */
+export type SetNoteResponse = Message<"pinna.v1.SetNoteResponse"> & {
+  /**
+   * The note as saved.
+   *
+   * @generated from field: pinna.v1.Note note = 1;
+   */
+  note?: Note | undefined;
+};
+
+/**
+ * Describes the message pinna.v1.SetNoteResponse.
+ * Use `create(SetNoteResponseSchema)` to create a new message.
+ */
+export const SetNoteResponseSchema: GenMessage<SetNoteResponse> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 22);
+
+/**
+ * @generated from message pinna.v1.DeleteNoteRequest
+ */
+export type DeleteNoteRequest = Message<"pinna.v1.DeleteNoteRequest"> & {
+  /**
+   * The note to remove.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message pinna.v1.DeleteNoteRequest.
+ * Use `create(DeleteNoteRequestSchema)` to create a new message.
+ */
+export const DeleteNoteRequestSchema: GenMessage<DeleteNoteRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 23);
+
+/**
+ * @generated from message pinna.v1.DeleteNoteResponse
+ */
+export type DeleteNoteResponse = Message<"pinna.v1.DeleteNoteResponse"> & {
+};
+
+/**
+ * Describes the message pinna.v1.DeleteNoteResponse.
+ * Use `create(DeleteNoteResponseSchema)` to create a new message.
+ */
+export const DeleteNoteResponseSchema: GenMessage<DeleteNoteResponse> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_people, 24);
+
+/**
  * What a person's voiceprint is worth now.
  *
  * @generated from enum pinna.v1.VoiceState
@@ -716,9 +913,44 @@ export const EnrollFailureSchema: GenEnum<EnrollFailure> = /*@__PURE__*/
   enumDesc(file_pinna_v1_people, 2);
 
 /**
+ * How a note was last saved.
+ *
+ * @generated from enum pinna.v1.NoteSource
+ */
+export enum NoteSource {
+  /**
+   * Not set.
+   *
+   * @generated from enum value: NOTE_SOURCE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Someone asked the satellite to remember it.
+   *
+   * @generated from enum value: NOTE_SOURCE_VOICE = 1;
+   */
+  VOICE = 1,
+
+  /**
+   * Someone added or changed it on the dashboard.
+   *
+   * @generated from enum value: NOTE_SOURCE_DASHBOARD = 2;
+   */
+  DASHBOARD = 2,
+}
+
+/**
+ * Describes the enum pinna.v1.NoteSource.
+ */
+export const NoteSourceSchema: GenEnum<NoteSource> = /*@__PURE__*/
+  enumDesc(file_pinna_v1_people, 3);
+
+/**
  * The people the satellite recognizes by voice (ADR 0038): their names, the
- * extra instructions each one gets, and the state of their voiceprints. The
- * dashboard's **Voice & sound > People** page uses it. The satellite serves it
+ * extra instructions each one gets, and the state of their voiceprints. Also
+ * the notes the brain keeps when someone asks it to remember something
+ * (ADR 0042). The dashboard's **Voice & sound > People** page uses it. The satellite serves it
  * on port 80 with the dashboard, behind the same sign-in as
  * `AssistantService`, in either mode. Voiceprints never leave the satellite:
  * no response carries one.
@@ -727,13 +959,15 @@ export const EnrollFailureSchema: GenEnum<EnrollFailure> = /*@__PURE__*/
  * owner, with one of these codes:
  * - `invalid_argument`: the request is wrong in itself, for example an empty
  *   name, a name used by another person or by Everyone else, a name over 40
- *   characters or instructions over 1,000.
+ *   characters, instructions over 1,000, an empty note, a note over 200
+ *   characters, or a new note for a full list.
  * - `aborted`: the request names a `revision` that changed meanwhile, or a
- *   person who was removed meanwhile. Read the list again with `GetPeople`,
- *   then retry.
+ *   person or a note that was removed meanwhile. Read the list again with
+ *   `GetPeople` or `GetNotes`, then retry.
  * - `failed_precondition`: the satellite refuses now, for example an
  *   enrollment while the microphones are off or the satellite isn't idle.
- * - `not_found`: the person isn't on the list.
+ * - `not_found`: the person isn't on the list, or a note names a list that
+ *   isn't there.
  * - `permission_denied`: the `grant` of `Enroll` has expired, was already
  *   used or belongs to another session.
  * - `unavailable`: the speaker model can't be loaded, or the satellite can't
@@ -809,6 +1043,39 @@ export const PeopleService: GenService<{
     methodKind: "server_streaming";
     input: typeof EnrollRequestSchema;
     output: typeof EnrollEventSchema;
+  },
+  /**
+   * Returns every note: the notes for everyone and each person's, oldest
+   * first.
+   *
+   * @generated from rpc pinna.v1.PeopleService.GetNotes
+   */
+  getNotes: {
+    methodKind: "unary";
+    input: typeof GetNotesRequestSchema;
+    output: typeof GetNotesResponseSchema;
+  },
+  /**
+   * Adds a note, or changes a note's text or list, and returns the note as
+   * saved. A list that holds `Limits.max_notes` notes refuses a new one with
+   * `invalid_argument`.
+   *
+   * @generated from rpc pinna.v1.PeopleService.SetNote
+   */
+  setNote: {
+    methodKind: "unary";
+    input: typeof SetNoteRequestSchema;
+    output: typeof SetNoteResponseSchema;
+  },
+  /**
+   * Removes a note. An `id` that isn't there succeeds and changes nothing.
+   *
+   * @generated from rpc pinna.v1.PeopleService.DeleteNote
+   */
+  deleteNote: {
+    methodKind: "unary";
+    input: typeof DeleteNoteRequestSchema;
+    output: typeof DeleteNoteResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_pinna_v1_people, 0);

@@ -3,8 +3,9 @@ syntax = "proto3";
 package pinna.v1;
 
 // The people the satellite recognizes by voice (ADR 0038): their names, the
-// extra instructions each one gets, and the state of their voiceprints. The
-// dashboard's **Voice & sound > People** page uses it. The satellite serves it
+// extra instructions each one gets, and the state of their voiceprints. Also
+// the notes the brain keeps when someone asks it to remember something
+// (ADR 0042). The dashboard's **Voice & sound > People** page uses it. The satellite serves it
 // on port 80 with the dashboard, behind the same sign-in as
 // `AssistantService`, in either mode. Voiceprints never leave the satellite:
 // no response carries one.
@@ -13,13 +14,15 @@ package pinna.v1;
 // owner, with one of these codes:
 // - `invalid_argument`: the request is wrong in itself, for example an empty
 //   name, a name used by another person or by Everyone else, a name over 40
-//   characters or instructions over 1,000.
+//   characters, instructions over 1,000, an empty note, a note over 200
+//   characters, or a new note for a full list.
 // - `aborted`: the request names a `revision` that changed meanwhile, or a
-//   person who was removed meanwhile. Read the list again with `GetPeople`,
-//   then retry.
+//   person or a note that was removed meanwhile. Read the list again with
+//   `GetPeople` or `GetNotes`, then retry.
 // - `failed_precondition`: the satellite refuses now, for example an
 //   enrollment while the microphones are off or the satellite isn't idle.
-// - `not_found`: the person isn't on the list.
+// - `not_found`: the person isn't on the list, or a note names a list that
+//   isn't there.
 // - `permission_denied`: the `grant` of `Enroll` has expired, was already
 //   used or belongs to another session.
 // - `unavailable`: the speaker model can't be loaded, or the satellite can't
@@ -53,6 +56,15 @@ service PeopleService {
   // already used or belongs to another session, and with `unavailable` while
   // the speaker model can't be loaded.
   rpc Enroll(EnrollRequest) returns (stream EnrollEvent);
+  // Returns every note: the notes for everyone and each person's, oldest
+  // first.
+  rpc GetNotes(GetNotesRequest) returns (GetNotesResponse);
+  // Adds a note, or changes a note's text or list, and returns the note as
+  // saved. A list that holds `Limits.max_notes` notes refuses a new one with
+  // `invalid_argument`.
+  rpc SetNote(SetNoteRequest) returns (SetNoteResponse);
+  // Removes a note. An `id` that isn't there succeeds and changes nothing.
+  rpc DeleteNote(DeleteNoteRequest) returns (DeleteNoteResponse);
 }
 
 // What a person's voiceprint is worth now.
@@ -129,6 +141,10 @@ message Limits {
   uint32 max_instructions = 2;
   // The most characters in a name: 40.
   uint32 max_name = 3;
+  // The most notes in one list: 25.
+  uint32 max_notes = 4;
+  // The most characters in a note: 200.
+  uint32 max_note = 5;
 }
 
 message GetPeopleRequest {}
@@ -257,3 +273,63 @@ message EnrollFailed {
   // One sentence for the owner: the cause and what to do.
   string message = 2;
 }
+
+// How a note was last saved.
+enum NoteSource {
+  // Not set.
+  NOTE_SOURCE_UNSPECIFIED = 0;
+  // Someone asked the satellite to remember it.
+  NOTE_SOURCE_VOICE = 1;
+  // Someone added or changed it on the dashboard.
+  NOTE_SOURCE_DASHBOARD = 2;
+}
+
+// Something the brain was asked to remember. The brain gets the notes of the
+// profile a request runs with, and the notes for everyone, in standalone mode
+// with a model.
+message Note {
+  // Assigned by the satellite, such as `n1`. Never reused.
+  string id = 1;
+  // `everyone` for the notes for everyone, or the id of the person whose note
+  // it is.
+  string list = 2;
+  // What to remember, at most `Limits.max_note` characters.
+  string text = 3;
+  // When the note was saved or last changed, in milliseconds since the Unix
+  // epoch.
+  uint64 saved_unix_ms = 4;
+  // How it was saved or last changed.
+  NoteSource source = 5;
+  // Goes up with every change. An edit names the revision it was made on.
+  uint64 revision = 6;
+}
+
+message GetNotesRequest {}
+
+message GetNotesResponse {
+  // Every note, oldest first.
+  repeated Note notes = 1;
+}
+
+message SetNoteRequest {
+  // The note to change. Empty adds a note.
+  string id = 1;
+  // The revision the edit was made on. Ignored when adding.
+  uint64 revision = 2;
+  // `everyone`, or the id of a person on the list.
+  string list = 3;
+  // What to remember: 1 to `Limits.max_note` characters.
+  string text = 4;
+}
+
+message SetNoteResponse {
+  // The note as saved.
+  Note note = 1;
+}
+
+message DeleteNoteRequest {
+  // The note to remove.
+  string id = 1;
+}
+
+message DeleteNoteResponse {}

@@ -153,75 +153,13 @@ fn hash(spki: &[u8]) -> KeyHash {
 
 /// The key hash of the certificate `cert`: SHA-256 of the SubjectPublicKeyInfo
 /// it carries. `None` when the certificate doesn't parse.
+///
+/// webpki parses it, as rustls's signature check does, so the key that is
+/// pinned is always the key the handshake's signature was checked under.
 pub fn key_hash(cert: &[u8]) -> Option<KeyHash> {
-    spki(cert).map(hash)
-}
-
-/// The SubjectPublicKeyInfo DER in an X.509 certificate, read from its
-/// structure alone: the certificate, its to-be-signed part, an optional
-/// version, then the serial number, signature, issuer, validity and subject.
-/// Anything else, trailing bytes included, is `None`.
-fn spki(cert: &[u8]) -> Option<&[u8]> {
-    let (certificate, rest) = tlv(cert)?;
-    if certificate.tag != 0x30 || !rest.is_empty() {
-        return None;
-    }
-    let (tbs, _) = tlv(certificate.body)?;
-    if tbs.tag != 0x30 {
-        return None;
-    }
-    let mut fields = tbs.body;
-    let (first, after) = tlv(fields)?;
-    if first.tag == 0xa0 {
-        fields = after;
-    }
-    for _ in 0..5 {
-        fields = tlv(fields)?.1;
-    }
-    let (spki, _) = tlv(fields)?;
-    (spki.tag == 0x30).then_some(spki.whole)
-}
-
-/// One DER element: its tag, its whole encoding and its contents.
-struct Tlv<'a> {
-    tag: u8,
-    whole: &'a [u8],
-    body: &'a [u8],
-}
-
-/// The element at the start of `input`, and the bytes after it. Only
-/// definite lengths, in their shortest form, as DER requires.
-fn tlv(input: &[u8]) -> Option<(Tlv<'_>, &[u8])> {
-    let tag = *input.first()?;
-    let first = *input.get(1)?;
-    let (header, len) = match first {
-        0..=0x7f => (2, usize::from(first)),
-        0x81..=0x84 => {
-            let count = usize::from(first & 0x7f);
-            let bytes = input.get(2..2 + count)?;
-            if bytes[0] == 0 {
-                return None;
-            }
-            let len = bytes
-                .iter()
-                .fold(0usize, |len, b| (len << 8) | usize::from(*b));
-            if len < 0x80 {
-                return None;
-            }
-            (2 + count, len)
-        }
-        _ => return None,
-    };
-    let end = header.checked_add(len)?;
-    let whole = input.get(..end)?;
-    Some((
-        Tlv {
-            tag,
-            whole,
-            body: &whole[header..],
-        },
-        &input[end..],
-    ))
+    let der = CertificateDer::from(cert);
+    let cert = webpki::EndEntityCert::try_from(&der).ok()?;
+    Some(hash(&cert.subject_public_key_info()))
 }
 
 /// The verifier a caller's handshake runs against a member: the member's
@@ -366,7 +304,7 @@ mod tests {
         let pair = key_pair(key.pkcs8()).unwrap();
         let expected = pair.subject_public_key_info();
         let cert = key.certificate().unwrap();
-        assert_eq!(self::spki(&cert), Some(expected.as_slice()));
+        assert_eq!(key_hash(&cert), Some(hash(&expected)));
         assert_eq!(key.key_hash(), hash(&expected));
     }
 

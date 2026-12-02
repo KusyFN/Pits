@@ -248,14 +248,17 @@ Select **Assistant**, then **Tools**.
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
   (`send_message`). In a satellite group, the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can
-  turn the microphones back on, with the **Microphone off** button. Turn off a
-  tool you don't want used. **Install update** is the one tool that starts off:
-  turn it on to let the brain install an update, as
+  turn the microphones back on, with the **Microphone off** button. The tools
+  are grouped by topic, such as **Timers** and **Mode and updates**. Each
+  group's row names the tools that are off, or says how many are on; select
+  it to show their switches. Turn off a tool you don't want used. **Install
+  update** is the one tool that starts off: turn it on to let the brain
+  install an update, as
   [Ask the satellite to update](/docs/update/#ask-the-satellite-to-update)
   describes.
-- **Radio stations**: add a station with its name and stream address. Then ask
-  for it by name, such as "play Radio Eins". The brain can also search the
-  radio directory for stations.
+- **Radio stations**: select **Add…** and enter a station's name and stream
+  address. Then ask for it by name, such as "play Radio Eins". The brain can
+  also search the radio directory for stations.
 - **Your MCP servers**: tools from MCP servers on your network, next to
   Pinna's. See [Add an MCP server](#add-an-mcp-server).
 
@@ -281,8 +284,13 @@ connects to them over MCP's Streamable HTTP.
 4. Select **Add**. The satellite asks the server for its tools, and the row
    shows how many of them are on, such as `0 of 77 tools on`, or why the
    server can't be reached or refused the sign-in.
-5. Select **Its tools** under the server. Each tool has a switch and the
-   server's description of it. **All on** and **All off** switch them all.
+5. Select **Tools…** on the server's row. Each tool has a switch and the
+   server's description of it. Search by a word of a tool's name or
+   description, and show **All**, **On** or **Off** tools. **Turn all on** and
+   **Turn all off** switch every tool the list shows. After a search, they
+   read **Turn these 3 on** and **Turn these 3 off**, and switch only the tools
+   the search found. Turning on more than 32 at once asks first. Select
+   **Done** to close the list.
 
 The satellite never shows a stored sign-in again. It shows the user name or
 the header's name, and for a token or header value of 16 characters or more,
@@ -297,8 +305,9 @@ doesn't answer when you add it, or lists new tools later, those tools start on.
 The brain takes at most 64 tools in a request: Pinna's tools that are on
 first, then each server's in the order the page lists them. Tools past 64 are
 left out of every request, so a server below a big one can lose all of its
-tools. While more than 64 are on, the page says how many are left out, and
-**System › Logs** names the first one. Switch off tools, or a whole server with
+tools. While more than 64 are on, the page says how many are left out, each
+server's row says how many of its tools are, and **System › Logs** names the
+first one. Switch off tools, or the whole server with
 the switch on its row.
 
 #### Change a sign-in

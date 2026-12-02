@@ -163,7 +163,8 @@ The satellite can also install the release that the last check found. This is
 off until you turn it on:
 
 1. In the dashboard, select **Assistant**, then **Tools**.
-2. Under **Pinna's tools**, turn on **Install update**.
+2. Under **Pinna's tools**, select **Mode and updates**, then turn on
+   **Install update**.
 
 Then ask, such as "install the update". The satellite installs the release into
 the other slot, as **Install** on **System > Updates** does, and restarts the next time

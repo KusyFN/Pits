@@ -331,13 +331,43 @@ Response:
 ### WatchLogs
 
 Streams the last 1000 lines of the journal of `pinnad` and of the AirPlay
-and Bluetooth services, then new lines as they are written. Debug and
-trace lines are left out. Fails with `unavailable` when `journalctl` isn't
-available.
+and Bluetooth services, then new lines as they are written. With `after`,
+it streams the lines after that one instead. Debug and trace lines are
+left out. Fails with `invalid_argument` when `after` isn't a cursor, and
+with `unavailable` when `journalctl` isn't available.
 
-The request is empty.
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `after` | `string` | The `cursor` of a line: stream the lines after it, without the last 1000. Empty streams the last 1000 lines first. |
 
 Streams messages with one field, `line`: [`LogLine`](#logline).
+
+### ListLogs
+
+Returns a page of the lines that `WatchLogs` streams, from the newest line
+or from before a given one, and searches the whole journal. A page ends
+when it holds `limit` lines, or after about 2 seconds of reading: a search
+for a rare text comes back in several pages, some of them empty. Fails
+with `invalid_argument` when `before` isn't a cursor, and with
+`unavailable` when `journalctl` isn't available.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `before` | `string` | The `cursor` of a line: the page holds lines older than it. Empty starts at the newest line. |
+| `limit` | `uint32` | The most lines in the page, up to 1000. 0 means 200. |
+| `query` | `string` | Only lines whose level or message contains this text, ignoring case. Empty matches every line. |
+| `only_problems` | `bool` | Only warnings and errors. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `lines` | repeated [`LogLine`](#logline) | The lines, oldest first. |
+| `next` | `string` | Where the next older page starts: pass it as `before`. Empty when the page reached the oldest line in the journal. |
 
 ### GetUpdates
 
@@ -1811,6 +1841,7 @@ One line of the journal.
 | `level` | `string` | The level: `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`. |
 | `target` | `string` | The module that the line comes from, such as `pinnad::voice`. |
 | `message` | `string` | The message with its fields, such as `esphome api listening addr=0.0.0.0:6053`. |
+| `cursor` | `string` | Where the line is in the journal, for `WatchLogs.after` and `ListLogs.before`. |
 
 ### McpAgent
 

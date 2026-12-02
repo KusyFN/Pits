@@ -239,6 +239,14 @@ impl DeviceService for Fake {
         Err(ConnectError::unimplemented("fake"))
     }
 
+    async fn list_logs(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, ListLogsRequest>,
+    ) -> ServiceResult<ListLogsResponse> {
+        Err(ConnectError::unimplemented("fake"))
+    }
+
     async fn get_updates(
         &self,
         _: RequestContext,

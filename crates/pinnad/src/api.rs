@@ -25,15 +25,16 @@ use pinna_api::{
     ClearNotificationResponse, DeviceService, GetNetworkRequest, GetNetworkResponse,
     GetStatusRequest, GetStatusResponse, GetUpdatesRequest, GetUpdatesResponse,
     InstallUpdateRequest, InstallUpdateResponse, LastBoot as LastBootMsg, LastBootOutcome,
-    LedTestRequest, LedTestResponse, RebootRequest, RebootResponse, SetActiveSlotRequest,
-    SetActiveSlotResponse, SetMuteRequest, SetMuteResponse, SetStreamMetadataRequest,
-    SetStreamMetadataResponse, SetStreamVolumeRequest, SetStreamVolumeResponse, SetVolumeRequest,
-    SetVolumeResponse, StartCalibrationRequest, StartCalibrationResponse, StartConversationRequest,
-    StartConversationResponse, Status, StopCalibrationRequest, StopCalibrationResponse,
-    StopConversationRequest, StopConversationResponse, Timer, UpdateSettingsRequest,
-    UpdateSettingsResponse, WakeEvent, WakeWord, WakeWordOption, WatchInstallRequest,
-    WatchInstallResponse, WatchLogsRequest, WatchLogsResponse, WatchRingRequest, WatchRingResponse,
-    WatchStatusRequest, WatchStatusResponse,
+    LedTestRequest, LedTestResponse, ListLogsRequest, ListLogsResponse, RebootRequest,
+    RebootResponse, SetActiveSlotRequest, SetActiveSlotResponse, SetMuteRequest, SetMuteResponse,
+    SetStreamMetadataRequest, SetStreamMetadataResponse, SetStreamVolumeRequest,
+    SetStreamVolumeResponse, SetVolumeRequest, SetVolumeResponse, StartCalibrationRequest,
+    StartCalibrationResponse, StartConversationRequest, StartConversationResponse, Status,
+    StopCalibrationRequest, StopCalibrationResponse, StopConversationRequest,
+    StopConversationResponse, Timer, UpdateSettingsRequest, UpdateSettingsResponse, WakeEvent,
+    WakeWord, WakeWordOption, WatchInstallRequest, WatchInstallResponse, WatchLogsRequest,
+    WatchLogsResponse, WatchRingRequest, WatchRingResponse, WatchStatusRequest,
+    WatchStatusResponse,
 };
 use pinna_api::{
     CancelConfirmationRequest, CancelConfirmationResponse, ConfirmationState, CreateTokenRequest,
@@ -1366,10 +1367,9 @@ impl DeviceService for DeviceApi {
     async fn watch_logs(
         &self,
         _ctx: RequestContext,
-        _request: ServiceRequest<'_, WatchLogsRequest>,
+        request: ServiceRequest<'_, WatchLogsRequest>,
     ) -> ServiceResult<ServiceStream<WatchLogsResponse>> {
-        let lines = logs::watch()
-            .map_err(|e| ConnectError::unavailable(format!("journalctl is not available: {e}")))?;
+        let lines = logs::watch(request.after).map_err(log_error)?;
         let stream = lines.map(|line| {
             Ok(WatchLogsResponse {
                 line: MessageField::some(line),
@@ -1377,6 +1377,30 @@ impl DeviceService for DeviceApi {
             })
         });
         Response::ok(Box::pin(stream))
+    }
+
+    async fn list_logs(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, ListLogsRequest>,
+    ) -> ServiceResult<ListLogsResponse> {
+        let query = logs::Query {
+            before: request.before.to_owned(),
+            limit: match request.limit {
+                0 => 200,
+                n => n.min(1000) as usize,
+            },
+            text: request.query.to_owned(),
+            only_problems: request.only_problems,
+        };
+        let page = logs::page(&query, logs::PAGE_BUDGET)
+            .await
+            .map_err(log_error)?;
+        Response::ok(ListLogsResponse {
+            lines: page.lines,
+            next: page.next,
+            ..Default::default()
+        })
     }
 
     async fn get_updates(
@@ -1881,6 +1905,13 @@ impl DeviceService for DeviceApi {
             security: MessageField::some(auth.security(signed_in(&ctx))),
             ..Default::default()
         })
+    }
+}
+
+fn log_error(e: logs::Error) -> ConnectError {
+    match e {
+        logs::Error::Cursor(_) => ConnectError::invalid_argument(e.to_string()),
+        _ => ConnectError::unavailable(e.to_string()),
     }
 }
 

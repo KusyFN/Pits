@@ -113,10 +113,18 @@ service DeviceService {
   // interfaces.
   rpc GetNetwork(GetNetworkRequest) returns (GetNetworkResponse);
   // Streams the last 1000 lines of the journal of `pinnad` and of the AirPlay
-  // and Bluetooth services, then new lines as they are written. Debug and
-  // trace lines are left out. Fails with `unavailable` when `journalctl` isn't
-  // available.
+  // and Bluetooth services, then new lines as they are written. With `after`,
+  // it streams the lines after that one instead. Debug and trace lines are
+  // left out. Fails with `invalid_argument` when `after` isn't a cursor, and
+  // with `unavailable` when `journalctl` isn't available.
   rpc WatchLogs(WatchLogsRequest) returns (stream WatchLogsResponse);
+  // Returns a page of the lines that `WatchLogs` streams, from the newest line
+  // or from before a given one, and searches the whole journal. A page ends
+  // when it holds `limit` lines, or after about 2 seconds of reading: a search
+  // for a rare text comes back in several pages, some of them empty. Fails
+  // with `invalid_argument` when `before` isn't a cursor, and with
+  // `unavailable` when `journalctl` isn't available.
+  rpc ListLogs(ListLogsRequest) returns (ListLogsResponse);
   // Returns the A/B slots, the running version, the last install, and the
   // release that the last check found on the update channel (ADR 0022).
   rpc GetUpdates(GetUpdatesRequest) returns (GetUpdatesResponse);
@@ -1356,7 +1364,32 @@ message GetNetworkResponse {
   string mdns_hostname = 3;
 }
 
-message WatchLogsRequest {}
+message WatchLogsRequest {
+  // The `cursor` of a line: stream the lines after it, without the last 1000.
+  // Empty streams the last 1000 lines first.
+  string after = 1;
+}
+
+message ListLogsRequest {
+  // The `cursor` of a line: the page holds lines older than it. Empty starts
+  // at the newest line.
+  string before = 1;
+  // The most lines in the page, up to 1000. 0 means 200.
+  uint32 limit = 2;
+  // Only lines whose level or message contains this text, ignoring case.
+  // Empty matches every line.
+  string query = 3;
+  // Only warnings and errors.
+  bool only_problems = 4;
+}
+
+message ListLogsResponse {
+  // The lines, oldest first.
+  repeated LogLine lines = 1;
+  // Where the next older page starts: pass it as `before`. Empty when the
+  // page reached the oldest line in the journal.
+  string next = 2;
+}
 
 // One line of the journal.
 message LogLine {
@@ -1369,6 +1402,9 @@ message LogLine {
   // The message with its fields, such as `esphome api listening
   // addr=0.0.0.0:6053`.
   string message = 4;
+  // Where the line is in the journal, for `WatchLogs.after` and
+  // `ListLogs.before`.
+  string cursor = 5;
 }
 
 message WatchLogsResponse {

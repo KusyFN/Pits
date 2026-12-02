@@ -86,6 +86,11 @@ struct ProfileReason {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct NoteRefusal {
+    reason: &'static str,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 struct Failure {
     slot: &'static str,
     reason: &'static str,
@@ -140,6 +145,7 @@ pub struct Counters {
     speaker_margin: Histogram,
     speaker_run: Histogram,
     profiles: Family<ProfileReason, Counter>,
+    refused_notes: Family<NoteRefusal, Counter>,
 }
 
 /// Who asked for a tool call.
@@ -211,6 +217,14 @@ impl Counters {
         self.profiles.get_or_create(&ProfileReason { reason }).inc();
     }
 
+    /// A note the brain's tools refused, by why (ADR 0042): `order`, `words`,
+    /// `full`, `too_long` or `unknown_note`. Never the note's text.
+    pub fn notes_refused(&self, reason: &'static str) {
+        self.refused_notes
+            .get_or_create(&NoteRefusal { reason })
+            .inc();
+    }
+
     /// The capture loop's running total of microphone frames a standalone
     /// request did not take in time. There is one capture loop, so the
     /// counter itself holds the total already counted.
@@ -242,6 +256,7 @@ impl Default for Counters {
             speaker_margin: Histogram::new(SPEAKER_BUCKETS),
             speaker_run: Histogram::new(SPEAKER_RUN_BUCKETS),
             profiles: Family::default(),
+            refused_notes: Family::default(),
         }
     }
 }
@@ -508,6 +523,11 @@ pub fn registry(
          person_removed, too_late, uncertain, too_short, no_model or recognition_failed",
         counters.profiles.clone(),
     );
+    r.register(
+        "pinna_notes_refused",
+        "Notes the brain's tools refused, by reason: order, words, full, too_long or unknown_note",
+        counters.refused_notes.clone(),
+    );
     r.register_collector(Box::new(Status {
         info,
         status,
@@ -525,6 +545,14 @@ impl Counters {
     pub fn tool_calls_text(&self) -> String {
         let mut r = Registry::default();
         r.register("pinna_tool_calls", "", self.tool_calls.clone());
+        render(&r)
+    }
+
+    /// The `pinna_notes_refused` family as `/metrics` renders it, for tests
+    /// of the note tools.
+    pub fn notes_refused_text(&self) -> String {
+        let mut r = Registry::default();
+        r.register("pinna_notes_refused", "", self.refused_notes.clone());
         render(&r)
     }
 }
@@ -1642,6 +1670,12 @@ Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
             &t,
             "pinna_recognition_profiles_total{reason=\"recognized\"} 1",
         );
+        c.notes_refused("words");
+        c.notes_refused("words");
+        c.notes_refused("order");
+        let t = scrape(Snapshot::default(), &c, dir.path());
+        has(&t, "pinna_notes_refused_total{reason=\"words\"} 2");
+        has(&t, "pinna_notes_refused_total{reason=\"order\"} 1");
     }
 
     #[test]

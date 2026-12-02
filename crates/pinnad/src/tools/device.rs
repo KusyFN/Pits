@@ -7,7 +7,7 @@ use std::time::Instant;
 use pinna_esphome::{MediaPlayerCommand, MediaPlayerStateKind};
 use serde_json::{Value, json};
 
-use super::{Args, Caller, DeviceTools, message, radio, update};
+use super::{Args, Caller, DeviceTools, message, notes, radio, update};
 use crate::checks::{self, TIMER_NAME_MAX};
 use crate::leds::LightEffect;
 use crate::settings::Mode;
@@ -43,6 +43,8 @@ pub(super) enum Op {
     SearchRadio,
     /// The brain's service searches, not pinnad (ADR 0017).
     WebSearch,
+    SaveNote,
+    ForgetNote,
 }
 
 /// Runs a device tool: what it did, or why not.
@@ -101,6 +103,8 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
         Op::PlayStation => radio::play_station(tools, args.need_text("name")?).await,
         Op::ListStations => Ok(radio::list_stations(&tools.live.stations)),
         Op::SearchRadio => tools.kit.radio.search(args.need_text("name")?).await,
+        Op::SaveNote => notes::save(tools, args),
+        Op::ForgetNote => notes::forget(tools, args),
         Op::PauseMedia => media(tools, MediaPlayerCommand::Pause, "Paused.").await,
         Op::ResumeMedia => media(tools, MediaPlayerCommand::Play, "Resumed.").await,
         Op::StopMedia => media(tools, MediaPlayerCommand::Stop, "Stopped.").await,

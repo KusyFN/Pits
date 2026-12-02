@@ -16,7 +16,7 @@ use futures::future::BoxFuture;
 use pinna_assist::config::primary_language;
 use pinna_assist::error::{ProviderError, Reason, Slot};
 use pinna_assist::observe::Observer;
-use pinna_assist::presets::PresetId;
+use pinna_assist::presets::{Delegation, PresetId};
 use pinna_assist::prompt::{self, Context, GroupMember, MemberMode};
 use pinna_assist::run::{Personal, Personalize, RunEvent, RunEvents, RunKind, RunRequest};
 use tokio::sync::{mpsc, watch};
@@ -25,10 +25,12 @@ use tokio::task::JoinHandle;
 use super::AssistLive;
 use super::runlog::RunLog;
 use crate::group::Group;
+use crate::people::notes::{EVERYONE, Note, prompt as notes_prompt};
 use crate::people::profile::{self, Heard as Recognition};
 use crate::people::recognizer::State as RecognizerState;
 use crate::people::{Decision, People, Speaker};
 use crate::settings::Mode;
+use crate::tools::notes::{RunNotes, switches as note_switches};
 use crate::tools::{Caller, DeviceTools, Surface, ToolKit};
 use crate::voice::{DeviceFacts, Input, LocalStart, RunId, RunSpawner, Snapshot};
 
@@ -84,6 +86,12 @@ impl ProdSpawner {
                 Reason::Internal,
             ));
         };
+        // The note tools' view of this request (ADR 0042): a typed question's
+        // words are known now; a spoken request's come after speech-to-text.
+        let notes = Arc::new(RunNotes::default());
+        if let RunKind::Typed(question) = &kind {
+            notes.hear(None, question);
+        }
         let tools = DeviceTools::new(
             &self.kit,
             self.inputs.clone(),
@@ -91,7 +99,8 @@ impl ProdSpawner {
             live.clone(),
             Surface::Run,
             Caller::Run(run),
-        );
+        )
+        .with_notes(notes.clone());
         let group = group_context(self.kit.group().map(|g| g.as_ref()));
         // A typed question runs with the owner's settings, with no person and
         // no extra instructions (ADR 0038).
@@ -107,12 +116,23 @@ impl ProdSpawner {
                 device: device.clone(),
                 group: group.clone(),
                 conversation_speaker,
+                notes: notes.clone(),
             }) as Arc<dyn Personalize>
         });
+        let everyone = self.people.notes_in(EVERYONE);
+        let section = notes_section(&live, &device, None, &everyone);
         Ok(RunRequest {
             kind,
             pipeline,
-            system: system_prompt(&live, &device, group, SystemTime::now(), None, None),
+            system: system_prompt(
+                &live,
+                &device,
+                group,
+                SystemTime::now(),
+                None,
+                None,
+                section.as_deref(),
+            ),
             history,
             // Speech services take the primary subtag only (`en`, not
             // `en-US`); the prompt keeps the whole tag.
@@ -166,8 +186,8 @@ impl RunSpawner for ProdSpawner {
 }
 
 /// The system prompt: the owner's text or the voice rules, the profile's
-/// extra instructions, then the context, which names the speaker when a
-/// person was recognized.
+/// extra instructions, the notes (ADR 0042), then the context, which names
+/// the speaker when a person was recognized.
 fn system_prompt(
     live: &AssistLive,
     device: &DeviceFacts,
@@ -175,12 +195,13 @@ fn system_prompt(
     now: SystemTime,
     extra: Option<&str>,
     speaker: Option<String>,
+    notes: Option<&str>,
 ) -> String {
     let (time, zone) = crate::clock::local_now(device.time_zone.as_deref(), now);
     prompt::system(
         live.prompt.as_deref(),
         extra,
-        None,
+        notes,
         &Context {
             time,
             zone,
@@ -191,6 +212,26 @@ fn system_prompt(
             speaker,
             web_search: live.web_search(),
         },
+    )
+}
+
+/// The notes section of the prompt (ADR 0042): a model brain gets it, with
+/// the person's notes when one is recognized and the notes for everyone. An
+/// agent keeps its own memory and gets none.
+fn notes_section(
+    live: &AssistLive,
+    device: &DeviceFacts,
+    person: Option<(&str, &[Note])>,
+    everyone: &[Note],
+) -> Option<String> {
+    if live.behaviour().delegation != Delegation::ToolLoop {
+        return None;
+    }
+    notes_prompt(
+        person,
+        everyone,
+        note_switches(live),
+        device.time_zone.as_deref(),
     )
 }
 
@@ -209,13 +250,15 @@ struct Profiled {
     group: Vec<GroupMember>,
     /// The id of the person the conversation belonged to when the run began.
     conversation_speaker: Option<String>,
+    /// The run's note state: who the request is, and what was said (ADR 0042).
+    notes: Arc<RunNotes>,
 }
 
 impl Personalize for Profiled {
     fn after_transcript<'a>(
         &'a self,
         kind: &'a RunKind,
-        _transcript: &'a str,
+        transcript: &'a str,
     ) -> BoxFuture<'a, Option<Personal>> {
         Box::pin(async move {
             // Takes what is there and marks the session decided, so a late
@@ -251,6 +294,24 @@ impl Personalize for Profiled {
                 Some(person) => (person.instructions.clone(), Some(person.name.clone())),
                 None => (self.people.everyone_else_instructions(), None),
             };
+            self.notes.hear(
+                choice
+                    .person
+                    .as_ref()
+                    .map(|person| (person.id.clone(), person.name.clone())),
+                transcript,
+            );
+            let everyone = self.people.notes_in(EVERYONE);
+            let mine = choice
+                .person
+                .as_ref()
+                .map(|person| (person.name.as_str(), self.people.notes_in(&person.id)));
+            let section = notes_section(
+                &self.live,
+                &self.device,
+                mine.as_ref().map(|(name, notes)| (*name, notes.as_slice())),
+                &everyone,
+            );
             let system = system_prompt(
                 &self.live,
                 &self.device,
@@ -258,6 +319,7 @@ impl Personalize for Profiled {
                 SystemTime::now(),
                 Some(&extra),
                 speaker,
+                section.as_deref(),
             );
             // Queued before the run's next event, so a reset comes before the
             // run's turn.
@@ -355,6 +417,7 @@ mod tests {
 
     use super::*;
     use crate::leds::LedState;
+    use crate::people::notes::{EVERYONE, NoteEdit, Source};
     use crate::people::{Outcome, Paths, PersonEdit, Run};
     use crate::settings::{Mode, Settings};
     use crate::voice::{ApiCommand, ApiReply, Brain, Defaults, LocalOptions, Options, Shared};
@@ -1059,9 +1122,103 @@ mod tests {
                 SystemTime::UNIX_EPOCH,
                 None,
                 None,
+                None,
             )
         };
         assert!(prompt(&live(PresetId::Anthropic, Some(true))).contains(prompt::NAME_THE_SOURCE));
         assert!(!prompt(&live(PresetId::OpenAi, Some(true))).contains(prompt::NAME_THE_SOURCE));
+    }
+
+    #[tokio::test]
+    async fn a_recognized_person_gets_their_notes_then_everyones() {
+        let chat = FakeChat::answering("Hi.");
+        let mut sat = Satellite::start(pipeline(
+            Heard::Text("Hello?"),
+            chat.clone(),
+            PresetId::OpenAi,
+        ))
+        .await;
+        let anna = person(&sat, "Anna", "");
+        let ben = person(&sat, "Ben", "");
+        for (list, text) in [
+            (anna.as_str(), "my key is in the blue pot"),
+            (ben.as_str(), "Ben's key is under the mat"),
+            (EVERYONE, "the bins go out on Tuesday"),
+        ] {
+            sat.people
+                .set_note(NoteEdit {
+                    id: None,
+                    revision: None,
+                    list: list.into(),
+                    text: text.into(),
+                    source: Source::Voice,
+                })
+                .unwrap();
+        }
+
+        spoken(&mut sat, |sat| recognized(sat, &anna, "Anna")).await;
+
+        let asked = chat.asked();
+        let system = &asked[0].system;
+        let anna_at = system
+            .find("Notes Anna asked to keep:\n- n1 (")
+            .unwrap_or_else(|| panic!("{system}"));
+        let everyone_at = system
+            .find("Notes for everyone:\n- n3 (")
+            .unwrap_or_else(|| panic!("{system}"));
+        assert!(anna_at < everyone_at, "{system}");
+        assert!(
+            everyone_at < system.find("Local time:").unwrap(),
+            "{system}"
+        );
+        assert!(system.contains("my key is in the blue pot"), "{system}");
+        assert!(!system.contains("Ben's key"), "{system}");
+    }
+
+    #[tokio::test]
+    async fn a_typed_question_gets_the_notes_for_everyone_and_an_agent_none() {
+        let chat = FakeChat::answering("Done.");
+        let mut sat = Satellite::start(pipeline(
+            Heard::Text("unused"),
+            chat.clone(),
+            PresetId::OpenAi,
+        ))
+        .await;
+        sat.people
+            .set_note(NoteEdit {
+                id: None,
+                revision: None,
+                list: EVERYONE.into(),
+                text: "the bins go out on Tuesday".into(),
+                source: Source::Dashboard,
+            })
+            .unwrap();
+        sat.ask("When do the bins go out?").await;
+        let system = &chat.asked()[0].system;
+        assert!(system.contains("Notes for everyone:\n- n1 ("), "{system}");
+        assert!(!system.contains("asked to keep"), "{system}");
+
+        let chat = FakeChat::answering("Done.");
+        let mut sat = Satellite::start(pipeline(
+            Heard::Text("unused"),
+            chat.clone(),
+            PresetId::Hermes,
+        ))
+        .await;
+        sat.people
+            .set_note(NoteEdit {
+                id: None,
+                revision: None,
+                list: EVERYONE.into(),
+                text: "the bins go out on Tuesday".into(),
+                source: Source::Dashboard,
+            })
+            .unwrap();
+        sat.ask("When do the bins go out?").await;
+        let system = &chat.asked()[0].system;
+        assert!(
+            !system.contains("Notes"),
+            "an agent keeps its own memory: {system}"
+        );
     }
 }

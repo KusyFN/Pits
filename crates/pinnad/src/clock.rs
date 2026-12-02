@@ -27,6 +27,14 @@ pub fn local_now(zone: Option<&str>, now: SystemTime) -> (String, String) {
     (speak(&tz, now), label)
 }
 
+/// The local date of `now` in `zone`, as `2026-11-17`: the day a note was
+/// saved, as the notes show it.
+pub fn local_date(zone: Option<&str>, now: SystemTime) -> String {
+    let (tz, _) = resolve(zone);
+    let ts = Timestamp::try_from(now).unwrap_or(Timestamp::UNIX_EPOCH);
+    ts.to_zoned(tz).strftime("%Y-%m-%d").to_string()
+}
+
 /// The time zone and the label to show for a setting value.
 pub(crate) fn resolve(zone: Option<&str>) -> (TimeZone, String) {
     let name = zone.map(str::trim).filter(|name| !name.is_empty());
@@ -79,6 +87,11 @@ mod tests {
         let (time, zone) = local_now(None, tuesday());
         assert_eq!(time, "Tuesday 17 November 2026, 14:03");
         assert_eq!(zone, "UTC");
+    }
+
+    #[test]
+    fn a_date_is_the_local_day_in_the_zone() {
+        assert_eq!(local_date(None, tuesday()), "2026-11-17");
     }
 
     #[test]

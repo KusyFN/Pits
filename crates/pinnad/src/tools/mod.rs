@@ -14,6 +14,7 @@
 mod device;
 mod http;
 pub mod message;
+pub mod notes;
 pub mod radio;
 mod remote;
 mod update;
@@ -33,10 +34,12 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::group::Group;
 use crate::leds::LightEffect;
 use crate::metrics::{Counters, Via};
+use crate::people::People;
 use crate::standalone::{AssistLive, OwnerMcp};
 use crate::updates::Updater;
 use crate::voice::{ApiCommand, Input, RunId, Snapshot};
 use device::Op;
+use notes::RunNotes;
 use radio::RadioBrowser;
 use remote::Target;
 use weather::OpenMeteo;
@@ -549,6 +552,50 @@ static TOOLS: &[Tool] = &[
         op: Op::CancelTimer,
     },
     Tool {
+        name: notes::SAVE,
+        topic: Topic::Information,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "Keep a note when the person asks you to remember something, in their own words. Say what was saved and in whose notes.",
+        params: &[
+            Param {
+                name: "text",
+                kind: Kind::Text,
+                required: true,
+                about: "What to remember, in the person's own words, at most 200 characters.",
+            },
+            Param {
+                name: "for",
+                kind: Kind::Choice(&["me", "everyone"]),
+                required: false,
+                about: "me for something about the person speaking, everyone for something about the home that anyone may ask about. Me is the default.",
+            },
+            Param {
+                name: "replaces",
+                kind: Kind::Text,
+                required: false,
+                about: "The id of a note to replace, when the person corrects it.",
+            },
+        ],
+        op: Op::SaveNote,
+    },
+    Tool {
+        name: notes::FORGET,
+        topic: Topic::Information,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "Remove a note the person asks you to forget. Say what was removed and whose note it was.",
+        params: &[Param {
+            name: "id",
+            kind: Kind::Text,
+            required: true,
+            about: "The note's id, such as n4.",
+        }],
+        op: Op::ForgetNote,
+    },
+    Tool {
         name: "time",
         topic: Topic::Information,
         reach: Reach::Both,
@@ -780,6 +827,9 @@ pub struct DeviceTools {
     kit: ToolKit,
     /// How long a call may take; none without it.
     within: Option<Duration>,
+    /// The run's person and words, and the round's order (ADR 0042); only a
+    /// standalone run's tools have them.
+    notes: Option<Arc<RunNotes>>,
 }
 
 /// What every [`DeviceTools`] shares, built once: the network tools' HTTP
@@ -793,6 +843,8 @@ pub struct ToolKit {
     /// What the update tools use; without one they answer with an error.
     updater: Option<Arc<Updater>>,
     group: Option<Arc<Group>>,
+    /// The people and their notes, for the note tools.
+    people: Option<Arc<People>>,
 }
 
 impl ToolKit {
@@ -803,7 +855,18 @@ impl ToolKit {
             counters,
             updater: None,
             group: None,
+            people: None,
         }
+    }
+
+    /// The people the note tools keep their notes with (ADR 0042).
+    pub fn with_people(mut self, people: Arc<People>) -> Self {
+        self.people = Some(people);
+        self
+    }
+
+    pub fn people(&self) -> Option<&Arc<People>> {
+        self.people.as_ref()
     }
 
     /// The counters the tools count in, for the standalone run's other records.
@@ -853,6 +916,7 @@ impl DeviceTools {
             caller,
             kit: kit.clone(),
             within: None,
+            notes: None,
         }
     }
 
@@ -860,6 +924,15 @@ impl DeviceTools {
     /// still take effect.
     pub fn within(mut self, limit: Duration) -> Self {
         self.within = Some(limit);
+        self
+    }
+
+    /// The run's note state (ADR 0042), for the note tools and the round
+    /// rule. Only a standalone run's tools take it.
+    pub fn with_notes(mut self, notes: Arc<RunNotes>) -> Self {
+        if self.surface == Surface::Run {
+            self.notes = Some(notes);
+        }
         self
     }
 
@@ -988,9 +1061,20 @@ impl ToolSet for DeviceTools {
         })
     }
 
+    fn round_done(&self) {
+        if let Some(notes) = &self.notes {
+            notes.round_done();
+        }
+    }
+
     fn call<'a>(&'a self, name: &'a str, args: Value) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
             let started = Instant::now();
+            if let Some(notes) = &self.notes
+                && !notes::is_note_tool(name)
+            {
+                notes.tool_ran();
+            }
             let dispatched = self.dispatch(name, args);
             let (output, server) = match self.within {
                 None => dispatched.await,
@@ -1188,6 +1272,8 @@ mod tests {
 
     use super::*;
     use crate::leds::LedState;
+    use crate::people::notes::{EVERYONE, NoteEdit, Source};
+    use crate::people::{Paths, People, PersonEdit};
     use crate::settings::{Mode, Settings};
     use crate::updates::UpdateChannel;
     use crate::voice::{Brain, Defaults, Options};
@@ -2374,5 +2460,337 @@ mod tests {
         ] {
             assert!(text.lines().any(|l| l == line), "no {line:?} in\n{text}");
         }
+    }
+
+    /// A standalone run's tools over a people store with `names` as people
+    /// p1, p2, ..., and the words the request says. `person` picks the
+    /// person the request runs as.
+    struct RunRig {
+        tools: DeviceTools,
+        people: Arc<People>,
+        counters: crate::metrics::Counters,
+        _dir: tempfile::TempDir,
+    }
+
+    fn run_rig(
+        switches: &[(&str, bool)],
+        names: &[&str],
+        person: Option<usize>,
+        said: &str,
+    ) -> RunRig {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::beside(&dir.path().join("settings.toml"));
+        let people = People::open(&paths, "/nonexistent/speaker.onnx".into());
+        let mut who = Vec::new();
+        for name in names {
+            let saved = people
+                .set_person(PersonEdit {
+                    id: None,
+                    revision: 0,
+                    name: (*name).into(),
+                    instructions: String::new(),
+                })
+                .unwrap();
+            who.push((saved.id, saved.name));
+        }
+        let counters = crate::metrics::Counters::default();
+        let kit = ToolKit::new(counters.clone()).with_people(people.clone());
+        let notes = Arc::new(RunNotes::default());
+        notes.hear(person.map(|i| who[i].clone()), said);
+        let (inputs, _rx) = mpsc::channel(64);
+        let status = watch::channel(Snapshot::default()).1;
+        let tools = DeviceTools::new(
+            &kit,
+            inputs,
+            status,
+            live(switches),
+            Surface::Run,
+            Caller::Run(RunId(1)),
+        )
+        .with_notes(notes);
+        RunRig {
+            tools,
+            people,
+            counters,
+            _dir: dir,
+        }
+    }
+
+    const ORDER: &str = "Notes change only on what the person says, before other tools answer. Ask them to say it again.";
+    const WORDS: &str = "A note uses only words the person said in this request. Save their words as they said them.";
+
+    #[tokio::test]
+    async fn save_note_keeps_what_the_person_asked_for_in_their_own_list() {
+        let rig = run_rig(
+            &[],
+            &["Anna"],
+            Some(0),
+            "Remember that my key is in the blue pot",
+        );
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(
+            out.text,
+            "Saved to Anna's notes (n1): my key is in the blue pot."
+        );
+        let saved = rig.people.notes_in("p1");
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].source, Source::Voice);
+        assert_eq!(saved[0].text, "my key is in the blue pot");
+    }
+
+    #[tokio::test]
+    async fn for_everyone_saves_to_the_notes_for_everyone() {
+        let rig = run_rig(
+            &[],
+            &["Anna"],
+            Some(0),
+            "Remember the bins go out on Tuesday, for everyone",
+        );
+        let out = rig
+            .tools
+            .call(
+                notes::SAVE,
+                json!({"text": "the bins go out on Tuesday", "for": "everyone"}),
+            )
+            .await;
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(
+            out.text,
+            "Saved to the notes for everyone (n1): the bins go out on Tuesday."
+        );
+        assert_eq!(rig.people.notes_in(EVERYONE).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_typed_question_saves_for_everyone() {
+        let rig = run_rig(&[], &["Anna"], None, "Remember the bins go out on Tuesday");
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "the bins go out on Tuesday"}))
+            .await;
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(rig.people.notes_in(EVERYONE).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_correction_replaces_the_note_it_names() {
+        let rig = run_rig(
+            &[],
+            &["Anna"],
+            Some(0),
+            "Remember my key is in the blue pot. No, the green pot",
+        );
+        rig.tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        let out = rig
+            .tools
+            .call(
+                notes::SAVE,
+                json!({"text": "my key is in the green pot", "replaces": "n1"}),
+            )
+            .await;
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(
+            out.text,
+            "Replaced n1 in Anna's notes: my key is in the green pot."
+        );
+        let saved = rig.people.notes_in("p1");
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].text, "my key is in the green pot");
+    }
+
+    #[tokio::test]
+    async fn forget_reaches_only_the_notes_the_request_can_see() {
+        let rig = run_rig(
+            &[],
+            &["Anna", "Ben"],
+            Some(0),
+            "Remember my key is in the blue pot",
+        );
+        rig.people
+            .set_note(NoteEdit {
+                id: None,
+                revision: None,
+                list: "p2".into(),
+                text: "Ben's key is under the mat".into(),
+                source: Source::Voice,
+            })
+            .unwrap();
+        rig.tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        let hidden = rig.tools.call(notes::FORGET, json!({"id": "n1"})).await;
+        assert!(hidden.is_error);
+        assert_eq!(
+            hidden.text,
+            "There is no note n1 in the notes this request can see."
+        );
+        assert_eq!(rig.people.notes_in("p2").len(), 1);
+        let out = rig.tools.call(notes::FORGET, json!({"id": "n2"})).await;
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(
+            out.text,
+            "Removed from Anna's notes (n2): my key is in the blue pot."
+        );
+        assert!(rig.people.notes_in("p1").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_round_rule_lets_a_round_mix_the_calls_and_refuses_the_next() {
+        let said = "Remember my key is in the blue pot, and what time is it";
+        // The other tool first, then the note, in one round.
+        let rig = run_rig(&[], &["Anna"], Some(0), said);
+        rig.tools.call("time", json!({})).await;
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        assert!(!out.is_error, "{}", out.text);
+        rig.tools.round_done();
+        let next = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        assert!(next.is_error);
+        assert_eq!(next.text, ORDER);
+        let forgot = rig.tools.call(notes::FORGET, json!({"id": "n1"})).await;
+        assert_eq!(forgot.text, ORDER);
+        assert_eq!(rig.people.notes_in("p1").len(), 1);
+        assert!(
+            rig.counters
+                .notes_refused_text()
+                .contains("pinna_notes_refused_total{reason=\"order\"} 2"),
+            "{}",
+            rig.counters.notes_refused_text()
+        );
+
+        // The note first, then the other tool, in one round: both allowed.
+        let rig = run_rig(&[], &["Anna"], Some(0), said);
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        assert!(!out.is_error, "{}", out.text);
+        rig.tools.call("time", json!({})).await;
+        rig.tools.round_done();
+        assert_eq!(rig.people.notes_in("p1").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_switched_off_note_tool_refuses() {
+        let rig = run_rig(
+            &[(notes::SAVE, false)],
+            &["Anna"],
+            Some(0),
+            "Remember my key is in the blue pot",
+        );
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        assert!(out.is_error);
+        assert_eq!(
+            out.text,
+            "The owner switched save_note off under Assistant."
+        );
+        assert!(rig.people.notes_in("p1").is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_note_tools_are_offered_to_the_brain_and_not_to_mcp() {
+        let rig = run_rig(&[], &["Anna"], Some(0), "x");
+        let brain = names(&rig.tools).await;
+        assert!(brain.contains(&notes::SAVE.to_owned()), "{brain:?}");
+        assert!(brain.contains(&notes::FORGET.to_owned()), "{brain:?}");
+        let (mcp, _rx) = bare(Surface::Mcp, Caller::Mcp);
+        let mcp = names(&mcp).await;
+        assert!(!mcp.iter().any(|n| n.ends_with("_note")), "{mcp:?}");
+    }
+
+    #[tokio::test]
+    async fn a_note_with_words_nobody_said_is_refused_and_counted() {
+        let rig = run_rig(
+            &[],
+            &["Anna"],
+            Some(0),
+            "Remember my key is in the blue pot",
+        );
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the red pot"}))
+            .await;
+        assert!(out.is_error);
+        assert_eq!(out.text, WORDS);
+        let empty = rig.tools.call(notes::SAVE, json!({"text": "   "})).await;
+        assert_eq!(empty.text, WORDS);
+        assert!(
+            rig.counters
+                .notes_refused_text()
+                .contains("pinna_notes_refused_total{reason=\"words\"} 2"),
+            "{}",
+            rig.counters.notes_refused_text()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_note_over_two_hundred_characters_is_refused() {
+        let long = "a ".repeat(101);
+        let rig = run_rig(&[], &["Anna"], Some(0), &long);
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": long.trim()}))
+            .await;
+        assert!(out.is_error);
+        assert_eq!(
+            out.text,
+            "A note has at most 200 characters. Save a shorter one."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_full_list_refuses_and_offers_to_replace_or_forget() {
+        let rig = run_rig(&[], &["Anna"], None, "the bins go out on Tuesday");
+        for n in 0..25 {
+            rig.people
+                .set_note(NoteEdit {
+                    id: None,
+                    revision: None,
+                    list: EVERYONE.into(),
+                    text: format!("fact {n}"),
+                    source: Source::Dashboard,
+                })
+                .unwrap();
+        }
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "the bins go out on Tuesday"}))
+            .await;
+        assert!(out.is_error);
+        assert_eq!(
+            out.text,
+            "The notes for everyone are full: 25 notes. Offer to replace or forget one of them."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_replacement_or_a_forget_names_a_note_the_request_can_see() {
+        let rig = run_rig(&[], &["Anna"], None, "the bins go out on Tuesday");
+        let out = rig
+            .tools
+            .call(
+                notes::SAVE,
+                json!({"text": "the bins go out on Tuesday", "replaces": "n9"}),
+            )
+            .await;
+        assert!(out.is_error);
+        assert_eq!(
+            out.text,
+            "There is no note n9 in the notes this request can see."
+        );
     }
 }

@@ -1,10 +1,12 @@
 <!-- The journal, newest at the bottom. The log fills the window (App.svelte) and
      is the only thing that scrolls; it follows the newest line while it is
-     scrolled to the bottom. -->
+     scrolled to the bottom. It opens with the newest lines and loads older ones
+     as the reader scrolls up. Filter and Warnings and errors search the whole
+     journal on the satellite. -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
 
-  import type { GetUpdatesResponse } from "../gen/pinna/v1/device_pb.ts";
+  import type { GetUpdatesResponse, LogLine } from "../gen/pinna/v1/device_pb.ts";
   import { copyText } from "../lib/copy.ts";
   import { client, device, errorSentence } from "../lib/device.svelte.ts";
   import Icon from "../lib/Icon.svelte";
@@ -12,57 +14,198 @@
   import { toasts } from "../lib/toast.svelte.ts";
   import { wifi } from "../lib/wifi.svelte.ts";
 
-  type Line = { key: number; time: string; level: string; message: string };
-  const MAX = 2000;
+  type Line = { key: number; cursor: string; day: string; time: string; level: string; message: string };
+  /** What a search looks for: text in the level or message, and only warnings and errors. */
+  type Filter = { text: string; problems: boolean };
+  /**
+   * The lines of the whole log, or of one search, oldest first. Older lines
+   * load from `before`, the cursor of the oldest line read, until `done`.
+   */
+  type View = {
+    filter: Filter;
+    lines: Line[];
+    before: string;
+    done: boolean;
+    loading: AbortController | null;
+    error: string | null;
+    /** The view follows the newest line. */
+    follow: boolean;
+    /** Where the reader left the whole log for a search. */
+    top: number;
+  };
+
+  /** The lines a page asks for. */
+  const PAGE = 200;
+  /** The lines a view keeps while it follows the newest; scrolling up loads the rest again. */
+  const MAX = 1000;
   /** How close to the bottom still counts as at the bottom, in pixels. */
   const SLACK = 24;
+  /** How close to the top the next older page loads, in pixels. */
+  const AHEAD = 800;
 
-  let lines = $state<Line[]>([]);
+  const view = (filter: Filter): View => ({
+    filter,
+    lines: [],
+    before: "",
+    done: false,
+    loading: null,
+    error: null,
+    follow: true,
+    top: 0,
+  });
+
+  /** The whole log. Open an issue copies it, whatever the filter. */
+  const all = $state(view({ text: "", problems: false }));
+  /** The search, while Filter has text or Warnings and errors is on. */
+  let found = $state<View | null>(null);
+  const current = $derived(found ?? all);
+
+  /** The stream of new lines failed, or the first page didn't load. */
   let error = $state<string | null>(null);
   let connected = $state(false);
   let onlyProblems = $state(false);
   let query = $state("");
-  let follow = $state(true);
   /** The log is longer than its box. */
   let scrollable = $state(false);
   let box = $state<HTMLElement>();
   let updates = $state<GetUpdatesResponse | null>(null);
   let key = 0;
+  /** The first page of the whole log is in; until then it loads only from the stream's loop. */
+  let ready = false;
 
-  const time = (ms: number) =>
-    new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const text = (l: Line) => `${l.time} ${l.level.padEnd(5)} ${l.message}`;
+  const two = (n: number) => String(n).padStart(2, "0");
+  /** The local date, such as 2026-12-01. */
+  const dayOf = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+  const dayName = (day: string) =>
+    new Date(`${day}T12:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  function line(l: LogLine): Line {
+    const d = new Date(Number(l.unixMs));
+    return {
+      key: key++,
+      cursor: l.cursor,
+      day: dayOf(d),
+      time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+      level: l.level,
+      message: l.message,
+    };
+  }
+  // A line from another day carries its date, so a search's lines say when.
+  const text = (l: Line, today = dayOf(new Date())) =>
+    `${l.day === today ? "" : `${l.day} `}${l.time} ${l.level.padEnd(5)} ${l.message}`;
+  const texts = (lines: Line[]) => {
+    const today = dayOf(new Date());
+    return lines.map((l) => text(l, today));
+  };
 
-  // Follow the journal while the page is open; start again (with the backlog) after a break.
+  // As pinnad matches a page (crates/pinnad/src/logs.rs), for the new lines.
+  const matches = (l: Line, f: Filter) =>
+    (!f.problems || l.level === "WARN" || l.level === "ERROR") &&
+    (!f.text || `${l.level} ${l.message}`.toLowerCase().includes(f.text.toLowerCase()));
+
+  /** A new line, at the bottom of the whole log and of a search it matches. */
+  function add(l: Line) {
+    for (const v of [all, found]) {
+      if (!v || !matches(l, v.filter)) continue;
+      v.lines.push(l);
+      if (v.follow && v.lines.length > MAX) {
+        v.lines.splice(0, v.lines.length - MAX);
+        // An older page on its way would leave a gap above the lines kept.
+        v.loading?.abort();
+        v.loading = null;
+        v.before = v.lines[0].cursor;
+        v.done = false;
+      }
+    }
+  }
+
+  /** Loads the page above a view's oldest line, keeping what the reader sees in place. */
+  async function older(v: View) {
+    if (v.loading || v.done) return;
+    const abort = new AbortController();
+    v.loading = abort;
+    v.error = null;
+    try {
+      const res = await client.listLogs(
+        { before: v.before, limit: PAGE, query: v.filter.text, onlyProblems: v.filter.problems },
+        { signal: abort.signal, timeoutMs: 15_000 },
+      );
+      if (abort.signal.aborted) return;
+      // A first page can hold lines that the stream added while it loaded.
+      const held = new Set(v.lines.map((l) => l.cursor));
+      const page = res.lines.filter((l) => !held.has(l.cursor)).map(line);
+      const shown = v === current && box ? box : null;
+      const fromEnd = shown ? shown.scrollHeight - shown.scrollTop : 0;
+      v.lines.unshift(...page);
+      v.before = res.next;
+      v.done = !res.next;
+      v.loading = null;
+      await tick();
+      if (shown && v === current) {
+        if (v.follow) toEnd();
+        else place(shown.scrollHeight - fromEnd);
+        scrollable = shown.scrollHeight > shown.clientHeight;
+      }
+      more();
+    } catch (e) {
+      if (abort.signal.aborted) return;
+      v.error = errorSentence(e);
+    } finally {
+      if (v.loading === abort) v.loading = null;
+    }
+  }
+
+  /**
+   * Loads older lines while the top of the log is near: as the reader scrolls
+   * up, and until the lines fill the box. A search that finds little reads on
+   * through the journal this way.
+   */
+  function more() {
+    const v = current;
+    if (!box || v.loading || v.done || v.error || (v === all && !ready)) return;
+    if (box.scrollTop < AHEAD) void older(v);
+  }
+
+  // Load the newest page, then follow the journal from its newest line while the
+  // page is open. After a break, go on after the last line received.
   $effect(() => {
     const abort = new AbortController();
-    (async () => {
+    // The loop reads and writes the views: they mustn't start it again.
+    void untrack(async () => {
+      let after: string | null = null;
       while (!abort.signal.aborted) {
         try {
-          let first = true;
-          for await (const res of client.watchLogs({}, { signal: abort.signal })) {
-            const l = res.line;
-            if (!l) continue;
-            const line = { key: key++, time: time(Number(l.unixMs)), level: l.level, message: l.message };
-            if (first) {
-              // A new connection sends the backlog again: replace, don't append.
-              lines = [];
-              first = false;
-              connected = true;
-              error = null;
-            }
-            lines.push(line);
-            if (lines.length > MAX) lines.splice(0, lines.length - MAX);
+          if (after === null) {
+            await older(all);
+            if (abort.signal.aborted) return;
+            if (all.error) throw new Error(all.error);
+            // With no line shown, from where the first page stopped reading.
+            after = all.lines.at(-1)?.cursor ?? all.before;
+            ready = true;
+            void tick().then(more);
+          }
+          connected = true;
+          error = null;
+          for await (const res of client.watchLogs({ after }, { signal: abort.signal })) {
+            if (!res.line) continue;
+            if (res.line.cursor) after = res.line.cursor;
+            add(line(res.line));
           }
         } catch (e) {
           if (abort.signal.aborted) return;
-          error = errorSentence(e);
+          error = all.error ?? errorSentence(e);
+          all.error = null;
         }
         connected = false;
         await new Promise((r) => setTimeout(r, 3000));
       }
-    })();
-    return () => abort.abort();
+    });
+    return () => {
+      abort.abort();
+      untrack(() => {
+        all.loading?.abort();
+        found?.loading?.abort();
+      });
+    };
   });
 
   // The running slot, for Open an issue; it changes only with a restart.
@@ -74,18 +217,36 @@
     );
   });
 
-  const needle = $derived(query.trim().toLowerCase());
-  // What the filter searches: the line as shown, without the level's padding.
-  const haystack = (l: Line) => `${l.time} ${l.level} ${l.message}`.toLowerCase();
-  const shown = $derived(
-    lines.filter(
-      (l) => (!onlyProblems || l.level === "WARN" || l.level === "ERROR") && (!needle || haystack(l).includes(needle)),
-    ),
-  );
+  // Typing searches after a pause; the switch searches at once.
+  $effect(() => {
+    const f = { text: query.trim(), problems: onlyProblems };
+    const typed = untrack(() => f.text !== current.filter.text);
+    const timer = setTimeout(() => search(f), typed ? 300 : 0);
+    return () => clearTimeout(timer);
+  });
+
+  /** Shows the whole log, or a new search from its newest match. */
+  function search(f: Filter) {
+    const was = current.filter;
+    if (f.text === was.text && f.problems === was.problems) return;
+    found?.loading?.abort();
+    if (!found && box) all.top = box.scrollTop;
+    found = f.text || f.problems ? view(f) : null;
+    void tick().then(() => {
+      if (!box) return;
+      if (current.follow) toEnd();
+      else place(current.top);
+      scrollable = box.scrollHeight > box.clientHeight;
+      more();
+    });
+  }
+
   const empty = $derived.by(() => {
-    if (!lines.length) return connected ? "No log lines yet." : error ? "The log didn't load." : "Loading the log…";
-    const what = onlyProblems ? "No warnings or errors" : "No lines";
-    return needle ? `${what} match “${query.trim()}”.` : `${what}.`;
+    const v = current;
+    if (v === all) return v.done ? "No log lines yet." : error ? "The log didn't load." : "Loading the log…";
+    if (!v.done) return "Searching the log…";
+    const what = v.filter.problems ? "No warnings or errors" : "No lines";
+    return v.filter.text ? `${what} match “${v.filter.text}”.` : `${what}.`;
   });
 
   function atEnd(b: HTMLElement) {
@@ -93,8 +254,7 @@
   }
 
   // Where this page last put the log. A scroll event at that position isn't the
-  // reader's: it reports the page's own move, or the browser keeping the log
-  // in range as a filter shortens it.
+  // reader's: it reports the page's own move.
   let placed = -1;
   function place(top: number) {
     if (!box) return;
@@ -103,40 +263,13 @@
   }
   const toEnd = () => box && place(box.scrollHeight);
 
-  // A filter changes the lines, not whether the log follows. While it doesn't,
-  // the line the reader last scrolled to the top stays there, or the next one
-  // the filter shows. It is kept until they scroll again, so a filter whose few
-  // lines can't be scrolled there doesn't lose it.
-  let anchor: { key: number; offset: number } | null = null;
-  let restore = false;
-  $effect.pre(() => {
-    void onlyProblems;
-    void needle;
-    untrack(() => {
-      if (!box || follow) return;
-      restore = true;
-      if (anchor && placed !== -1) return;
-      const top = box.getBoundingClientRect().top;
-      for (const el of box.querySelectorAll<HTMLElement>(".line")) {
-        const r = el.getBoundingClientRect();
-        if (r.bottom > top) return void (anchor = { key: Number(el.dataset.key), offset: r.top - top });
-      }
-    });
-  });
-
   // Keep the newest line in view while following.
   $effect(() => {
-    void shown;
+    void current.lines.length;
+    void current.lines.at(-1);
     tick().then(() => {
       if (!box) return;
-      if (follow) toEnd();
-      else if (restore && anchor) {
-        const { key, offset } = anchor;
-        restore = false;
-        const el = [...box.querySelectorAll<HTMLElement>(".line")].find((e) => Number(e.dataset.key) >= key);
-        if (el) place(box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - offset);
-        else toEnd();
-      }
+      if (current.follow) toEnd();
       scrollable = box.scrollHeight > box.clientHeight;
     });
   });
@@ -145,36 +278,46 @@
   $effect(() => {
     if (!box) return;
     const watch = new ResizeObserver(() => {
-      if (follow) toEnd();
+      if (current.follow) toEnd();
       if (box) scrollable = box.scrollHeight > box.clientHeight;
+      more();
     });
     watch.observe(box);
     // The web fonts rewrap the lines without resizing the box: on a phone the
     // newest line was left half below the bottom after a reload.
     void document.fonts?.ready.then(() => {
-      if (follow) toEnd();
+      if (current.follow) toEnd();
     });
     return () => watch.disconnect();
   });
 
   function scrolled() {
-    if (!box || box.scrollTop === placed) return;
-    placed = -1;
-    const end = atEnd(box);
-    if (follow !== end) follow = end;
+    if (!box) return;
+    if (box.scrollTop !== placed) {
+      placed = -1;
+      const end = atEnd(box);
+      if (current.follow !== end) current.follow = end;
+    }
+    more();
   }
 
   function newest() {
-    follow = true;
+    current.follow = true;
     toEnd();
     // The button goes away: keep the keyboard on the log, not on the page.
     box?.focus();
   }
 
+  function retry() {
+    current.error = null;
+    void older(current);
+  }
+
   const count = (n: number) => `${n} ${n === 1 ? "line" : "lines"}`;
 
   async function copy() {
-    if (await copyText(shown.map(text).join("\n"))) toasts.show(`Copied ${count(shown.length)}`);
+    const lines = current.lines;
+    if (await copyText(texts(lines).join("\n"))) toasts.show(`Copied ${count(lines.length)}`);
     else toasts.show("This browser didn't copy the lines. Select Download instead.", "danger");
   }
 
@@ -184,18 +327,18 @@
   // GitHub sign-in can replace it) or the browser didn't copy it.
   type Handed = { state: "copying" | "copied" | "failed" | "empty"; markdown: string; kept: number; total: number };
   let handed = $state<Handed | null>(null);
-  const loading = $derived(!lines.length && !error);
+  const loading = $derived(!all.lines.length && !error);
   const issueHref = $derived(device.status ? issueUrl(satelliteDetails(device.status, updates)) : undefined);
 
   // Every line the page holds, whatever the filter: the reader of the issue
   // needs the context.
   function block(): Omit<Handed, "state"> {
     const names = [...(wifi.saved ?? []).map((w) => w.ssid), wifi.trial?.ssid, wifi.last?.ssid, wifi.lost];
-    const { markdown, kept } = logBlock(lines.map(text), {
+    const { markdown, kept } = logBlock(texts(all.lines), {
       wifi: names.filter((n): n is string => !!n),
       ownMac: device.status?.mac,
     });
-    return { markdown, kept, total: lines.length };
+    return { markdown, kept, total: all.lines.length };
   }
 
   async function handOver() {
@@ -215,7 +358,7 @@
   }
 
   function download() {
-    const blob = new Blob([shown.map(text).join("\n") + "\n"], { type: "text/plain" });
+    const blob = new Blob([texts(current.lines).join("\n") + "\n"], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     // Local time, as the lines show it.
@@ -237,8 +380,8 @@
   <input
     class="pn-input filter"
     type="search"
-    placeholder="Filter"
-    aria-label="Filter lines"
+    placeholder="Search"
+    aria-label="Search the log"
     autocomplete="off"
     spellcheck="false"
     bind:value={query}
@@ -249,7 +392,7 @@
       type="button"
       aria-label="Copy"
       title="Copy the lines shown"
-      disabled={!shown.length}
+      disabled={!current.lines.length}
       onclick={copy}
     >
       <Icon name="copy" />
@@ -259,7 +402,7 @@
       type="button"
       aria-label="Download"
       title="Download the lines shown as a text file"
-      disabled={!shown.length}
+      disabled={!current.lines.length}
       onclick={download}
     >
       <Icon name="download" />
@@ -331,19 +474,34 @@
   <!-- Focusable so the keyboard can scroll it (a scrollable region must be reachable). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="log" bind:this={box} onscroll={scrolled} tabindex="0" role="log" aria-label="Log lines">
-    {#each shown as l (l.key)}
+    {#if current.error}
+      <div class="older">
+        <p class="pn-field-error" role="alert"><Icon name="alert" />{current.error}</p>
+        <button class="pn-btn pn-btn-sm" type="button" onclick={retry}>Try again</button>
+      </div>
+    {:else if current.lines.length && (current.loading || current.done)}
+      <p class="older">
+        {#if current.loading}{current === all ? "Loading older lines…" : "Searching older lines…"}
+        {:else}{current === all ? "The log starts here." : "Searched the whole log."}{/if}
+      </p>
+    {/if}
+    {#each current.lines as l, i (l.key)}
+      <!-- The date heads each day's lines; today's only below an earlier day. -->
+      {#if i ? l.day !== current.lines[i - 1].day : l.day !== dayOf(new Date())}
+        <p class="day">{dayName(l.day)}</p>
+      {/if}
       <!-- Most lines are INFO: only the others name their level. -->
-      <div class="line" data-level={l.level} data-key={l.key}>
+      <div class="line" data-level={l.level}>
         <span class="time">{l.time}</span>
         <span class="msg"
           >{#if l.level !== "INFO"}<span class="level">{l.level}</span>{" "}{/if}{l.message}</span
         >
       </div>
     {:else}
-      <p class="empty">{empty}</p>
+      {#if !current.error}<p class="empty">{empty}</p>{/if}
     {/each}
   </div>
-  {#if !follow && scrollable}
+  {#if !current.follow && scrollable}
     <button class="pn-btn pn-btn-sm newest" type="button" onclick={newest}>
       <Icon name="chevron-down" />Newest
     </button>
@@ -468,6 +626,27 @@
   .msg {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .older,
+  .day {
+    margin: 0;
+    padding: 0 var(--space-4);
+    color: var(--ink-muted);
+    font-family: var(--font-text);
+  }
+  .older .pn-field-error {
+    margin: 0;
+  }
+  .older {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+  .day {
+    padding-top: var(--space-2);
+    font-weight: 600;
   }
   .empty {
     margin: 0;

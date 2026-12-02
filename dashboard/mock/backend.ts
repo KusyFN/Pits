@@ -285,6 +285,33 @@ const AGAIN: [string, string, string][] = [
   ["INFO", "pinnad::updates", "update check: no new release"],
 ];
 
+// The journal: the backlog over and over, a line every 7 seconds for the last
+// six hours, then a new line every 5 seconds while the mock runs. A line's
+// cursor is its index. The first lines are the start, which a search finds
+// only at the end of the journal.
+type Entry = { unixMs: bigint; level: string; target: string; message: string; cursor: string };
+const journal: Entry[] = [];
+{
+  const start = Date.now() - 3000 * 7_000;
+  const first: [string, string, string][] = [
+    ["INFO", "pinnad", "pinnad 0.6.0-mock starting"],
+    ["INFO", "pinnad::mdns", "published _esphomelib._tcp as kitchen"],
+  ];
+  for (let i = 0; i < 3000; i++) {
+    const [level, target, message] = i < first.length ? first[i] : BACKLOG[(i - first.length) % BACKLOG.length];
+    journal.push({ unixMs: BigInt(start + i * 7_000), level, target, message, cursor: `c${i}` });
+  }
+  setInterval(() => {
+    const [level, target, message] = AGAIN[journal.length % AGAIN.length];
+    journal.push({ unixMs: BigInt(Date.now()), level, target, message, cursor: `c${journal.length}` });
+  }, 5_000);
+}
+const cursorIndex = (cursor: string) => {
+  const i = /^c(\d+)$/.exec(cursor);
+  if (!i) throw new ConnectError(`"${cursor}" is not a journal cursor`, Code.InvalidArgument);
+  return Number(i[1]);
+};
+
 const timeZones = [
   "UTC",
   "Europe/Berlin",
@@ -395,17 +422,28 @@ const device: Partial<ServiceImpl<typeof DeviceService>> = {
     joining: false,
     lastJoin: { ssid: "Home", stage: JoinStage.JOINED, address: "192.168.1.42" },
   }),
-  async *watchLogs(_req, ctx: HandlerContext) {
-    const now = Date.now();
-    for (const [i, [level, target, message]] of BACKLOG.entries()) {
-      yield { line: { unixMs: BigInt(now - (BACKLOG.length - i) * 7_000), level, target, message } };
+  async *watchLogs(req, ctx: HandlerContext) {
+    let next = req.after ? cursorIndex(req.after) + 1 : Math.max(0, journal.length - 1000);
+    while (!ctx.signal.aborted) {
+      for (; next < journal.length; next++) yield { line: journal[next] };
+      await sleep(1_000, ctx.signal);
     }
-    for (let n = 0; !ctx.signal.aborted; n++) {
-      await sleep(5_000, ctx.signal);
-      if (ctx.signal.aborted) return;
-      const [level, target, message] = AGAIN[n % AGAIN.length];
-      yield { line: { unixMs: BigInt(Date.now()), level, target, message } };
+  },
+  // pinnad reads for about 2 seconds a page: here 1000 lines, after a pause.
+  listLogs: async (req, ctx: HandlerContext) => {
+    await sleep(300, ctx.signal);
+    const limit = req.limit === 0 ? 200 : Math.min(req.limit, 1000);
+    const needle = req.query.toLowerCase();
+    const lines: Entry[] = [];
+    let i = req.before ? cursorIndex(req.before) - 1 : journal.length - 1;
+    const stop = i - 1000;
+    for (; i >= 0 && i > stop && lines.length < limit; i--) {
+      const l = journal[i];
+      if (req.onlyProblems && l.level !== "WARN" && l.level !== "ERROR") continue;
+      if (needle && !`${l.level} ${l.message}`.toLowerCase().includes(needle)) continue;
+      lines.push(l);
     }
+    return { lines: lines.reverse(), next: i < 0 ? "" : `c${i + 1}` };
   },
   getUpdates: () => ({
     available: true,

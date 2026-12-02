@@ -353,9 +353,13 @@ group.
   pipeline**, as today. One that stands down sends Home Assistant nothing.
   Home Assistant's own rule, the first detection wins, then only ever sees
   one. Amended 2026-12-02: members in Home Assistant mode took no part.
-- **A member being calibrated** (ADR 0013) sends a busy claim. The owner is
-  probably saying the word to it, but a calibration lasts minutes and anyone
-  can start one, so it doesn't win a word said next to another member.
+- **A member being calibrated** (ADR 0013) sends a claim without the busy
+  bonus, and never stands down: its calibration counts the wake whatever
+  the others claim. The owner is probably saying the word to it, but a
+  calibration lasts minutes and anyone can start one, so it doesn't win a
+  word said next to another member. Amended 2026-12-02: it sent a busy
+  claim, whose bonus could let it win such a word, which then nobody
+  answered.
 - **Better means:** louder, then a higher score, then the higher MAC. The
   level is the speech level of the wake word's blocks before the AGC, in
   dBFS, plus an offset for each model's microphones. A busy member (Thinking,

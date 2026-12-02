@@ -26,14 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Nix store and mkosi's Debian trees need more than the runner's free
-      # space.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          sudo docker image prune --all --force || true
-          df -h /
-
       # mkosi builds in user namespaces. Ubuntu 24.04 restricts them with
       # AppArmor, and mkosi needs subordinate uid/gid ranges and a setuid
       # newuidmap/newgidmap (Ubuntu's uidmap package).
@@ -122,7 +114,7 @@ jobs:
       - name: Throwaway key (dry run)
         if: github.event_name != 'push'
         run: |
-          PINNA_IMAGE=$(nix build --no-link --print-out-paths .#rust-x86)/bin/pinna-image nix develop -c just keygen
+          PINNA_IMAGE=$(nix build --no-link --print-out-paths .#rust-x86)/bin/pinna-image nix develop .#release -c just keygen
 
       # Every part but the root, from the flake (ADR 0040), put where the
       # scripts and `just release` expect them. --impure: the version, and a
@@ -145,14 +137,14 @@ jobs:
           install -m0755 build/parts/pinna-bootctl target/armv7-unknown-linux-musleabihf/release/pinna-bootctl
 
       - name: Root
-        run: nix develop -c scripts/build-root.sh
+        run: nix develop .#release -c scripts/build-root.sh
 
       # The models the update manifest serves, named here so that adding a
       # model to the tree doesn't change a release unnoticed.
       - name: Release files
         env:
           PINNA_MODELS: echo-dot-2 echo-2 echo-dot-5
-        run: nix develop -c just --no-deps release
+        run: nix develop .#release -c just --no-deps release
 
       - name: Check the files
         run: |

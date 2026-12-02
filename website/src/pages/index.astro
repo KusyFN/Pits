@@ -4,22 +4,43 @@ import SiteHeader from "../components/SiteHeader.astro";
 import Icon from "../components/Icon.astro";
 import RingDemo from "../components/RingDemo.astro";
 import RequestPath from "../components/RequestPath.astro";
-import Switchboard from "../components/Switchboard.astro";
-import GroupsPlan from "../components/GroupsPlan.astro";
-import SpeakerDemo from "../components/SpeakerDemo.astro";
-import MusicDuck from "../components/MusicDuck.astro";
+import Screenshot from "../components/Screenshot.astro";
 import GenerationTimeline from "../components/GenerationTimeline.astro";
 import { docHref, href, SITE } from "../lib/site";
 
-const goals = [
-  { title: "Your voice goes only where you send it", body: "The wake word runs on the device, and audio goes only to your Home Assistant or to services you set up." },
-  { title: "Be a good Home Assistant satellite", body: "Everything the device can do is available in Home Assistant." },
-  { title: "Play music without getting in the way", body: "AirPlay, Bluetooth and Sendspin share the audio path, and replies, announcements and timers come first." },
-  { title: "Work without Home Assistant", body: "In standalone mode the device is a voice assistant on its own, with the services you choose, and the voice of your AI agent." },
-  { title: "Be safe to install and update", body: "Every step Pinna takes can be undone, updates roll back on their own, and none installs without you." },
-  { title: "Use standard parts", body: "Debian, systemd and a small set of Rust programs." },
-  { title: "Make development pleasant", body: "One shell for every tool, and tests that run without hardware." },
-  { title: "Stay open", body: "All of Pinna's code is open source." },
+// The feature cards: each leads to its section on the features page, or to
+// the docs where that page has none.
+const features = [
+  {
+    title: "Standalone mode",
+    body: "Without Home Assistant, the satellite answers with the speech services and the language model or AI agent you choose.",
+    href: href("/features/#standalone"),
+  },
+  {
+    title: "It knows who's speaking",
+    body: "Each person enrolls their voice once. Home Assistant or the brain learns who spoke, and voiceprints stay on the satellite.",
+    href: href("/features/#people"),
+  },
+  {
+    title: "Satellite groups",
+    body: "Ask any satellite to pass a message or act on another by its name.",
+    href: href("/features/#groups"),
+  },
+  {
+    title: "A wake word you can tune",
+    body: "Five built-in wake words or your own, calibrated where you stand.",
+    href: href("/features/#wake-words"),
+  },
+  {
+    title: "A speaker that steps aside",
+    body: "AirPlay, Bluetooth, radio and Sendspin. The music makes room when you speak.",
+    href: href("/features/#music"),
+  },
+  {
+    title: "Everything in Home Assistant",
+    body: "Everything the satellite can do is available in Home Assistant, for your dashboards and automations.",
+    href: docHref("entities"),
+  },
 ];
 
 ---
@@ -89,147 +110,45 @@ const goals = [
     </div>
   </section>
 
-  <!-- Standalone -->
-  <section id="standalone" class="scroll-mt-20">
-    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-      <p class="eyebrow">Standalone mode</p>
-      <h2 class="section-title">An assistant from parts you choose</h2>
-      <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
-        Without Home Assistant, the satellite hands each request to its brain:
-        the language model or AI agent that works out what you asked and
-        answers. You set it up on the satellite's dashboard, and it uses the
-        tools you allow.
-        Standalone mode is new: it has been tried with OpenRouter and
-        ElevenLabs, not yet with every service.
-      </p>
-      <div class="mt-12">
-        <Switchboard />
-      </div>
-    </div>
-  </section>
-
-  <!-- People -->
-  <section id="people" class="scroll-mt-20">
+  <!-- Features -->
+  <section id="features" class="scroll-mt-20">
     <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
       <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
         <div>
-          <p class="eyebrow">People</p>
-          <h2 class="section-title">It knows who's speaking</h2>
+          <p class="eyebrow">Features</p>
+          <h2 class="section-title">Set up from your browser</h2>
           <p class="text-ink-muted text-body-l mt-4">
-            Each person enrolls their voice once, at the satellite: press Action and speak for 30 seconds. In
-            standalone mode, each request then runs with that person's own instructions, and the brain is told their
-            name. Home Assistant gets the name too, for your automations.
+            Each satellite serves its own dashboard on your network, with every setting on it. You need no app and no
+            account.
           </p>
           <p class="mt-6 text-sm">
-            <a class="link inline-flex items-center gap-1.5" href={docHref("people")}>
-              Recognize who speaks
+            <a class="link inline-flex items-center gap-1.5" href={href("/features/")}>
+              See what a satellite does
               <Icon name="arrow" size={14} />
             </a>
           </p>
         </div>
-        <SpeakerDemo />
+        <Screenshot
+          name="overview"
+          alt="The dashboard's overview of a satellite named Kitchen: an Echo Dot (2nd gen), idle and connected to Home Assistant, with its Wi-Fi, software version, uptime, volume and timers."
+        />
       </div>
-      <div class="facts mt-12" style="--facts: 4">
-        <div class="fact">
-          <span class="fact-title">Enroll in 30 seconds</span>
-          <span class="fact-say">Read a text or talk freely. Up to 10 people.</span>
-        </div>
-        <div class="fact">
-          <span class="fact-title">Stays on the satellite</span>
-          <span class="fact-say">Recognition runs on it. Voiceprints never leave it, and no audio is kept.</span>
-        </div>
-        <div class="fact">
-          <span class="fact-title">Last speaker in Home Assistant</span>
-          <span class="fact-say">The person's name, or Everyone else, for your automations.</span>
-        </div>
-        <div class="fact">
-          <span class="fact-title">A convenience, not a lock</span>
-          <span class="fact-say">A similar voice can pass as someone else, so put limits on Everyone else.</span>
-        </div>
-      </div>
+
+      <ul class="facts mt-12" style="--facts: 3">
+        {
+          features.map((feature) => (
+            <li class="fact">
+              <a class="fact-title" href={feature.href}>
+                {feature.title}
+                <Icon name="arrow" size={14} />
+              </a>
+              <span class="fact-say">{feature.body}</span>
+            </li>
+          ))
+        }
+      </ul>
     </div>
   </section>
-
-  <!-- Features -->
-  <div id="features" class="scroll-mt-20">
-    <!-- Satellite groups -->
-    <section id="groups" class="scroll-mt-20">
-      <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-        <p class="eyebrow">Satellite groups</p>
-        <h2 class="section-title">Satellites that work together</h2>
-        <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
-          Put the satellites in your home in one group, and ask any of them to
-          pass a message or act on another by its name.
-        </p>
-        <div class="mt-10">
-          <GroupsPlan />
-        </div>
-      </div>
-    </section>
-
-    <!-- Wake words -->
-    <section id="wake-words" class="scroll-mt-20">
-      <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-14">
-        <p class="eyebrow">Wake words</p>
-        <h2 class="section-title">A wake word you can tune</h2>
-        <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
-          Choose from five built-in wake words, or upload your own. The satellite keeps its recent wakes and near
-          misses, and you can calibrate it where you stand.
-        </p>
-        <p class="mt-6 text-sm">
-          <a class="link inline-flex items-center gap-1.5" href={docHref("wake-words")}>
-            Wake words
-            <Icon name="arrow" size={14} />
-          </a>
-        </p>
-      </div>
-    </section>
-
-    <!-- Music -->
-    <section id="music" class="scroll-mt-20">
-      <div class="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16 lg:py-20">
-        <div class="lg:order-2">
-          <p class="eyebrow">Music</p>
-          <h2 class="section-title">A speaker that steps aside</h2>
-          <p class="text-ink-muted text-body-l mt-4">
-            Play from your phone, your computer or Music Assistant. When you
-            speak to the satellite, the music makes room and comes back.
-          </p>
-          <div class="facts mt-8" style="--facts: 1">
-            <div class="fact">
-              <span class="fact-title">Off until you turn it on</span>
-              <span class="fact-say">
-                AirPlay, Bluetooth, radio by name, and Sendspin, which plays in step with Music Assistant's other speakers
-                (experimental).
-              </span>
-            </div>
-            <div class="fact">
-              <span class="fact-title">Replies come first</span>
-              <span class="fact-say">
-                Music drops 20 dB while the satellite listens, works on a request or speaks.
-              </span>
-            </div>
-            <div class="fact">
-              <span class="fact-title">The wake word still hears you</span>
-              <span class="fact-say">
-                The satellite removes its own sound from the microphones
-                without muting you, so the wake word hears you over music.
-              </span>
-            </div>
-          </div>
-          <p class="mt-6 text-sm">
-            <a class="link inline-flex items-center gap-1.5" href={docHref("music")}>
-              Play music
-              <Icon name="arrow" size={14} />
-            </a>
-          </p>
-        </div>
-        <div class="flex lg:order-1">
-          <MusicDuck />
-        </div>
-      </div>
-    </section>
-  </div>
 
   <!-- Hardware -->
   <section id="hardware" class="scroll-mt-20">
@@ -346,81 +265,36 @@ const goals = [
     </div>
   </section>
 
-  <!-- Goals -->
-  <section id="goals" class="scroll-mt-20">
-    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-      <p class="eyebrow">Goals</p>
-      <h2 class="section-title">What Pinna sets out to do</h2>
-
-      <ol class="facts mt-10" style="--facts: 4">
-        {
-          goals.map((goal, i) => (
-            <li class="fact">
-              <span class="goal-num">{String(i + 1).padStart(2, "0")}</span>
-              <span class="fact-title">{goal.title}</span>
-              <span class="fact-say">{goal.body}</span>
-            </li>
-          ))
-        }
-      </ol>
-
-      <p class="mt-8 text-sm">
-        <a class="link inline-flex items-center gap-1.5" href={docHref("goals")}>
-          Read the goals, the plans and what's out of scope
-          <Icon name="arrow" size={14} />
-        </a>
-      </p>
-    </div>
-  </section>
-
   <!-- How you can help -->
   <section id="help" class="scroll-mt-20">
-    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
-      <p class="eyebrow">Get involved</p>
-      <h2 class="section-title">Help with Pinna</h2>
-      <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
-        Pinna is a small project in early development, and most of the useful
-        work happens on real devices. Until 1.0 it can change from one release
-        to the next, standalone mode most of all, and what owners report
-        shapes those changes. You can help in two ways:
-      </p>
-
-      <div class="facts mt-10" style="--facts: 2">
-        <div class="fact">
-          <span class="fact-title">Give feedback</span>
-          <span class="fact-say">
-            Say what works for you, what doesn't and what you miss. If an
-            installation fails, the ring stays dark or the wake word doesn't
-            trigger, open an issue with the version and the log, as
-            <a class="link" href={docHref("troubleshooting") + "#report-a-problem"}>Report a problem</a>
-            describes.
-          </span>
-          <span class="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <a class="link inline-flex items-center gap-1.5" href={`${SITE.repo}/discussions`}>
-              Start a discussion
-              <Icon name="arrow" size={14} />
-            </a>
-            <a class="link inline-flex items-center gap-1.5" href={`${SITE.repo}/issues`}>
-              Open an issue
-              <Icon name="arrow" size={14} />
-            </a>
-          </span>
+    <div class="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:pb-20">
+      <div class="callout">
+        <div>
+          <p class="text-ink font-semibold">Help with Pinna</p>
+          <p class="text-ink-muted text-body mt-1">
+            Pinna is a small project in early development. Until 1.0 it can change from one release to the next,
+            standalone mode most of all, and what owners report shapes those changes. Say what works for you, what
+            doesn't and what you miss, or send changes.
+          </p>
         </div>
-        <div class="fact">
-          <span class="fact-title">Send changes</span>
-          <span class="fact-say">
-            Pinna is a small Rust workspace with standard systemd units.
-            Experience with Rust, systemd or embedded audio helps most. Open an
-            issue before larger changes, so that nobody does the same work
-            twice.
-          </span>
-          <span class="mt-3 text-sm">
-            <a class="link inline-flex items-center gap-1.5" href={docHref("development")}>
-              Contribute
-              <Icon name="arrow" size={14} />
-            </a>
-          </span>
-        </div>
+        <p class="flex shrink-0 flex-col gap-2 text-sm">
+          <a class="link inline-flex items-center gap-1.5" href={`${SITE.repo}/discussions`}>
+            Start a discussion
+            <Icon name="arrow" size={14} />
+          </a>
+          <a class="link inline-flex items-center gap-1.5" href={docHref("troubleshooting") + "#report-a-problem"}>
+            Report a problem
+            <Icon name="arrow" size={14} />
+          </a>
+          <a class="link inline-flex items-center gap-1.5" href={docHref("development")}>
+            Contribute
+            <Icon name="arrow" size={14} />
+          </a>
+          <a class="link inline-flex items-center gap-1.5" href={docHref("goals")}>
+            Read what Pinna sets out to do
+            <Icon name="arrow" size={14} />
+          </a>
+        </p>
       </div>
     </div>
   </section>

@@ -1,7 +1,7 @@
 ---
 import Icon from "./Icon.astro";
 import Logo from "./Logo.astro";
-import { href, SITE } from "../lib/site";
+import { docHref, href, SITE } from "../lib/site";
 ---
 
 <header
@@ -15,23 +15,23 @@ import { href, SITE } from "../lib/site";
     <nav class="text-ink-muted ml-5 hidden items-center gap-1 lg:flex">
       <a
         class="hover:bg-surface-sunken hover:text-ink rounded-sm px-3 py-2 text-sm"
-        href="#how">How it works</a
+        href={href("/#how")}>How it works</a
       >
       <a
         class="hover:bg-surface-sunken hover:text-ink rounded-sm px-3 py-2 text-sm"
-        href="#standalone">Standalone</a
+        href={href("/features/#standalone")}>Standalone</a
       >
       <a
         class="hover:bg-surface-sunken hover:text-ink rounded-sm px-3 py-2 text-sm"
-        href="#features">Features</a
+        href={href("/features/")}>Features</a
       >
       <a
         class="hover:bg-surface-sunken hover:text-ink rounded-sm px-3 py-2 text-sm"
-        href="#hardware">Devices</a
+        href={href("/#hardware")}>Devices</a
       >
       <a
         class="hover:bg-surface-sunken hover:text-ink rounded-sm px-3 py-2 text-sm"
-        href="#goals">Goals</a
+        href={docHref("goals")}>Goals</a
       >
     </nav>
 

@@ -1,0 +1,201 @@
+---
+// What a satellite does, feature by feature, with the diagrams and dashboard
+// screenshots that would make the landing page too long. The landing page
+// links each of its feature cards to a section here.
+import BaseLayout from "../layouts/BaseLayout.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import Icon from "../components/Icon.astro";
+import Screenshot from "../components/Screenshot.astro";
+import Switchboard from "../components/Switchboard.astro";
+import GroupsPlan from "../components/GroupsPlan.astro";
+import SpeakerDemo from "../components/SpeakerDemo.astro";
+import MusicDuck from "../components/MusicDuck.astro";
+import { docHref } from "../lib/site";
+---
+
+<BaseLayout
+  title="Features"
+  description="What a satellite running Pinna does: its dashboard, standalone mode, recognizing who speaks, satellite groups, wake words and music."
+>
+  <SiteHeader slot="header" />
+
+  <!-- Intro -->
+  <div class="hero-glow">
+    <section class="mx-auto max-w-6xl px-4 pt-14 pb-4 sm:px-6 lg:pt-20">
+      <p class="eyebrow">Features</p>
+      <h1 class="font-display text-ink text-display-l mt-3 max-w-3xl text-balance">What a satellite does</h1>
+      <p class="text-ink-muted text-body-l mt-5 max-w-3xl">
+        A satellite answers with Home Assistant or on its own, knows who's speaking, works with the other satellites in
+        your home and plays music. You set it all up on its dashboard.
+      </p>
+    </section>
+  </div>
+
+  <!-- Dashboard -->
+  <section id="dashboard" class="scroll-mt-20">
+    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+      <p class="eyebrow">Dashboard</p>
+      <h2 class="section-title">Every setting in your browser</h2>
+      <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
+        Each satellite serves its own dashboard on your network: its status, the wake word, the assistant, people,
+        music, Wi-Fi and updates. You need no app and no account.
+      </p>
+      <p class="mt-6 text-sm">
+        <a class="link inline-flex items-center gap-1.5" href={docHref("dashboard")}>
+          Set up the satellite
+          <Icon name="arrow" size={14} />
+        </a>
+      </p>
+      <Screenshot
+        class="mt-10"
+        name="overview"
+        alt="The dashboard's overview of a satellite named Kitchen: an Echo Dot (2nd gen), idle and connected to Home Assistant, with its Wi-Fi, software version, uptime, volume and timers."
+      />
+    </div>
+  </section>
+
+  <!-- Standalone -->
+  <section id="standalone" class="scroll-mt-20">
+    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+      <p class="eyebrow">Standalone mode</p>
+      <h2 class="section-title">An assistant from parts you choose</h2>
+      <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
+        Without Home Assistant, the satellite hands each request to its brain:
+        the language model or AI agent that works out what you asked and
+        answers. You set it up on the satellite's dashboard, and it uses the
+        tools you allow.
+        Standalone mode is new: it has been tried with OpenRouter and
+        ElevenLabs, not yet with every service.
+      </p>
+      <div class="mt-12">
+        <Switchboard />
+      </div>
+    </div>
+  </section>
+
+  <!-- People -->
+  <section id="people" class="scroll-mt-20">
+    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+      <div class="grid items-center gap-10 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16">
+        <div>
+          <p class="eyebrow">People</p>
+          <h2 class="section-title">It knows who's speaking</h2>
+          <p class="text-ink-muted text-body-l mt-4">
+            Each person enrolls their voice once, at the satellite: press Action and speak for 30 seconds. In
+            standalone mode, each request then runs with that person's own instructions, and the brain is told their
+            name. Home Assistant gets the name too, for your automations.
+          </p>
+          <p class="mt-6 text-sm">
+            <a class="link inline-flex items-center gap-1.5" href={docHref("people")}>
+              Recognize who speaks
+              <Icon name="arrow" size={14} />
+            </a>
+          </p>
+        </div>
+        <SpeakerDemo />
+      </div>
+      <div class="facts mt-12" style="--facts: 4">
+        <div class="fact">
+          <span class="fact-title">Enroll in 30 seconds</span>
+          <span class="fact-say">Read a text or talk freely. Up to 10 people.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-title">Stays on the satellite</span>
+          <span class="fact-say">Recognition runs on it. Voiceprints never leave it, and no audio is kept.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-title">Last speaker in Home Assistant</span>
+          <span class="fact-say">The person's name, or Everyone else, for your automations.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-title">A convenience, not a lock</span>
+          <span class="fact-say">A similar voice can pass as someone else, so put limits on Everyone else.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Satellite groups -->
+  <section id="groups" class="scroll-mt-20">
+    <div class="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+      <p class="eyebrow">Satellite groups</p>
+      <h2 class="section-title">Satellites that work together</h2>
+      <p class="text-ink-muted text-body-l mt-4 max-w-3xl">
+        Put the satellites in your home in one group, and ask any of them to
+        pass a message or act on another by its name.
+      </p>
+      <div class="mt-10">
+        <GroupsPlan />
+      </div>
+    </div>
+  </section>
+
+  <!-- Wake words -->
+  <section id="wake-words" class="scroll-mt-20">
+    <div class="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16 lg:py-20">
+      <div>
+        <p class="eyebrow">Wake words</p>
+        <h2 class="section-title">A wake word you can tune</h2>
+        <p class="text-ink-muted text-body-l mt-4">
+          Choose from five built-in wake words, or upload your own. The satellite keeps its recent wakes and near
+          misses, and you can calibrate it where you stand.
+        </p>
+        <p class="mt-6 text-sm">
+          <a class="link inline-flex items-center gap-1.5" href={docHref("wake-words")}>
+            Wake words
+            <Icon name="arrow" size={14} />
+          </a>
+        </p>
+      </div>
+      <Screenshot
+        name="wake-word"
+        alt="The dashboard's Wake word sensitivity page: the sensitivity slider at 60, Calibrate, and the recent wakes, each with a sensitivity that would have changed it."
+      />
+    </div>
+  </section>
+
+  <!-- Music -->
+  <section id="music" class="scroll-mt-20">
+    <div class="mx-auto grid max-w-6xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-16 lg:py-20">
+      <div class="lg:order-2">
+        <p class="eyebrow">Music</p>
+        <h2 class="section-title">A speaker that steps aside</h2>
+        <p class="text-ink-muted text-body-l mt-4">
+          Play from your phone, your computer or Music Assistant. When you
+          speak to the satellite, the music makes room and comes back.
+        </p>
+        <div class="facts mt-8" style="--facts: 1">
+          <div class="fact">
+            <span class="fact-title">Off until you turn it on</span>
+            <span class="fact-say">
+              AirPlay, Bluetooth, radio by name, and Sendspin, which plays in step with Music Assistant's other speakers
+              (experimental).
+            </span>
+          </div>
+          <div class="fact">
+            <span class="fact-title">Replies come first</span>
+            <span class="fact-say">
+              Music drops 20 dB while the satellite listens, works on a request or speaks.
+            </span>
+          </div>
+          <div class="fact">
+            <span class="fact-title">The wake word still hears you</span>
+            <span class="fact-say">
+              The satellite removes its own sound from the microphones
+              without muting you, so the wake word hears you over music.
+            </span>
+          </div>
+        </div>
+        <p class="mt-6 text-sm">
+          <a class="link inline-flex items-center gap-1.5" href={docHref("music")}>
+            Play music
+            <Icon name="arrow" size={14} />
+          </a>
+        </p>
+      </div>
+      <div class="flex lg:order-1">
+        <MusicDuck />
+      </div>
+    </div>
+  </section>
+</BaseLayout>

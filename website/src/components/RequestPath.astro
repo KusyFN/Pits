@@ -9,7 +9,7 @@
 // Home Assistant mode with a still ring and no wire.
 import DeviceDrawing from "./DeviceDrawing.astro";
 import Icon from "./Icon.astro";
-import { docHref } from "../lib/site";
+import { docHref, href } from "../lib/site";
 
 type Mode = "home-assistant" | "standalone";
 type Words = Record<Mode, string>;
@@ -80,7 +80,7 @@ const links: Record<Mode, { label: string; href: string }[]> = {
   ],
   standalone: [
     { label: "Set up standalone mode", href: docHref("standalone") },
-    { label: "What it can use", href: "#standalone" },
+    { label: "What it can use", href: href("/features/#standalone") },
   ],
 };
 

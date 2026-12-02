@@ -113,6 +113,21 @@
     line-height: 22px;
   }
 
+  /* A fact whose title leads on (the landing page's features): ink and an
+     arrow, underlined under the pointer. */
+  a.fact-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    text-decoration: none;
+  }
+
+  a.fact-title:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
   /* A list marked with LEDs: --led sets the colour, as on the ring. */
   .leds {
     display: grid;
@@ -135,6 +150,42 @@
     border-radius: 50%;
     background: var(--led, var(--brand-mid));
     box-shadow: 0 0 6px 1px color-mix(in oklab, var(--led, var(--brand-mid)) 55%, transparent);
+  }
+
+  /* A dashboard screenshot (components/Screenshot.astro), framed like the
+     dashboard's own cards. Only the image for the page's theme shows, and a
+     lazy image that doesn't show isn't loaded. */
+  .shot {
+    @apply border-line bg-surface-raised overflow-hidden rounded-md border;
+    box-shadow: var(--shadow-pop);
+  }
+
+  .shot img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .shot .shot-dark {
+    display: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .shot .shot-light {
+      display: none;
+    }
+
+    :root:not([data-theme="light"]) .shot .shot-dark {
+      display: block;
+    }
+  }
+
+  :root[data-theme="dark"] .shot .shot-light {
+    display: none;
+  }
+
+  :root[data-theme="dark"] .shot .shot-dark {
+    display: block;
   }
 
   /* A box that asks for something: a dashed edge in the mark's indigo. */

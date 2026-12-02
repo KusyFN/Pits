@@ -404,6 +404,20 @@ async fn a_calibrating_member_claims_without_the_busy_bonus() {
 }
 
 #[tokio::test]
+async fn a_playing_message_makes_the_claim_busy() {
+    let claims = FakeClaims::new(true, true);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    // A message from the group plays while the phase stays Idle.
+    d.brain.playback = Some((7, PlaybackKind::Message, tokio::spawn(async {})));
+    d.wake().await;
+    let sent = claims.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].busy);
+    assert!(d.brain.pending.as_ref().unwrap().busy);
+}
+
+#[tokio::test]
 async fn a_member_with_no_other_claimer_answers_at_once() {
     let claims = FakeClaims::new(true, false);
     let mut d = Device::with_claims(Some(claims.clone()));

@@ -274,7 +274,12 @@ impl PeerApi {
             .group()
             .joined
             .ok_or_else(|| ConnectError::failed_precondition(NOT_IN_THIS_GROUP))?;
-        let sender = parts.sender_mac.to_owned();
+        // The key is checked before anything of the call is read (ADR 0041),
+        // but after the group, so a satellite of another group still hears
+        // "not in this group".
+        if parts.group_id == joined.id {
+            known_key(&joined, parts.sender_mac, key)?;
+        }
         let (joined, body) = match envelope::open(&joined, rpc.call(), parts) {
             Ok(body) => (joined, body),
             Err(Unopened::Group) => {
@@ -283,7 +288,6 @@ impl PeerApi {
             Err(Unopened::Tag) => return Err(ConnectError::unauthenticated(BAD_TAG)),
             Err(Unopened::Body) => return Err(ConnectError::invalid_argument(BAD_BODY)),
         };
-        known_key(&joined, &sender, key)?;
         Ok((joined, body))
     }
 

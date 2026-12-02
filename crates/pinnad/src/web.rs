@@ -1,7 +1,7 @@
 //! Dashboard listener (ADR 0005): the built Svelte dashboard and the same
 //! ConnectRPC `DeviceService`, with standalone mode's `AssistantService`
 //! (ADR 0017), on one origin, for the LAN. The satellite group's
-//! `PeerService` (ADR 0026) is here too, for other satellites to call.
+//! `PeerService` isn't: it has its own TLS listener (ADR 0041).
 //!
 //! No authentication until the owner sets a password (ADR 0029), when
 //! `auth::layer` wraps every route. A Host allowlist keeps other web sites from

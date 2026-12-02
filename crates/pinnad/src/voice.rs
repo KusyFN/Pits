@@ -3533,7 +3533,10 @@ impl Brain {
         let Some(sink) = sink else {
             return self.answer_wake(phrase).await;
         };
-        let busy = self.phase != Phase::Idle;
+        // Busy as ADR 0026 counts it: Thinking, Speaking, or a message
+        // playing, which leaves the phase Idle.
+        let busy = self.phase != Phase::Idle
+            || matches!(self.playback, Some((_, PlaybackKind::Message, _)));
         let claimers = sink.claimers();
         let Some(own) = sink.claim(&id, level, score, busy) else {
             return self.answer_wake(phrase).await;

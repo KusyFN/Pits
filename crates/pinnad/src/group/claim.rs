@@ -86,8 +86,7 @@ pub struct Claim {
     /// sender's model offset.
     pub level: f32,
     pub score: f32,
-    /// The sender is busy: Thinking, Speaking, playing a message, or being
-    /// calibrated.
+    /// The sender is busy: Thinking, Speaking, or playing a message.
     pub busy: bool,
     /// The sender's start bytes: random, drawn when pinnad starts.
     pub start: [u8; START_LEN],

@@ -3283,6 +3283,24 @@ async fn the_server_refuses_a_key_that_is_not_the_senders() {
     );
 }
 
+/// The key is checked before anything of the call is read: a call with
+/// another key is refused for its key even when its body is garbage
+/// (ADR 0041).
+#[tokio::test]
+async fn the_key_is_checked_before_the_call_is_read() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    let mut garbled = Sat::sealed(&group, b, Rpc::GetGroup, &hello(b));
+    garbled.body = vec![0xff; 4];
+    let e = a.peer_as(c).get_group(garbled).await.unwrap_err();
+    assert_eq!(
+        e.message.as_deref(),
+        Some("This satellite doesn't know that key for Kitchen.")
+    );
+}
+
 /// An entry without a key hash is pinned by the signed answer to its
 /// `GetGroup`, at a higher version (ADR 0041).
 #[tokio::test]

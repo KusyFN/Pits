@@ -17,14 +17,16 @@ use pinna_api::{
     DeleteNoteRequest, DeleteNoteResponse, DeletePersonRequest, DeletePersonResponse, EnrollDone,
     EnrollEvent, EnrollFailed, EnrollFailure, EnrollProgress, EnrollRequest, EnrollStarted,
     EveryoneElse as EveryoneElseView, GetNotesRequest, GetNotesResponse, GetPeopleRequest,
-    GetPeopleResponse, Limits, PeopleService, Person as PersonMessage, Recognition,
-    RecognitionState, SetEveryoneElseRequest, SetEveryoneElseResponse, SetNoteRequest,
-    SetNoteResponse, SetPersonRequest, SetPersonResponse, VoiceState,
+    GetPeopleResponse, Limits, Note as NoteMessage, NoteSource, PeopleService,
+    Person as PersonMessage, Recognition, RecognitionState, SetEveryoneElseRequest,
+    SetEveryoneElseResponse, SetNoteRequest, SetNoteResponse, SetPersonRequest, SetPersonResponse,
+    VoiceState,
 };
 
 use crate::api::{caller, session_cookie};
 use crate::assistant_api::refused;
 use crate::people::enroll::{Enroller, Event, Failure};
+use crate::people::notes::{MAX_NOTE, MAX_NOTES, Note, NoteEdit, Source};
 use crate::people::recognizer::State;
 use crate::people::voiceprints::Voice;
 use crate::people::{
@@ -79,6 +81,21 @@ fn everyone_else(e: EveryoneElse) -> MessageField<EveryoneElseView, Inline<Every
         revision: e.revision,
         ..Default::default()
     })
+}
+
+fn note(n: Note) -> NoteMessage {
+    NoteMessage {
+        id: n.id,
+        list: n.list,
+        text: n.text,
+        saved_unix_ms: n.saved_unix_ms,
+        source: EnumValue::Known(match n.source {
+            Source::Voice => NoteSource::NOTE_SOURCE_VOICE,
+            Source::Dashboard => NoteSource::NOTE_SOURCE_DASHBOARD,
+        }),
+        revision: n.revision,
+        ..Default::default()
+    }
 }
 
 fn recognition(state: State) -> Recognition {
@@ -161,6 +178,8 @@ impl PeopleService for PeopleApi {
                 max_people: MAX_PEOPLE as u32,
                 max_instructions: MAX_INSTRUCTIONS as u32,
                 max_name: MAX_NAME as u32,
+                max_notes: MAX_NOTES as u32,
+                max_note: MAX_NOTE as u32,
                 ..Default::default()
             }),
             ..Default::default()
@@ -244,29 +263,40 @@ impl PeopleService for PeopleApi {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, GetNotesRequest>,
     ) -> ServiceResult<GetNotesResponse> {
-        Err(ConnectError::unimplemented(
-            "Notes aren't built yet (ADR 0042).",
-        ))
+        Response::ok(GetNotesResponse {
+            notes: self.people.notes().into_iter().map(note).collect(),
+            ..Default::default()
+        })
     }
 
     async fn set_note(
         &self,
         _ctx: RequestContext,
-        _request: ServiceRequest<'_, SetNoteRequest>,
+        request: ServiceRequest<'_, SetNoteRequest>,
     ) -> ServiceResult<SetNoteResponse> {
-        Err(ConnectError::unimplemented(
-            "Notes aren't built yet (ADR 0042).",
-        ))
+        let saved = self
+            .people
+            .set_note(NoteEdit {
+                id: (!request.id.is_empty()).then(|| request.id.to_owned()),
+                revision: Some(request.revision),
+                list: request.list.to_owned(),
+                text: request.text.to_owned(),
+                source: Source::Dashboard,
+            })
+            .map_err(refused)?;
+        Response::ok(SetNoteResponse {
+            note: MessageField::some(note(saved)),
+            ..Default::default()
+        })
     }
 
     async fn delete_note(
         &self,
         _ctx: RequestContext,
-        _request: ServiceRequest<'_, DeleteNoteRequest>,
+        request: ServiceRequest<'_, DeleteNoteRequest>,
     ) -> ServiceResult<DeleteNoteResponse> {
-        Err(ConnectError::unimplemented(
-            "Notes aren't built yet (ADR 0042).",
-        ))
+        self.people.delete_note(request.id).map_err(refused)?;
+        Response::ok(DeleteNoteResponse::default())
     }
 }
 
@@ -485,5 +515,109 @@ mod tests {
         );
         assert_eq!(got.people[0].close_to, ["p2"]);
         assert_eq!(got.people[1].close_to, ["p1"]);
+    }
+
+    impl Rig {
+        async fn set_note(
+            &self,
+            id: &str,
+            revision: u64,
+            list: &str,
+            text: &str,
+        ) -> Result<NoteMessage, ConnectError> {
+            self.client
+                .set_note(SetNoteRequest {
+                    id: id.into(),
+                    revision,
+                    list: list.into(),
+                    text: text.into(),
+                    ..Default::default()
+                })
+                .await
+                .map(|r| r.into_view().to_owned_message().note.into_option().unwrap())
+        }
+    }
+
+    #[tokio::test]
+    async fn notes_are_added_edited_and_removed_over_the_wire() {
+        let rig = Rig::start().await;
+        rig.add("Anna").await.unwrap();
+        let note = rig
+            .set_note("", 0, "everyone", " The bins go out. ")
+            .await
+            .unwrap();
+        assert_eq!(
+            (note.id.as_str(), note.text.as_str(), note.revision),
+            ("n1", "The bins go out.", 1)
+        );
+        assert_eq!(
+            note.source,
+            EnumValue::Known(NoteSource::NOTE_SOURCE_DASHBOARD)
+        );
+        let changed = rig
+            .set_note("n1", 1, "p1", "The bins go out.")
+            .await
+            .unwrap();
+        assert_eq!((changed.list.as_str(), changed.revision), ("p1", 2));
+        let stale = rig
+            .set_note("n1", 1, "everyone", "Again.")
+            .await
+            .unwrap_err();
+        assert_eq!(stale.code, ErrorCode::Aborted);
+        let nowhere = rig.set_note("", 0, "p9", "Nobody's.").await.unwrap_err();
+        assert_eq!(nowhere.code, ErrorCode::NotFound);
+        let empty = rig.set_note("", 0, "everyone", "  ").await.unwrap_err();
+        assert_eq!(empty.code, ErrorCode::InvalidArgument);
+        let listed = rig
+            .client
+            .get_notes(GetNotesRequest::default())
+            .await
+            .unwrap()
+            .into_view()
+            .to_owned_message();
+        assert_eq!(listed.notes.len(), 1);
+        assert_eq!(listed.notes[0].list, "p1");
+        for id in ["n1", "n1", "n9"] {
+            rig.client
+                .delete_note(DeleteNoteRequest {
+                    id: id.into(),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        let listed = rig
+            .client
+            .get_notes(GetNotesRequest::default())
+            .await
+            .unwrap()
+            .into_view()
+            .to_owned_message();
+        assert!(listed.notes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_full_list_refuses_a_new_note_and_the_limits_say_so() {
+        let rig = Rig::start().await;
+        let got = rig.get().await;
+        let limits = got.limits.as_option().unwrap();
+        assert_eq!((limits.max_notes, limits.max_note), (25, 200));
+        for n in 0..MAX_NOTES {
+            rig.set_note("", 0, "everyone", &format!("fact {n}"))
+                .await
+                .unwrap();
+        }
+        let full = rig
+            .set_note("", 0, "everyone", "one more")
+            .await
+            .unwrap_err();
+        assert_eq!(full.code, ErrorCode::InvalidArgument);
+        assert_eq!(
+            full.message.as_deref(),
+            Some("The notes for everyone are full: 25 notes. Remove one before you add another.")
+        );
+        let long = "x".repeat(MAX_NOTE + 1);
+        let too_long = rig.set_note("", 0, "everyone", &long).await.unwrap_err();
+        assert_eq!(too_long.code, ErrorCode::InvalidArgument);
     }
 }

@@ -4,12 +4,14 @@
 //! The list is `people.toml` beside `settings.toml`: names and the extra
 //! instructions each person gets, with a revision so two dashboard windows
 //! don't overwrite each other. Voiceprints are separate files
-//! ([`voiceprints`]). The speaker model loads in the background once someone
+//! ([`voiceprints`]). The notes the brain keeps for them are in [`notes`]
+//! (ADR 0042). The speaker model loads in the background once someone
 //! has a usable one ([`recognizer`]). Enrolling a voice is in [`enroll`].
 //! Who speaks in each request is recognized by the [`tap`] and kept in the
 //! [`Speaker`] slot.
 
 pub mod enroll;
+pub mod notes;
 pub mod profile;
 pub mod recognizer;
 mod speaker;
@@ -27,6 +29,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use pinna_speaker::{Voiceprint, close};
 use serde::{Deserialize, Serialize};
 
+use self::notes::NotesFile;
 use self::recognizer::{Recognizer, State};
 use self::voiceprints::{Stored, Voice};
 use crate::standalone::service::Refusal;
@@ -44,6 +47,7 @@ const FILE_MODE: u32 = 0o600;
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub people: PathBuf,
+    pub notes: PathBuf,
     pub voiceprints: PathBuf,
 }
 
@@ -51,6 +55,7 @@ impl Paths {
     pub fn beside(settings_file: &Path) -> Self {
         Self {
             people: settings_file.with_file_name("people.toml"),
+            notes: settings_file.with_file_name("notes.toml"),
             voiceprints: settings_file.with_file_name("voiceprints"),
         }
     }
@@ -120,6 +125,8 @@ pub struct View {
 struct Inner {
     store: Store<File>,
     value: File,
+    notes_store: Store<NotesFile>,
+    notes: NotesFile,
 }
 
 pub struct People {
@@ -155,8 +162,14 @@ impl People {
     /// has a voiceprint.
     pub fn open(paths: &Paths, speaker_model: PathBuf) -> Arc<Self> {
         let (store, value, _) = Store::load(&paths.people, FILE_MODE, File::default());
+        let (notes_store, notes, _) = Store::load(&paths.notes, FILE_MODE, NotesFile::default());
         let people = Arc::new(Self {
-            inner: Mutex::new(Inner { store, value }),
+            inner: Mutex::new(Inner {
+                store,
+                value,
+                notes_store,
+                notes,
+            }),
             voiceprints: paths.voiceprints.clone(),
             recognizer: Recognizer::new(speaker_model),
             unreadable: Mutex::new(HashMap::new()),
@@ -363,6 +376,7 @@ impl People {
             let mut next = inner.value.clone();
             next.people.retain(|p| p.id != id);
             Self::save(&mut inner, next)?;
+            Self::forget_notes_of(&mut inner, id);
         }
         if let Err(e) = voiceprints::remove(&self.voiceprints, id) {
             tracing::warn!("{e}");

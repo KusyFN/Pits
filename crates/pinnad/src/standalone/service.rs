@@ -102,12 +102,14 @@ pub enum Refusal {
     Conflict(String),
     /// The edit is valid, but the provider or the device refuses it now.
     Precondition(String),
+    /// The edit names something that isn't there.
+    NotFound(String),
 }
 
 impl Refusal {
     pub fn sentence(&self) -> &str {
         match self {
-            Self::Invalid(s) | Self::Conflict(s) | Self::Precondition(s) => s,
+            Self::Invalid(s) | Self::Conflict(s) | Self::Precondition(s) | Self::NotFound(s) => s,
         }
     }
 }

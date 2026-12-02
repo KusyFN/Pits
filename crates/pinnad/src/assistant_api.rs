@@ -156,6 +156,7 @@ pub(crate) fn refused(r: Refusal) -> ConnectError {
         Refusal::Invalid(s) => ConnectError::invalid_argument(s),
         Refusal::Precondition(s) => ConnectError::failed_precondition(s),
         Refusal::Conflict(s) => ConnectError::aborted(s),
+        Refusal::NotFound(s) => ConnectError::not_found(s),
     }
 }
 

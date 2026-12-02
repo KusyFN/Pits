@@ -3,7 +3,7 @@
 // `npm run screenshots` (or `just screenshots`) starts the mock dashboard,
 // opens each page in headless Chromium, light and dark, and writes
 // website/public/screenshots/<name>-<theme>.webp. Run it again when a page in
-// the list changes, and before a release.
+// the list changes.
 //
 // It drives the browser over the DevTools protocol, with Node's own WebSocket,
 // so it needs Chromium or Chrome and no npm package: CHROME names the binary,

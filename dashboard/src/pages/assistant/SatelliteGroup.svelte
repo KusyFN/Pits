@@ -306,6 +306,20 @@
           <span class="pn-field-error" role="alert"><Icon name="alert" />{refused.sentence}</span>
         </div>
       {/if}
+      <SwitchRow
+        id="group-answer-once"
+        label="Answer once in the group"
+        checked={view.answerOnce}
+        disabled={!live}
+        busy={!!group.running}
+        hint="When several satellites hear the wake word, only the one that heard it loudest answers. If a claim is lost on the way, two answer."
+        toggle={(on) => group.setAnswerOnce(on)}
+      />
+      {#if refused?.change.kind === "answer_once"}
+        <div class="pn-row">
+          <span class="pn-field-error" role="alert"><Icon name="alert" />{refused.sentence}</span>
+        </div>
+      {/if}
     </Group>
 
     <Group title="Other satellites">

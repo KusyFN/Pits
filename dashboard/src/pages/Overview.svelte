@@ -155,6 +155,9 @@
         {#if live && held}
           <span class="held">{held}</span>
         {/if}
+        {#if live && s?.answeredBy}
+          <span class="held">{s.answeredBy} answered the wake word</span>
+        {/if}
       </div>
       <span class="meta">{address} · Pinna {s.version}</span>
       <div>

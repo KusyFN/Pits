@@ -137,6 +137,16 @@ class SatelliteGroup {
     );
   }
 
+  /** Answer once in the group: only the satellite that heard the wake word loudest answers it. */
+  setAnswerOnce(on: boolean) {
+    return this.#change(
+      { kind: "answer_once" },
+      "Answer once in the group",
+      () => client.setSatelliteGroup({ answerOnce: on }, { timeoutMs: CHANGE_TIMEOUT_MS }),
+      "Saved",
+    );
+  }
+
   /** Add a satellite the search found, by its MAC as the candidate has it. */
   add(mac: string, name: string) {
     return this.#change(

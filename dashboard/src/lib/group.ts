@@ -210,7 +210,7 @@ export function removedNote(name: string): string {
 }
 
 /** A change to the group that runs: Add or Remove of one satellite, or a switch. */
-export type Change = { kind: "add" | "remove"; mac: string } | { kind: "on" | "control" };
+export type Change = { kind: "add" | "remove"; mac: string } | { kind: "on" | "control" | "answer_once" };
 
 /** A change the satellite refused, with its sentence for the owner. */
 export type Refusal = { change: Change; name: string; sentence: string };
@@ -239,6 +239,7 @@ export function refusalElsewhere(
       return null;
     // From the group shows while the Satellite group switch is on.
     case "control":
+    case "answer_once":
       return view.on ? null : refusalLine(refused);
     case "remove":
       return inGroup && view.members.some((m) => sameMac(m.mac, change.mac)) ? null : refusalLine(refused);

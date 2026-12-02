@@ -1164,9 +1164,10 @@ Returns one field, `group`: [`SatelliteGroupView`](#satellitegroupview).
 
 ### SetSatelliteGroup
 
-Turns Satellite group or Control from the group on or off. Turning
-Satellite group off leaves the group: the other members the search lists
-are told first, then this satellite forgets the group.
+Turns Satellite group, Control from the group or Answer once in the
+group on or off. Turning Satellite group off leaves the group: the other
+members the search lists are told first, then this satellite forgets the
+group.
 
 Each field unset leaves its switch as it is.
 
@@ -1176,6 +1177,7 @@ Request:
 | --- | --- | --- |
 | `on` | optional `bool` | Satellite group. Off leaves the group. |
 | `control` | optional `bool` | Control from the group: the other members may run this satellite's device tools. |
+| `answer_once` | optional `bool` | Answer once in the group: when several satellites of the group hear the wake word, only the one that heard it loudest answers. |
 
 Returns one field, `group`: [`SatelliteGroupView`](#satellitegroupview).
 
@@ -1971,6 +1973,7 @@ signed too.
 | `web_port` | `uint32` | Its dashboard's port. The receiver calls back at the address the call came from, on this port. |
 | `mode` | [`Mode`](#mode) | Its mode. A member in Home Assistant mode takes messages and calls, except timers, and sends none. A sender that leaves it out reads as Home Assistant mode. |
 | `has_password` | `bool` | It has a dashboard password. A satellite with a password refuses `Call` and `Deliver` from a member without one. A sender that leaves it out, an older Pinna, reads as without. |
+| `answer_once` | `bool` | Answer once in the group is on. A member that has it on claims the wake word with the others. A sender that leaves it out, an older Pinna, reads as off. |
 
 ### PeerToolCall
 
@@ -2173,6 +2176,7 @@ The satellite group as the dashboard's Satellite group page shows it.
 | `on` | `bool` | The Satellite group switch. Off by default. |
 | `in_group` | `bool` | This satellite is in a group. |
 | `control` | `bool` | The Control from the group switch. On by default. |
+| `answer_once` | `bool` | The Answer once in the group switch. On by default. Only the one of the satellites that hear the wake word that heard it loudest answers it. |
 | `members` | repeated [`SatelliteGroupMember`](#satellitegroupmember) | The group's members, this satellite included, by name. Empty in no group. |
 | `candidates` | repeated [`SatelliteGroupCandidate`](#satellitegroupcandidate) | The other satellites the search found, except the members of this group. A member counts as outside the group only when its record doesn't name this group and it refused this satellite's call as not in this group after the latest search, since a record can be older than the member's Add. Such a member is in both lists: here, and in `members`. It is `STATE_IN_ANOTHER_GROUP` when its record names another group, and `STATE_LEFT_THE_GROUP` otherwise. Empty while the switch is off. |
 
@@ -2335,6 +2339,7 @@ The state of the satellite.
 | `sendspin` | [`Sendspin`](#sendspin) | The Sendspin player as it runs, not only as switched. |
 | `recording` | [`Recording`](#recording) | The running recording. It is unset when none runs. |
 | `debugging` | [`Debugging`](#debugging) | Debugging. It is unset while debugging is off. |
+| `answered_by` | `string` | The satellite that answered the wake word instead of this one, by its friendly name, once this satellite stood down. Empty until then, and again at the next wake word. |
 
 ### TimelineBatch
 

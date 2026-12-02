@@ -1,23 +1,32 @@
 // Screenshots of the dashboard for the website, taken from the mock backend
 // (`npm run dev:mock`), so they show made-up data and no one's satellite.
 // `npm run screenshots` (or `just screenshots`) starts the mock dashboard,
-// opens each page in headless Chromium, light and dark, and writes
-// website/public/screenshots/<name>-<theme>.webp. Run it again when a page in
-// the list changes.
+// opens each page in headless Chromium, light and dark, at a laptop's and a
+// phone's width, and writes website/public/screenshots/<name>-<theme>.webp
+// and <name>-phone-<theme>.webp. Run it again when a page in the list changes.
 //
 // It drives the browser over the DevTools protocol, with Node's own WebSocket,
 // so it needs Chromium or Chrome and no npm package: CHROME names the binary,
 // otherwise the first of BROWSERS on PATH.
 
 import { spawn } from "node:child_process";
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
-const OUT = fileURLToPath(new URL("../../website/public/screenshots/", import.meta.url));
+const OUT = fileURLToPath(
+  new URL("../../website/public/screenshots/", import.meta.url),
+);
 
 /** The pages the website shows, by file name and dashboard route. */
 const SHOTS = [
@@ -25,16 +34,36 @@ const SHOTS = [
   { name: "wake-word", route: "/voice/wake-word" },
   { name: "people", route: "/voice/people" },
   { name: "assistant-services", route: "/assistant/services" },
+  { name: "media-sources", route: "/voice/media-sources" },
+  { name: "satellite-group", route: "/assistant/group" },
   { name: "updates", route: "/system/updates" },
 ];
 const THEMES = ["light", "dark"] as const;
 
-// A laptop window, at twice the pixels for sharp text on high-density screens.
-const VIEWPORT = { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false };
+// Both at twice the pixels, for sharp text on high-density screens.
+const VIEWPORTS = [
+  // A laptop window.
+  { suffix: "", width: 1280, height: 800, deviceScaleFactor: 2, mobile: false },
+  // A phone, where the dashboard has its phone layout. Shorter than a whole
+  // phone screen, so that a page shows it with room around it.
+  {
+    suffix: "-phone",
+    width: 390,
+    height: 700,
+    deviceScaleFactor: 2,
+    mobile: true,
+  },
+];
 // Time for the pages' first status and their transitions after the load event.
 const SETTLE_MS = 1500;
 
-const BROWSERS = ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"];
+const BROWSERS = [
+  "chromium",
+  "chromium-browser",
+  "google-chrome",
+  "google-chrome-stable",
+  "chrome",
+];
 
 function findBrowser(): string {
   if (process.env.CHROME) return process.env.CHROME;
@@ -49,10 +78,16 @@ function findBrowser(): string {
       }
     }
   }
-  throw new Error(`chromium not found: install Chromium or Chrome, or set CHROME to its binary (looked for ${BROWSERS.join(", ")})`);
+  throw new Error(
+    `chromium not found: install Chromium or Chrome, or set CHROME to its binary (looked for ${BROWSERS.join(", ")})`,
+  );
 }
 
-type Pending = { method: string; resolve: (result: unknown) => void; reject: (error: Error) => void };
+type Pending = {
+  method: string;
+  resolve: (result: unknown) => void;
+  reject: (error: Error) => void;
+};
 
 /** One DevTools protocol connection: commands, and events awaited once. */
 class Cdp {
@@ -68,10 +103,12 @@ class Cdp {
       if (msg.id !== undefined) {
         const call = this.#pending.get(msg.id);
         this.#pending.delete(msg.id);
-        if (msg.error) call?.reject(new Error(`${call.method}: ${msg.error.message}`));
+        if (msg.error)
+          call?.reject(new Error(`${call.method}: ${msg.error.message}`));
         else call?.resolve(msg.result);
       } else {
-        for (const resolve of this.#waiting.get(msg.method)?.splice(0) ?? []) resolve(msg.params);
+        for (const resolve of this.#waiting.get(msg.method)?.splice(0) ?? [])
+          resolve(msg.params);
       }
     };
   }
@@ -80,7 +117,8 @@ class Cdp {
     const ws = new WebSocket(url);
     await new Promise((resolve, reject) => {
       ws.onopen = resolve;
-      ws.onerror = () => reject(new Error(`cannot connect to the browser at ${url}`));
+      ws.onerror = () =>
+        reject(new Error(`cannot connect to the browser at ${url}`));
     });
     return new Cdp(ws);
   }
@@ -89,7 +127,11 @@ class Cdp {
     const id = ++this.#next;
     this.#ws.send(JSON.stringify({ id, method, params }));
     return new Promise((resolve, reject) =>
-      this.#pending.set(id, { method, resolve: resolve as (result: unknown) => void, reject }),
+      this.#pending.set(id, {
+        method,
+        resolve: resolve as (result: unknown) => void,
+        reject,
+      }),
     );
   }
 
@@ -129,7 +171,11 @@ function launch(binary: string, profile: string) {
       const m = /DevTools listening on (ws:\/\/\S+)/.exec(log);
       if (m) resolve(m[1]);
     });
-    browser.on("exit", (code) => reject(new Error(`${binary} exited (${code}) before it listened:\n${log}`)));
+    browser.on("exit", (code) =>
+      reject(
+        new Error(`${binary} exited (${code}) before it listened:\n${log}`),
+      ),
+    );
   });
   // Awaited in main(); this only keeps a failure there from also being unhandled.
   endpoint.catch(() => {});
@@ -167,30 +213,38 @@ async function main() {
     // doesn't poll for a hidden tab: the Wi-Fi tile would stay empty.
     await cdp.send("Page.bringToFront");
     await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-    await cdp.send("Emulation.setDeviceMetricsOverride", VIEWPORT);
     mkdirSync(OUT, { recursive: true });
 
-    for (const theme of THEMES) {
-      // The dashboard follows the system theme until someone picks one.
-      await cdp.send("Emulation.setEmulatedMedia", {
-        features: [{ name: "prefers-color-scheme", value: theme }],
-      });
-      for (const shot of SHOTS) {
-        // Through a blank page, so that each route loads as a new document.
-        for (const url of ["about:blank", `${base}#${shot.route}`]) {
-          const loaded = cdp.once("Page.loadEventFired");
-          await cdp.send("Page.navigate", { url });
-          await loaded;
-        }
-        await cdp.send("Runtime.evaluate", { expression: "document.fonts.ready", awaitPromise: true });
-        await sleep(SETTLE_MS);
-        const { data } = await cdp.send<{ data: string }>("Page.captureScreenshot", {
-          format: "webp",
-          quality: 90,
+    for (const { suffix, ...viewport } of VIEWPORTS) {
+      await cdp.send("Emulation.setDeviceMetricsOverride", viewport);
+      for (const theme of THEMES) {
+        // The dashboard follows the system theme until someone picks one.
+        await cdp.send("Emulation.setEmulatedMedia", {
+          features: [{ name: "prefers-color-scheme", value: theme }],
         });
-        const file = path.join(OUT, `${shot.name}-${theme}.webp`);
-        writeFileSync(file, Buffer.from(data, "base64"));
-        console.log(path.relative(process.cwd(), file));
+        for (const shot of SHOTS) {
+          // Through a blank page, so that each route loads as a new document.
+          for (const url of ["about:blank", `${base}#${shot.route}`]) {
+            const loaded = cdp.once("Page.loadEventFired");
+            await cdp.send("Page.navigate", { url });
+            await loaded;
+          }
+          await cdp.send("Runtime.evaluate", {
+            expression: "document.fonts.ready",
+            awaitPromise: true,
+          });
+          await sleep(SETTLE_MS);
+          const { data } = await cdp.send<{ data: string }>(
+            "Page.captureScreenshot",
+            {
+              format: "webp",
+              quality: 90,
+            },
+          );
+          const file = path.join(OUT, `${shot.name}${suffix}-${theme}.webp`);
+          writeFileSync(file, Buffer.from(data, "base64"));
+          console.log(path.relative(process.cwd(), file));
+        }
       }
     }
   } finally {

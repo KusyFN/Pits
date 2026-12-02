@@ -16,6 +16,10 @@ import {
   nameList,
   nameProblem,
   namesOf,
+  NOTE_SOURCE,
+  noteDate,
+  noteFullReason,
+  noteSourceLine,
   RECOGNITION,
   recognitionLine,
   VOICE,
@@ -83,6 +87,18 @@ test("a name is checked before it is sent, the rest is the satellite's", () => {
   assert.equal(nameProblem("Anna", 24), null);
   assert.equal(nameProblem("a".repeat(25), 24), "A name has at most 24 characters.");
   assert.equal(nameProblem("🙂".repeat(24), 24), null, "code points, as the satellite counts");
+});
+
+test("a note says where it came from and its date, in the local time zone", () => {
+  assert.equal(noteSourceLine(NOTE_SOURCE.voice), "By voice");
+  assert.equal(noteSourceLine(NOTE_SOURCE.dashboard), "On the dashboard");
+  assert.equal(noteDate(BigInt(new Date(2026, 11, 2, 12).getTime())), "Dec 2, 2026");
+});
+
+test("a full list says so, with its reason, and has room below its limit", () => {
+  assert.equal(noteFullReason(24, 25, "Anna's notes"), null);
+  assert.equal(noteFullReason(25, 25, "Anna's notes"), "Anna's notes are full: at most 25. Remove one to add another.");
+  assert.equal(noteFullReason(0, 0, "The notes for everyone"), null, "limits not read yet");
 });
 
 test("the counter counts code points against the limit", () => {

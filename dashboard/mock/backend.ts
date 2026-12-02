@@ -48,12 +48,16 @@ import {
   type EveryoneElse,
   type GetPeopleResponse,
   LimitsSchema,
+  type Note,
+  NoteSchema,
+  NoteSource,
   PeopleService,
   type Person,
   PersonSchema,
   RecognitionState,
   VoiceState,
 } from "../src/gen/pinna/v1/people_pb.ts";
+import { chars } from "../src/lib/assistant.ts";
 
 const MESSAGE_UNSUPPORTED = "The mock backend doesn't do this. Use the virtual Echo Dot (just dev-vm).";
 
@@ -812,7 +816,16 @@ let everyone: Person[] = [
   person("p3", "Carl", VoiceState.NONE, []),
 ];
 let nextPerson = 4;
-const limits = create(LimitsSchema, { maxPeople: 10, maxInstructions: 1000, maxName: 24 });
+const limits = create(LimitsSchema, { maxPeople: 10, maxInstructions: 1000, maxName: 24, maxNotes: 25, maxNote: 200 });
+
+// Notes (ADR 0042): one for everyone, said by voice, and one of Anna's, from the dashboard.
+const note = (id: string, list: string, text: string, daysAgo: number, source: NoteSource): Note =>
+  create(NoteSchema, { id, list, text, savedUnixMs: BigInt(Date.now() - daysAgo * 86_400_000), source, revision: 1n });
+let notes: Note[] = [
+  note("n1", "everyone", "The bins go out on Tuesday evenings.", 3, NoteSource.VOICE),
+  note("n2", "p1", "Anna is training for a half marathon in March.", 1, NoteSource.DASHBOARD),
+];
+let nextNote = 3;
 
 function peopleView(): GetPeopleResponse {
   const enrolled = everyone.some((p) => p.voice === VoiceState.ENROLLED || p.voice === VoiceState.OLDER_CAPTURE);
@@ -832,6 +845,15 @@ function peopleView(): GetPeopleResponse {
 function personById(id: string, revision?: bigint): Person {
   const found = everyone.find((p) => p.id === id);
   if (!found) throw new ConnectError("This person isn't on the list.", Code.NotFound);
+  if (revision !== undefined && revision !== found.revision) {
+    throw new ConnectError("Changed in another window.", Code.Aborted);
+  }
+  return found;
+}
+
+function noteById(id: string, revision?: bigint): Note {
+  const found = notes.find((n) => n.id === id);
+  if (!found) throw new ConnectError("This note isn't on the list.", Code.NotFound);
   if (revision !== undefined && revision !== found.revision) {
     throw new ConnectError("Changed in another window.", Code.Aborted);
   }
@@ -861,6 +883,42 @@ const people: Partial<ServiceImpl<typeof PeopleService>> = {
     everyone = everyone
       .filter((p) => p.id !== req.id)
       .map((p) => create(PersonSchema, { ...p, closeTo: p.closeTo.filter((id) => id !== req.id) }));
+    notes = notes.filter((n) => n.list !== req.id);
+    return {};
+  },
+  getNotes: () => ({ $typeName: "pinna.v1.GetNotesResponse", notes }),
+  setNote: (req) => {
+    const text = req.text.trim();
+    if (!text) throw new ConnectError("Enter a note.", Code.InvalidArgument);
+    if (chars(text) > limits.maxNote) {
+      throw new ConnectError(`A note has at most ${limits.maxNote} characters. Shorten it.`, Code.InvalidArgument);
+    }
+    if (!req.id) {
+      if (req.list !== "everyone" && !everyone.some((p) => p.id === req.list)) {
+        throw new ConnectError("This person isn't on the list.", Code.NotFound);
+      }
+      if (notes.filter((n) => n.list === req.list).length >= limits.maxNotes) {
+        throw new ConnectError(`These notes are full: at most ${limits.maxNotes}. Remove one to add another.`, Code.FailedPrecondition);
+      }
+      const added = create(NoteSchema, {
+        id: `n${nextNote++}`,
+        list: req.list,
+        text,
+        savedUnixMs: BigInt(Date.now()),
+        source: NoteSource.DASHBOARD,
+        revision: 1n,
+      });
+      notes = [...notes, added];
+      return { note: added };
+    }
+    const found = noteById(req.id, req.revision);
+    const next = create(NoteSchema, { ...found, text, revision: found.revision + 1n });
+    notes = notes.map((n) => (n.id === found.id ? next : n));
+    return { note: next };
+  },
+  deleteNote: (req) => {
+    noteById(req.id);
+    notes = notes.filter((n) => n.id !== req.id);
     return {};
   },
   setEveryoneElse: (req) => {

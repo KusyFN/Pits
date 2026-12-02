@@ -13,6 +13,7 @@
   import { CHANGED_ELSEWHERE, people } from "../lib/people.svelte.ts";
   import { recorder } from "../lib/recorder.svelte.ts";
   import { toasts } from "../lib/toast.svelte.ts";
+  import NoteList from "./people/NoteList.svelte";
   import PersonForm from "./people/PersonForm.svelte";
 
   const s = $derived(device.status);
@@ -71,7 +72,10 @@
       </p>
       <p>Anyone the satellite doesn't recognize gets Everyone else, so set limits there.</p>
       <p>Voiceprints stay on this satellite. Each person enrolls on each satellite.</p>
-      <p>In standalone mode, the brain's service gets a person's name and extra instructions, in the prompt.</p>
+      <p>In standalone mode, the brain's service gets a person's name, extra instructions and notes, in the prompt.</p>
+      <p>Notes are kept only when someone asks. The brain gets them with every request, so don't keep secrets in them.</p>
+      <p>Notes for everyone reach anyone who talks to the satellite, guests included, and anyone can add to them.</p>
+      <p>An agent keeps its own memory.</p>
       <p>If you use Home Assistant, it keeps a history of who spoke, as Last speaker.</p>
     </div>
   </div>
@@ -80,7 +84,7 @@
     <div class="pn-notice" role="status">
       <Icon name="info" class="pn-icon pn-notice-icon" />
       <div class="pn-notice-body">
-        <p>Extra instructions apply in standalone mode. In Home Assistant mode, the satellite only reports who spoke.</p>
+        <p>Extra instructions and notes apply in standalone mode. In Home Assistant mode, the satellite only reports who spoke.</p>
       </div>
     </div>
   {/if}
@@ -195,6 +199,10 @@
         </div>
       </div>
     </form>
+  </Group>
+
+  <Group title="Notes for everyone">
+    <NoteList list="everyone" label="The notes for everyone" />
   </Group>
 {:else if people.error}
   <div class="pn-notice" data-tone="danger" role="alert">

@@ -24,6 +24,25 @@ export const ENROLL_PASSAGE =
   "feeds the ducks and watches the water move. Later the sun climbs above the roofs, the market fills with voices, " +
   "and children run between the stalls. Nobody is in a hurry.";
 
+/** pinna.v1.NoteSource values. */
+export const NOTE_SOURCE = { voice: 1, dashboard: 2 } as const;
+
+/** Where a note came from, in words. */
+export function noteSourceLine(source: number): string {
+  return source === NOTE_SOURCE.dashboard ? "On the dashboard" : "By voice";
+}
+
+/** A note's date in the browser's time zone, for example "Dec 2, 2026". */
+export function noteDate(savedUnixMs: bigint): string {
+  return new Date(Number(savedUnixMs)).toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" });
+}
+
+/** Why Add a note is disabled for the list `label` names ("The notes for everyone", "Anna's notes");
+ *  null while there is room. */
+export function noteFullReason(count: number, max: number, label: string): string | null {
+  return max > 0 && count >= max ? `${label} are full: at most ${max}. Remove one to add another.` : null;
+}
+
 /** The state of a person's voiceprint, in words. */
 export function voiceLine(voice: number): string {
   switch (voice) {

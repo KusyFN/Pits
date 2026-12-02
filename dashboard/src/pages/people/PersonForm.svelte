@@ -14,6 +14,7 @@
   import { CHANGED_ELSEWHERE, people } from "../../lib/people.svelte.ts";
   import { toasts } from "../../lib/toast.svelte.ts";
   import Enroll from "./Enroll.svelte";
+  import NoteList from "./NoteList.svelte";
 
   let {
     person,
@@ -194,8 +195,13 @@
     </div>
   </div>
 
+  <div class="pn-row-children">
+    <NoteList list={person.id} label="{person.name}'s notes" />
+  </div>
+
   <Confirm bind:open={removing} title="Remove {person.name}?" action="Remove" danger confirm={remove}>
     <p>{removeNote(person.voice)}</p>
+    <p>Their notes are deleted too.</p>
   </Confirm>
 {/if}
 

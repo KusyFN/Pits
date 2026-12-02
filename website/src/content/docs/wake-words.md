@@ -119,6 +119,8 @@ The score is how sure the device is that it heard the wake word, from 0 to 1.
 While you move the slider, the hint and the entries show what the new value
 does.
 
+![The Wake word sensitivity page: the slider at 60, Calibrate, and three recent wakes and near misses, each with the sensitivity that would have changed it.](/screenshots/wake-word.webp)
+
 **Recent wakes** lists the last 20 wakes and near misses. A near miss is a
 sound that scored at least 0.20 but didn't wake the device; it may have
 reached the setting and been rejected for another reason. Each entry shows

@@ -68,6 +68,8 @@ open section lists its pages under it, such as **Services**, **Conversation**,
 **Password and tokens** and **Logs** under **System**. On a phone the
 sections are in a bar at the bottom, and a section's pages are rows on it.
 
+![The dashboard on a computer: the sections in a sidebar, and the Overview of a satellite named Kitchen with its status, Wi-Fi, version, uptime, volume and timers.](/screenshots/overview.webp)
+
 The button next to the logo changes the theme. From **System**, it switches
 first to the opposite of what your system shows, then to the other one, then
 back to **System**; its tooltip says which comes next. On a phone, **Theme**

@@ -108,6 +108,8 @@ to **Off**, the satellite doesn't contact the release service at all.
 
 ## Install an update from the dashboard
 
+![The Updates page: the Updates channel, Install updates, Include in the statistics, Check now, and the version in each slot.](/screenshots/updates.webp)
+
 1. In the [dashboard](/docs/dashboard/), open **System > Updates**. Set
    **Updates** to **Stable**, or to **Beta** for betas.
 2. Select **Check now** to look at once. A newer release shows below it, with

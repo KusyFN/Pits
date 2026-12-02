@@ -59,6 +59,8 @@ Anyone who can use the dashboard can change your services and use them; see
 
 ## Add the services
 
+![The Services page: an OpenAI connection, and the speech-to-text and brain sections, each with its last check, connection and model.](/screenshots/assistant-services.webp)
+
 1. Open the dashboard, select **Assistant**, and then select **Services**.
 2. Under **Connections**, select **Add…** and choose the service.
    - For a hosted service, enter its **API key**. You make the key in your

@@ -172,6 +172,38 @@ const inlineDiagrams = ({ fileURL }) => {
 };
 
 /**
+ * A dashboard screenshot is written as an image on a line of its own,
+ * `![What it shows](/screenshots/people.webp)`, and drawn as the light and the
+ * dark screenshot from public/screenshots/ (`just screenshots`), of which the
+ * page's theme shows one, as components/Screenshot.astro does. The docs
+ * archive doesn't copy them: every version of the docs shows the newest.
+ */
+const SCREENSHOT = /^\/screenshots\/([a-z0-9-]+)\.webp$/;
+const themedScreenshots = {
+  name: "themed-screenshots",
+  element: {
+    filter: ["p"],
+    visit(node, ctx) {
+      const elements = node.children.filter((c) => c.type === "element");
+      const img = elements[0];
+      const name = img?.tagName === "img" && String(img.properties?.src ?? "").match(SCREENSHOT)?.[1];
+      if (!name || elements.length !== 1 || ctx.textContent(node).trim() !== "") return;
+      const alt = escapeHtml(String(img.properties.alt ?? ""));
+      const images = ["light", "dark"]
+        .map(
+          (theme) =>
+            `<img class="shot-${theme}" src="${base}/screenshots/${name}-${theme}.webp" alt="${alt}" width="2560" height="1600" loading="lazy" decoding="async">`,
+        )
+        .join("");
+      ctx.replaceNode(node, {
+        type: "raw",
+        value: `<figure class="shot" data-pagefind-ignore>${images}</figure>`,
+      });
+    },
+  },
+};
+
+/**
  * Wrap each table in a scroll container so wide tables scroll horizontally
  * on narrow screens instead of squashing their columns.
  */
@@ -211,7 +243,7 @@ export default defineConfig({
   integrations: [sitemap({ filter: inSitemap })],
 
   markdown: {
-    processor: satteri({ hastPlugins: [inlineDiagrams, basePathLinks, tableScroll] }),
+    processor: satteri({ hastPlugins: [inlineDiagrams, themedScreenshots, basePathLinks, tableScroll] }),
     shikiConfig: {
       themes: {
         light: "github-light-default",

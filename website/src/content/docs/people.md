@@ -56,6 +56,8 @@ the extra instructions of **Everyone else**.
 
 ## Add a person and enroll their voice
 
+![The People page: three people, two of them enrolled with a note that they may be mixed up, and Add a person.](/screenshots/people.webp)
+
 1. On the dashboard, open **Voice & sound > People**.
 2. Next to **Add a person**, select **Add**. You can add up to 10 people.
 3. Enter the **Name**, at most 40 characters. It must differ from the other

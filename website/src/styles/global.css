@@ -496,6 +496,12 @@
   @apply text-ink-muted text-body mt-3;
 }
 
+/* Dashboard screenshots, drawn by the Markdown pipeline (the .shot rules
+   above choose the theme's one). */
+.docs-content .shot {
+  @apply my-8;
+}
+
 .diagram .zone {
   fill: var(--surface-sunken);
   stroke: var(--line);

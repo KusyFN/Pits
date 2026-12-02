@@ -6,11 +6,59 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 import SiteHeader from "../components/SiteHeader.astro";
 import Icon from "../components/Icon.astro";
 import Screenshot from "../components/Screenshot.astro";
+import ScreenshotTabs from "../components/ScreenshotTabs.astro";
 import Switchboard from "../components/Switchboard.astro";
 import GroupsPlan from "../components/GroupsPlan.astro";
 import SpeakerDemo from "../components/SpeakerDemo.astro";
 import MusicDuck from "../components/MusicDuck.astro";
 import { docHref } from "../lib/site";
+
+// The dashboard pages the Dashboard section shows, in the order of its
+// control. The captions are the pages' own descriptions.
+const dashboardPages = [
+  {
+    name: "overview",
+    tab: "Overview",
+    alt: "The dashboard's overview of a satellite named Kitchen: an Echo Dot (2nd gen), idle and connected to Home Assistant, with its Wi-Fi, software version, uptime, volume and timers.",
+    caption: "Overview: what the satellite is doing, its connections, version and uptime, the volume, timers and what plays.",
+  },
+  {
+    name: "wake-word",
+    tab: "Wake word",
+    alt: "The Wake word sensitivity page: the sensitivity slider at 60, Calibrate, and the recent wakes, each with a sensitivity that would have changed it.",
+    caption: "Wake word sensitivity: how easily the satellite wakes, and its recent wakes and near misses.",
+  },
+  {
+    name: "people",
+    tab: "People",
+    alt: "The People page: three people, two of them enrolled with a note that they may be mixed up, and Add a person.",
+    caption: "People: who the satellite recognizes by voice, and the extra instructions each person gets.",
+  },
+  {
+    name: "assistant-services",
+    tab: "Services",
+    alt: "The Services page: an OpenAI connection, and the speech-to-text and brain sections, each with its last check, connection and model.",
+    caption: "Services: what turns speech into text, answers, and speaks the reply in standalone mode, with their keys and their checks.",
+  },
+  {
+    name: "media-sources",
+    tab: "Media sources",
+    alt: "The Media sources page: AirPlay, Bluetooth and Sendspin, each with its switch off, what it plays from and who can play to it.",
+    caption: "Media sources: what may play music to the satellite from phones, computers and Music Assistant.",
+  },
+  {
+    name: "satellite-group",
+    tab: "Satellite group",
+    alt: "The Satellite group page: the group on, its three members Kitchen, Living room and Bedroom with their modes, and the switches for group messages, control from the group and answering once.",
+    caption: "Satellite group: satellites that pass messages to each other and act on each other by name.",
+  },
+  {
+    name: "updates",
+    tab: "Updates",
+    alt: "The Updates page: the Updates channel, Install updates, Include in the statistics, Check now, and the version in each slot.",
+    caption: "Updates: where updates come from, installing them, and the version in each slot.",
+  },
+];
 ---
 
 <BaseLayout
@@ -46,11 +94,9 @@ import { docHref } from "../lib/site";
           <Icon name="arrow" size={14} />
         </a>
       </p>
-      <Screenshot
-        class="mt-10"
-        name="overview"
-        alt="The dashboard's overview of a satellite named Kitchen: an Echo Dot (2nd gen), idle and connected to Home Assistant, with its Wi-Fi, software version, uptime, volume and timers."
-      />
+      <div class="mt-10">
+        <ScreenshotTabs label="Dashboard page" shots={dashboardPages} />
+      </div>
     </div>
   </section>
 

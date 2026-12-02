@@ -1,22 +1,22 @@
 ---
 // A dashboard screenshot from public/screenshots/, which `just screenshots`
-// takes from the mock dashboard: the light one, or the dark one when the page
-// is dark (the .shot rules in global.css).
+// takes from the mock dashboard: the page's theme's one, of the phone layout
+// on a phone (lib/screenshot.mjs).
+import { screenshotPictures } from "../lib/screenshot.mjs";
 import { href } from "../lib/site";
 
 type Props = {
-  /** The file name without the theme: "overview" for overview-light.webp. */
+  /** The file name without the width and theme: "overview" for overview-light.webp. */
   name: string;
   alt: string;
+  caption?: string;
   class?: string;
 };
 
-const { name, alt, class: className } = Astro.props;
-// 1280x800 at twice the pixels, as the script takes them.
-const size = { width: 2560, height: 1600 };
+const { name, alt, caption, class: className } = Astro.props;
 ---
 
-<figure class:list={["shot", className]}>
-  <img class="shot-light" src={href(`/screenshots/${name}-light.webp`)} alt={alt} {...size} loading="lazy" decoding="async" />
-  <img class="shot-dark" src={href(`/screenshots/${name}-dark.webp`)} alt={alt} {...size} loading="lazy" decoding="async" />
+<figure class:list={["shot-figure", className]}>
+  <div class="shot" set:html={screenshotPictures(name, alt, href)} />
+  {caption && <figcaption>{caption}</figcaption>}
 </figure>

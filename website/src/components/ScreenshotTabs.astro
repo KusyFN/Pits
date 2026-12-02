@@ -1,0 +1,53 @@
+---
+// Dashboard screenshots one at a time, chosen with a segmented control: the
+// features page's dashboard section. Nothing moves by itself. Without
+// JavaScript the first shows and the control stays hidden. A shot that is
+// hidden isn't loaded until it is chosen.
+import Screenshot from "./Screenshot.astro";
+
+type Props = {
+  label: string;
+  shots: { name: string; tab: string; alt: string; caption: string }[];
+};
+
+const { label, shots } = Astro.props;
+---
+
+<div data-shot-tabs>
+  <div class="shot-tabs-bar" data-bar hidden>
+    <div class="pn-segmented" role="group" aria-label={label}>
+      {
+        shots.map((shot, i) => (
+          <button type="button" aria-pressed={i === 0 ? "true" : "false"} data-show={shot.name}>
+            {shot.tab}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  {
+    shots.map((shot, i) => (
+      <div data-shot={shot.name} hidden={i !== 0}>
+        <Screenshot name={shot.name} alt={shot.alt} caption={shot.caption} />
+      </div>
+    ))
+  }
+</div>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>("[data-shot-tabs]")) {
+    const bar = root.querySelector<HTMLElement>("[data-bar]");
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-show]")];
+    const shots = [...root.querySelectorAll<HTMLElement>("[data-shot]")];
+    if (!bar) continue;
+    bar.hidden = false;
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+        for (const shot of shots) shot.hidden = shot.dataset.shot !== button.dataset.show;
+        // On a phone the control scrolls: keep the chosen page in view.
+        button.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+    }
+  }
+</script>

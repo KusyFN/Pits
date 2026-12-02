@@ -44,7 +44,7 @@ and so does publishing a release, which adds its docs to the version menu.
 | --- | --- |
 | `src/pages/index.astro` | Landing page |
 | `src/pages/features.astro` | Features page: the feature sections, their diagrams and dashboard screenshots |
-| `public/screenshots/` | Dashboard screenshots, light and dark, from `just screenshots` (shown by `Screenshot.astro`, and in the docs as `![…](/screenshots/<name>.webp)`) |
+| `public/screenshots/` | Dashboard screenshots, light and dark, laptop and phone, from `just screenshots` (drawn by `src/lib/screenshot.mjs` for `Screenshot.astro`, `ScreenshotTabs.astro` and the docs' `![…](/screenshots/<name>.webp)`) |
 | `src/pages/docs/[...slug].astro` | Docs route (one page per Markdown entry, in every version) |
 | `src/content/docs/*.md` | Docs content on `main`, served at `/docs/next/` |
 | `src/lib/versions.ts`, `scripts/docs-archive.mjs` | Docs versions: which releases, where each one lives, the menu |

@@ -7,6 +7,7 @@ import sitemap from "@astrojs/sitemap";
 import tailwindcss from "@tailwindcss/vite";
 
 import { SITE_BASE, SITE_URL } from "./site.config.mjs";
+import { screenshotPictures } from "./src/lib/screenshot.mjs";
 import {
   extractArchive,
   newestStable,
@@ -173,10 +174,10 @@ const inlineDiagrams = ({ fileURL }) => {
 
 /**
  * A dashboard screenshot is written as an image on a line of its own,
- * `![What it shows](/screenshots/people.webp)`, and drawn as the light and the
- * dark screenshot from public/screenshots/ (`just screenshots`), of which the
- * page's theme shows one, as components/Screenshot.astro does. The docs
- * archive doesn't copy them: every version of the docs shows the newest.
+ * `![What it shows](/screenshots/people.webp)`, and drawn as
+ * components/Screenshot.astro draws it (lib/screenshot.mjs): light or dark
+ * with the page's theme, the phone layout on a phone. The docs archive
+ * doesn't copy screenshots: every version of the docs shows the newest.
  */
 const SCREENSHOT = /^\/screenshots\/([a-z0-9-]+)\.webp$/;
 const themedScreenshots = {
@@ -188,16 +189,10 @@ const themedScreenshots = {
       const img = elements[0];
       const name = img?.tagName === "img" && String(img.properties?.src ?? "").match(SCREENSHOT)?.[1];
       if (!name || elements.length !== 1 || ctx.textContent(node).trim() !== "") return;
-      const alt = escapeHtml(String(img.properties.alt ?? ""));
-      const images = ["light", "dark"]
-        .map(
-          (theme) =>
-            `<img class="shot-${theme}" src="${base}/screenshots/${name}-${theme}.webp" alt="${alt}" width="2560" height="1600" loading="lazy" decoding="async">`,
-        )
-        .join("");
+      const pictures = screenshotPictures(name, String(img.properties.alt ?? ""), (path) => `${base}${path}`);
       ctx.replaceNode(node, {
         type: "raw",
-        value: `<figure class="shot" data-pagefind-ignore>${images}</figure>`,
+        value: `<figure class="shot-figure" data-pagefind-ignore><div class="shot">${pictures}</div></figure>`,
       });
     },
   },

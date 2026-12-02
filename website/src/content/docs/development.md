@@ -334,8 +334,8 @@ just screenshots
 ```
 
 It starts the mock dashboard, opens each page in headless Chromium in the
-light and the dark theme, and writes the images to
-`website/public/screenshots/`. It needs Chromium or Chrome: set `CHROME` to
+light and the dark theme, at a laptop's width and a phone's, and writes the
+images to `website/public/screenshots/`. It takes a few minutes. It needs Chromium or Chrome: set `CHROME` to
 the browser's path if it isn't on your `PATH` as `chromium` or
 `google-chrome`. The list of pages is at the top of
 `dashboard/scripts/screenshots.ts`.

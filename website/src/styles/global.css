@@ -152,14 +152,15 @@
     box-shadow: 0 0 6px 1px color-mix(in oklab, var(--led, var(--brand-mid)) 55%, transparent);
   }
 
-  /* A dashboard screenshot (components/Screenshot.astro), framed like the
-     dashboard's own cards. Only the image for the page's theme shows, and a
-     lazy image that doesn't show isn't loaded. */
+  /* A dashboard screenshot (lib/screenshot.mjs), framed like the dashboard's
+     own cards. Only the picture for the page's theme shows, and a lazy image
+     that doesn't show isn't loaded. */
   .shot {
     @apply border-line bg-surface-raised overflow-hidden rounded-md border;
     box-shadow: var(--shadow-pop);
   }
 
+  .shot picture,
   .shot img {
     display: block;
     width: 100%;
@@ -186,6 +187,27 @@
 
   :root[data-theme="dark"] .shot .shot-dark {
     display: block;
+  }
+
+  .shot-figure figcaption {
+    @apply text-ink-muted text-body mt-4;
+  }
+
+  /* The features page's dashboard pages, one at a time: a segmented control
+     that scrolls sideways where it doesn't fit. */
+  .shot-tabs-bar {
+    @apply mb-6 max-w-full overflow-x-auto;
+    scrollbar-width: thin;
+  }
+
+  /* The control keeps its labels whole, so it overflows the bar, which
+     scrolls, instead of squeezing them. */
+  .shot-tabs-bar .pn-segmented {
+    max-width: none;
+  }
+
+  .shot-tabs-bar .pn-segmented > button {
+    flex: none;
   }
 
   /* A box that asks for something: a dashed edge in the mark's indigo. */
@@ -498,7 +520,7 @@
 
 /* Dashboard screenshots, drawn by the Markdown pipeline (the .shot rules
    above choose the theme's one). */
-.docs-content .shot {
+.docs-content .shot-figure {
   @apply my-8;
 }
 

@@ -331,7 +331,8 @@ group.
   claim.
 - **Each detection that would start a request is a claim.** A member that
   detects the wake word sends a claim by UDP, port 6054, to each other
-  member, in either mode, at the addresses the search heard.
+  member that could send one (below), in either mode, at the addresses the
+  search heard. A member that couldn't would ignore it.
 - **A member that can't answer sends no claim**: muted, its slots not
   ready, or, in Home Assistant mode, without Home Assistant's voice
   subscription. Otherwise the others would stand down for a member that

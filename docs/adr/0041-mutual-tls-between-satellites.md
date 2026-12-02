@@ -118,8 +118,9 @@ key in the mDNS record) and ADR 0029 (a removed member's calls).
 - Messages, tool calls and their results, the member list, and ADR 0037's
   call signalling travel encrypted, between keys the group has pinned.
 - **A removed member is shut out of `PeerService`** as soon as the removal
-  reaches a member: its key hash no longer belongs to a member there
-  (amends ADR 0029). It still holds the group key, which seals the wake word
+  reaches a member: its messages, tool calls and lists are refused there
+  (amends ADR 0029). It can still ask for the list (`GetGroup`), whose
+  signed answer tells it it was removed (ADR 0026). It still holds the group key, which seals the wake word
   claims (ADR 0026) and, with ADR 0037, a call's audio keys. Rotating the
   group key on a removal is left out.
 - The HMAC envelopes stay. They carry the move-over above, and a call

@@ -10,6 +10,9 @@ request, so the energy VAD hears speech and its end. The request then runs:
   -> POST /chat/completions (the brain answers)
   -> POST /audio/speech -> the reply plays -> back to idle.
 
+A second test asks the brain to remember something (ADR 0042): the brain
+calls save_note, and the next request's system prompt carries the note.
+
 Home Assistant's client sees no voice assistant features.
 
 Run: just e2e   (needs `just models`)
@@ -36,6 +39,23 @@ from test_voice_flow import FIXTURE, free_port, rpc, start_pinnad
 KEY = "sk-e2e-0123456789abcdef"
 TRANSCRIPT = "set a tea timer for one minute"
 ANSWER = "Your tea timer runs for one minute."
+REMEMBER = "Remember that my key is in the blue pot."
+SAVED = "Saved to the notes for everyone."
+SET_TIMER = {
+    "index": 0,
+    "id": "call_1",
+    "type": "function",
+    "function": {"name": "set_timer", "arguments": '{"seconds": 60, "name": "tea"}'},
+}
+SAVE_NOTE = {
+    "index": 0,
+    "id": "call_1",
+    "type": "function",
+    "function": {
+        "name": "save_note",
+        "arguments": json.dumps({"text": "my key is in the blue pot", "for": "everyone"}),
+    },
+}
 
 
 def request_wav(dst: Path, lead: float = 0.0):
@@ -66,13 +86,17 @@ def reply_wav() -> bytes:
 
 
 class Provider(http.server.ThreadingHTTPServer):
-    """A fake OpenAI-compatible service that records what it was sent."""
+    """A fake OpenAI-compatible service that records what it was sent. Its
+    first chat round calls `first_call`; later rounds answer `answer`."""
 
-    def __init__(self):
+    def __init__(self, transcript=TRANSCRIPT, first_call=SET_TIMER, answer=ANSWER):
         super().__init__(("127.0.0.1", 0), ProviderHandler)
         self.requests: list[dict] = []
         self.chats = 0
         self.lock = threading.Lock()
+        self.transcript = transcript
+        self.first_call = first_call
+        self.answer = answer
 
 
 class ProviderHandler(http.server.BaseHTTPRequestHandler):
@@ -109,21 +133,16 @@ class ProviderHandler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         self.record(body)
         if self.path == "/v1/audio/transcriptions":
-            self.reply(200, json.dumps({"text": TRANSCRIPT}).encode(), "application/json")
+            text = self.server.transcript
+            self.reply(200, json.dumps({"text": text}).encode(), "application/json")
         elif self.path == "/v1/chat/completions":
             with self.server.lock:
                 self.server.chats += 1
                 first = self.server.chats == 1
             if first:
-                call = {
-                    "index": 0,
-                    "id": "call_1",
-                    "type": "function",
-                    "function": {"name": "set_timer", "arguments": '{"seconds": 60, "name": "tea"}'},
-                }
-                chunks = [{"choices": [{"delta": {"tool_calls": [call]}}]}]
+                chunks = [{"choices": [{"delta": {"tool_calls": [self.server.first_call]}}]}]
             else:
-                chunks = [{"choices": [{"delta": {"content": ANSWER}}]}]
+                chunks = [{"choices": [{"delta": {"content": self.server.answer}}]}]
             chunks.append({"choices": [], "usage": {"prompt_tokens": 120, "completion_tokens": 9}})
             sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
             self.reply(200, sse.encode(), "text/event-stream")
@@ -181,6 +200,11 @@ async def no_voice_for_home_assistant(port: int):
     info = await client.device_info()
     await client.disconnect()
     return info.voice_assistant_feature_flags
+
+
+def posted(provider: Provider) -> list[str]:
+    with provider.lock:
+        return [r["path"] for r in provider.requests if r["method"] == "POST"]
 
 
 def wait_for(what: str, ok, timeout: float):
@@ -404,5 +428,69 @@ def test_a_request_with_debugging_on_leaves_its_timeline(tmp_path):
     finally:
         if timeline:
             timeline.close()
+        provider.shutdown()
+        runs.close()
+
+
+def test_a_remembered_note_is_in_the_prompt_of_the_next_request(tmp_path):
+    provider = Provider(transcript=REMEMBER, first_call=SAVE_NOTE, answer=SAVED)
+    threading.Thread(target=provider.serve_forever, daemon=True).start()
+    base_url = f"http://127.0.0.1:{provider.server_port}/v1"
+    mic = tmp_path / "request.wav"
+    request_wav(mic)
+    api = free_port()
+    runs = start_pinnad(
+        settings='mode = "standalone"\n',
+        extra=f'[api]\nlisten = "127.0.0.1:{api}"\n',
+        fixture=mic,
+        before_start=lambda settings_file: seed(settings_file.parent, base_url),
+    )
+    try:
+        port, _, settings_file = next(runs)
+        assert asyncio.run(no_voice_for_home_assistant(port)) == 0
+        wait_for("the reply", lambda: "/v1/audio/speech" in posted(provider), 25)
+        wait_for(
+            "idle",
+            lambda: rpc(api, "GetStatus", {})["status"].get("phase") == "PHASE_IDLE",
+            10,
+        )
+        with provider.lock:
+            sent = list(provider.requests)
+        chats = [json.loads(r["body"]) for r in sent if r["path"] == "/v1/chat/completions"]
+        tool_result = chats[1]["messages"][-1]
+        assert tool_result["role"] == "tool" and tool_result["tool_call_id"] == "call_1"
+        assert tool_result["content"] == (
+            "Saved to the notes for everyone (n1): my key is in the blue pot."
+        ), tool_result
+        saved = (settings_file.parent / "notes.toml").read_text()
+        assert 'list = "everyone"' in saved and 'source = "voice"' in saved, saved
+        assert 'text = "my key is in the blue pot"' in saved, saved
+    finally:
+        runs.close()
+
+    # A second run, with the notes it kept: the next request is told of them.
+    provider.transcript = "Where is my key?"
+    provider.answer = ANSWER
+    runs = start_pinnad(
+        settings='mode = "standalone"\n',
+        extra=f'[api]\nlisten = "127.0.0.1:{api}"\n',
+        fixture=mic,
+        before_start=lambda settings_file: (
+            seed(settings_file.parent, base_url),
+            (settings_file.parent / "notes.toml").write_text(saved),
+        ),
+    )
+    try:
+        port, _, _ = next(runs)
+        assert asyncio.run(no_voice_for_home_assistant(port)) == 0
+        wait_for("the second reply", lambda: posted(provider).count("/v1/audio/speech") == 2, 25)
+        with provider.lock:
+            sent = list(provider.requests)
+        chats = [json.loads(r["body"]) for r in sent if r["path"] == "/v1/chat/completions"]
+        system = chats[2]["messages"][0]["content"]
+        assert "Notes for everyone:\n- n1 (" in system, system
+        assert "my key is in the blue pot" in system, system
+        assert "save_note" in system, system
+    finally:
         provider.shutdown()
         runs.close()

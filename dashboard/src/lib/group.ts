@@ -45,7 +45,10 @@ export function seenWord(unixMs: bigint | number, now: number, here: string): st
   return `seen ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
-export type MemberLike = Pick<SatelliteGroupMember, "mac" | "thisSatellite" | "mode" | "lastSeenUnixMs" | "hasPassword">;
+export type MemberLike = Pick<
+  SatelliteGroupMember,
+  "mac" | "thisSatellite" | "mode" | "lastSeenUnixMs" | "hasPassword" | "sharesNotes"
+>;
 
 /**
  * The Assistant page's Satellite group row: a value and a line under it. An open
@@ -81,7 +84,10 @@ export function ownName(view: Pick<SatelliteGroupView, "members">): string {
  * Status (`ownMode`); the others' from their last signed answer. `here` is
  * this satellite's name (`ownName`). `outside`: the member's candidate
  * state, set when the search lists it outside the group and it refused a
- * call as not in it (`groupLists`).
+ * call as not in it (`groupLists`). `ownShares`: this satellite's Share notes
+ * in the group switch (ADR 0043). A member that shares notes says so; while
+ * this satellite shares, one that doesn't says so too, since the notes then
+ * differ between them.
  */
 export function memberLine(
   m: MemberLike,
@@ -89,16 +95,20 @@ export function memberLine(
   here: string,
   now: number,
   outside?: number,
+  ownShares = false,
 ): string {
-  if (m.thisSatellite) return modeWord(ownMode);
+  if (m.thisSatellite) return ownShares ? `${modeWord(ownMode)} · Shares notes` : modeWord(ownMode);
   if (outside !== undefined) {
     const where = outside === CANDIDATE.inAnotherGroup ? "In another group" : "Left the group";
     return `${where} · ${seenWord(m.lastSeenUnixMs, now, here)}`;
   }
   if (m.mode === undefined && !Number(m.lastSeenUnixMs)) return `Not heard from since ${here} started`;
   // A satellite with a password refuses messages and calls from a member without one (ADR 0029).
-  const line = `${modeWord(m.mode)} · ${seenWord(m.lastSeenUnixMs, now, here)}`;
-  return m.hasPassword === false ? `${line} · No password` : line;
+  let line = `${modeWord(m.mode)} · ${seenWord(m.lastSeenUnixMs, now, here)}`;
+  if (m.hasPassword === false) line += " · No password";
+  if (m.sharesNotes === true) line += " · Shares notes";
+  else if (m.sharesNotes === false && ownShares) line += " · Doesn't share notes";
+  return line;
 }
 
 /** A row under Members: the member, and its entry among the candidates while
@@ -213,7 +223,9 @@ export function removedNote(name: string): string {
 }
 
 /** A change to the group that runs: Add or Remove of one satellite, or a switch. */
-export type Change = { kind: "add" | "remove"; mac: string } | { kind: "on" | "control" | "answer_once" };
+export type Change =
+  | { kind: "add" | "remove"; mac: string }
+  | { kind: "on" | "control" | "answer_once" | "share_notes" };
 
 /** A change the satellite refused, with its sentence for the owner. */
 export type Refusal = { change: Change; name: string; sentence: string };
@@ -243,6 +255,7 @@ export function refusalElsewhere(
     // From the group shows while the Satellite group switch is on.
     case "control":
     case "answer_once":
+    case "share_notes":
       return view.on ? null : refusalLine(refused);
     case "remove":
       return inGroup && view.members.some((m) => sameMac(m.mac, change.mac)) ? null : refusalLine(refused);

@@ -733,10 +733,11 @@ const group: SatelliteGroupView = {
   inGroup: true,
   control: true,
   answerOnce: true,
+  shareNotes: false,
   members: [
     { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:2a:91:4e", name: "Kitchen", thisSatellite: true, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now()), hasPassword: false },
-    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:5c:17:a3", name: "Living room", thisSatellite: false, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now() - 40_000), hasPassword: false },
-    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:83:e0:6d", name: "Bedroom", thisSatellite: false, mode: Mode.STANDALONE, lastSeenUnixMs: BigInt(Date.now() - 3 * MINUTE), hasPassword: true },
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:5c:17:a3", name: "Living room", thisSatellite: false, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now() - 40_000), hasPassword: false, sharesNotes: true },
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:83:e0:6d", name: "Bedroom", thisSatellite: false, mode: Mode.STANDALONE, lastSeenUnixMs: BigInt(Date.now() - 3 * MINUTE), hasPassword: true, sharesNotes: false },
   ],
   candidates: [],
 };

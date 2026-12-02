@@ -126,6 +126,27 @@ test("a member that says it has no password is marked", () => {
   assert.equal(memberLine(member({ thisSatellite: true }), MODE.standalone, "Hall", NOW), "Standalone mode");
 });
 
+test("a member that shares notes says so, and one that doesn't while this satellite shares", () => {
+  const seen = BigInt(NOW - 4 * 60_000);
+  const line = (m: SatelliteGroupMember, ownShares: boolean) =>
+    memberLine(m, MODE.standalone, "Hall", NOW, undefined, ownShares);
+  const base = { mode: MODE.standalone, lastSeenUnixMs: seen };
+  assert.equal(line(member({ ...base, sharesNotes: true }), false), "Standalone mode · seen 4 min ago · Shares notes");
+  assert.equal(line(member({ ...base, sharesNotes: true }), true), "Standalone mode · seen 4 min ago · Shares notes");
+  assert.equal(line(member({ ...base, sharesNotes: false }), true), "Standalone mode · seen 4 min ago · Doesn't share notes");
+  // While this satellite doesn't share, a member that doesn't either isn't marked.
+  assert.equal(line(member({ ...base, sharesNotes: false }), false), "Standalone mode · seen 4 min ago");
+  // Not known yet: no mark.
+  assert.equal(line(member(base), true), "Standalone mode · seen 4 min ago");
+  assert.equal(
+    line(member({ ...base, hasPassword: false, sharesNotes: true }), true),
+    "Standalone mode · seen 4 min ago · No password · Shares notes",
+  );
+  // This satellite's own entry follows its switch.
+  assert.equal(line(member({ thisSatellite: true }), true), "Standalone mode · Shares notes");
+  assert.equal(line(member({ thisSatellite: true }), false), "Standalone mode");
+});
+
 test("a member the candidates list too shows once, under Members, and doesn't count", () => {
   const own = member({ mac: "02:00:00:00:00:01", name: "Hall", thisSatellite: true });
   const kitchen = member({ mac: "02:00:00:00:00:02" });

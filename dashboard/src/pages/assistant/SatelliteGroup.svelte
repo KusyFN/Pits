@@ -232,7 +232,7 @@
               {#if addButton.working}
                 Adding it to the group. This can take up to 15 seconds.
               {:else}
-                {memberLine(m, s.mode, selfName, device.now, outside?.state)}
+                {memberLine(m, s.mode, selfName, device.now, outside?.state, view.shareNotes)}
               {/if}
             </span>
             {#if again?.text || again?.link}
@@ -320,6 +320,20 @@
           <span class="pn-field-error" role="alert"><Icon name="alert" />{refused.sentence}</span>
         </div>
       {/if}
+      <SwitchRow
+        id="group-share-notes"
+        label="Share notes in the group"
+        checked={view.shareNotes}
+        disabled={!live}
+        busy={!!group.running}
+        hint="The notes for everyone are the same on every member that has this on. Off, this satellite neither sends nor takes notes, and keeps only the notes saved on it. Turned on again, it takes the others' notes back."
+        toggle={(on) => group.setShareNotes(on)}
+      />
+      {#if refused?.change.kind === "share_notes"}
+        <div class="pn-row">
+          <span class="pn-field-error" role="alert"><Icon name="alert" />{refused.sentence}</span>
+        </div>
+      {/if}
     </Group>
 
     <Group title="Other satellites">
@@ -384,6 +398,7 @@
     <p>
       {removing.name} leaves the group and takes no more messages from it. Every member is told, {removing.name} too.
     </p>
+    <p>{removing.name} keeps only the notes for everyone saved on it.</p>
     {#if removing.ends}<p>This satellite is then the only member, so the group ends.</p>{/if}
     <p>
       To add it again, select Add next to it under Other satellites. It shows there again after the next search, within
@@ -399,6 +414,9 @@
     confirm={() => group.setOn(false)}
   >
     <p>This satellite leaves its group; the other members are told. The messages it holds are dropped.</p>
+    {#if view.shareNotes}
+      <p>The notes for everyone that other satellites saved are removed here. The other members keep the notes saved here.</p>
+    {/if}
     {#if others.length === 1}
       {@const other = others[0].name || others[0].mac}
       <p>{other} is then the only member, so the group ends.</p>

@@ -147,6 +147,16 @@ class SatelliteGroup {
     );
   }
 
+  /** Share notes in the group: the notes for everyone are the same on every member that has it on. */
+  setShareNotes(on: boolean) {
+    return this.#change(
+      { kind: "share_notes" },
+      "Share notes in the group",
+      () => client.setSatelliteGroup({ shareNotes: on }, { timeoutMs: CHANGE_TIMEOUT_MS }),
+      "Saved",
+    );
+  }
+
   /** Add a satellite the search found, by its MAC as the candidate has it. */
   add(mac: string, name: string) {
     return this.#change(

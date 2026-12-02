@@ -17,12 +17,17 @@ key in the mDNS record) and ADR 0029 (a removed member's calls).
 - ADR 0037 (proposed) carries a call's signalling over `PeerService`, and
   derives its audio keys from the group key, so whoever saw an Add can
   decrypt a call.
-- connectrpc 0.9.1, which pinnad's Connect services already use, serves an
-  axum router over TLS (`connectrpc::axum::serve_tls`, feature
-  `server-tls`) and hands each handler the client's verified certificate
-  (`peer_certs()`). Its client takes a rustls `ClientConfig`
-  (`HttpClient::with_tls`, feature `client-tls`). rustls 0.23 with `ring`,
-  and tokio-rustls, are already in the build (pinna-http).
+- rustls 0.23 with `ring`, and tokio-rustls, are already in the build
+  (pinna-http), without `aws-lc-rs`, whose C library the static musl build
+  avoids.
+- connectrpc 0.9.1, which pinnad's Connect services already use, has TLS
+  helpers: `connectrpc::axum::serve_tls` (feature `server-tls`) and
+  `HttpClient::with_tls` (feature `client-tls`). Both features depend on
+  rustls and tokio-rustls with their default features, which turn on
+  `aws-lc-rs` for the whole build (checked 2026-12-02 with `cargo tree`).
+  Without them, connectrpc still takes any client transport (its
+  `ClientTransport` trait, implemented for any tower service), and a
+  handler reads the request's extensions (`ctx.extensions()`).
 - No certificate authority issues certificates to satellites on a LAN, and
   a `.local` name proves nothing: anyone on the LAN can answer for it
   (ADR 0029).
@@ -44,7 +49,14 @@ key in the mDNS record) and ADR 0029 (a removed member's calls).
 ### `PeerService` runs over TLS on its own port
 
 - **Its own listener, port 6054/tcp**, IPv4 and IPv6, TLS 1.3 only, while
-  Satellite group is on. The dashboard's listener no longer serves
+  Satellite group is on.
+- **pinnad terminates TLS itself, with tokio-rustls and `ring`**, rather
+  than with connectrpc's TLS features, which would bring `aws-lc-rs`. Its
+  accept loop hands the client's key hash to the handlers as a request
+  extension; its client is a `ClientTransport` that opens a TLS connection
+  pinned to one member's key. connectrpc still does the RPC on both sides.
+  If connectrpc's TLS features stop requiring the default providers, pinnad
+  can switch to them. The dashboard's listener no longer serves
   `/pinna.v1.PeerService/` (amends ADR 0005 and ADR 0026). Developers can
   move the port in `pinnad.toml`, so two pinnads can run on one host.
 - **Both sides show their certificate, and are known by its key hash.**
@@ -122,9 +134,11 @@ key in the mDNS record) and ADR 0029 (a removed member's calls).
   moved over.
 - A group's members must all run this version to reach each other. During a
   rollout, updated members don't call older ones, and the reverse.
-- New dependency: `rcgen`. connectrpc gains its `server-tls` and
-  `client-tls` features. The size each adds to pinnad, and the handshake's
-  time on an Echo Dot (2nd gen), are measured before the release.
+- New dependency: `rcgen`, with `ring`. pinnad names tokio-rustls itself,
+  and owns about a hundred lines of accept loop and client transport that
+  connectrpc's TLS features would otherwise provide. The size this adds to
+  pinnad, and the handshake's time on an Echo Dot (2nd gen), are measured
+  before the release.
 - An open port, 6054/tcp, while Satellite group is on.
 - Debugging a member's `PeerService` takes a TLS client with a key it has
   pinned; plain `curl` no longer reaches it.

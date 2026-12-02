@@ -8,6 +8,7 @@
     "build": "node ../design/build.mjs --check && vite build",
     "preview": "vite preview",
     "generate": "buf generate",
+    "screenshots": "node scripts/screenshots.ts",
     "check": "node ../design/build.mjs --check && buf generate && git diff --exit-code -- src/gen ../website/src/content/docs/api-reference.md && node --test src/lib/*.test.ts ../design/ring.test.ts && svelte-check --fail-on-warnings"
   },
   "dependencies": {

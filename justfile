@@ -95,6 +95,10 @@ web:
 web-check:
     scripts/nix-or.sh checks.web-check -- 'cd dashboard && npm ci && npm run check'
 
+# dashboard screenshots for the website, from the mock backend -> website/public/screenshots (needs Chromium or Chrome)
+screenshots:
+    cd dashboard && npm ci && npm run screenshots
+
 # root filesystem: erofs via mkosi, sealed into a signed slot image build/pinna.root.img
 image: models firmware wmt rust-arm ladspa web
     scripts/assemble-rootfs-extra.sh

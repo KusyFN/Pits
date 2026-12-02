@@ -52,7 +52,11 @@ else. Two more services are fixed: Pinna looks up places and the weather at
 your place and of any place you ask about, and searches for radio stations at
 [radio-browser.info](https://www.radio-browser.info/), which gets what you
 searched for. Leave **Place** empty and turn off the **Weather** and **Search
-radio** tools to use neither. Neither needs an account.
+radio** tools to use neither. Neither needs an account. With **Search the web**
+on, what the brain searches for goes to the brain's service: to Anthropic, or
+to OpenRouter and [Exa](https://exa.ai/), the search service OpenRouter uses.
+Exa needs no account of its own: OpenRouter charges its searches to your
+OpenRouter credits.
 
 Anyone who can use the dashboard can change your services and use them; see
 [Who can use the dashboard](/docs/dashboard/#who-can-use-the-dashboard).
@@ -246,18 +250,33 @@ Select **Assistant**, then **Tools**.
   time, the weather, the volume and the reply volume, the ring light, playing,
   pausing and stopping music and radio, clearing a notification, muting the
   microphones, switching back to Home Assistant mode (`switch_assistant`),
-  saying which version runs, checking for updates, and
+  saying which version runs, searching the web (`web_search`), checking for
+  updates, and
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
   (`send_message`). In a satellite group, the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can
   turn the microphones back on, with the **Microphone off** button. The tools
   are grouped by topic, such as **Timers** and **Mode and updates**. Each
   group's row names the tools that are off, or says how many are on; select
-  it to show their switches. Turn off a tool you don't want used. **Install
-  update** is the one tool that starts off: turn it on to let the brain
-  install an update, as
-  [Ask the satellite to update](/docs/update/#ask-the-satellite-to-update)
-  describes.
+  it to show their switches. Turn off a tool you don't want used. Two tools
+  start off:
+  - **Search the web**, under **Time, weather and status**, lets the brain
+    search the web for news, opening hours and anything newer than its model.
+    Only an Anthropic or OpenRouter brain can search; for other brains the
+    switch stays off and says why. Anthropic searches with its own service.
+    OpenRouter searches with Exa, for every model. Each search costs extra, on
+    top of the tokens the results add, and is charged to the account your
+    brain's key belongs to: $10 per 1,000 searches at Anthropic and $7 per
+    1,000 at OpenRouter with Exa, in December 2026. See
+    [Anthropic's prices](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool#usage-and-pricing)
+    and
+    [OpenRouter's](https://openrouter.ai/docs/guides/features/server-tools/web-search)
+    for today's. The brain names its sources aloud. A web page can contain
+    text that tries to make the brain call tools. Only tools that are on can
+    run, so while search is on, turn off the ones you don't want used.
+  - **Install update** lets the brain install an update, as
+    [Ask the satellite to update](/docs/update/#ask-the-satellite-to-update)
+    describes.
 - **Radio stations**: select **Add…** and enter a station's name and stream
   address. Then ask for it by name, such as "play Radio Eins". The brain can
   also search the radio directory for stations.

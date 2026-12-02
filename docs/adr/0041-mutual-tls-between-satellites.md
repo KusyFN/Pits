@@ -108,7 +108,8 @@ key in the mDNS record) and ADR 0029 (a removed member's calls).
 - Pinning raises the entry's version, so the hash reaches every member at
   the next minute's exchange. A removed entry is never pinned. Once an
   entry has a key hash, only a newer version of the entry (a new Add)
-  replaces it.
+  replaces it, or its removal, which wins at an equal version as before
+  (ADR 0026).
 - The once-a-minute exchange asks every member for its list, so a group
   moves over within about a minute of its members being updated.
 

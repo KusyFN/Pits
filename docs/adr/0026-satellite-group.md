@@ -8,7 +8,10 @@ and the tools), ADR 0020 (metrics) and ADR 0024 (more changes that rewrite
 the mDNS record). Amended 2026-11-27: a member in Home Assistant mode takes
 messages and runs the group's control calls, except timers. Amended
 2026-12-02: `PeerService` runs over mutual TLS on its own port, and `Join`
-no longer sends the key in the clear (ADR 0041).
+no longer sends the key in the clear (ADR 0041); a member in Home Assistant
+mode takes part in the wake word arbitration; claims are sealed and
+numbered, a satellite that can't answer sends none, and a ringing alarm
+sends one.
 
 Not built yet (2026-11-19): the wake word arbitration of "One answer to the
 wake word". Only its measurement is built: the capture loop logs each wake
@@ -75,8 +78,9 @@ group.
   messages and speaks them in its own voice, and runs the other members'
   control calls, except timers: Home Assistant owns its timers. It sends
   nothing, since Home Assistant runs its requests and pinnad's brain, whose
-  tools send, doesn't run; and it takes no part in the wake word
-  arbitration. The other members list it with its mode. A member's mode
+  tools send, doesn't run. It does send and take wake word claims, so
+  only one member answers there too (amended 2026-12-02). The other
+  members list it with its mode. A member's mode
   travels in every signed call and answer it sends, not in the mDNS record,
   so a mode change doesn't restart resolved. Until a member's first signed
   call or answer since pinnad started, its mode isn't known: the brain's
@@ -320,17 +324,35 @@ group.
   the wake word answers it, as without a group.
 - **When several members hear the wake word, the one that heard it loudest
   answers.**
-- **Only starting a request is arbitrated.** A member whose alarm rings
-  stops it when it detects the wake word, as today, and sends no claim:
-  stopping an alarm starts nothing, so it can't cause a second answer.
+- **A ringing alarm claims too, and never stands down.** A member whose
+  alarm rings stops it when it detects the wake word, as today, whatever
+  the others claim. It sends a claim, so a farther member doesn't answer a
+  word that was only meant for the alarm. Amended 2026-12-02: it sent no
+  claim.
 - **Each detection that would start a request is a claim.** A member that
   detects the wake word sends a claim by UDP, port 6054, to each other
-  member in standalone mode, at the addresses the search heard. A member that
-  is muted or whose slots aren't ready sends none. The claim holds the group
-  id, its MAC, the wake word, the level, the score and whether it is busy,
-  and an HMAC-SHA256 under the group key. Claims compete only for the same
-  wake word. A claim with a valid tag counts even from a MAC not yet in the
-  list: there's no time to merge first.
+  member, in either mode, at the addresses the search heard.
+- **A member that can't answer sends no claim**: muted, its slots not
+  ready, or, in Home Assistant mode, without Home Assistant's voice
+  subscription. Otherwise the others would stand down for a member that
+  then can't reply. Amended 2026-12-02: only muted and slots were named.
+- **A claim holds** the group id, its MAC, the wake word, the level, the
+  score, whether it is busy, and its number: 8 random bytes drawn when
+  pinnad starts, and a counter. It is sent twice, sealed with
+  ChaCha20-Poly1305 under a key derived from the group key by HKDF-SHA256
+  (info `pinna-claim-v1`), with a random nonce, all from `ring`.
+  - A receiver keeps, for each MAC, the last start bytes and the highest
+    counter it took, and drops a claim that doesn't open, the second copy,
+    and a claim replayed under the same start bytes.
+  - Claims carry no time: the satellites' clocks may not be synced, and a
+    claim only counts in the window below anyway.
+  - Claims compete only for the same wake word. A claim that opens counts
+    even from a MAC not yet in the list: there's no time to merge first.
+  - Amended 2026-12-02: a claim carried an HMAC-SHA256 tag and no number.
+- **In Home Assistant mode, the member that answers starts Home Assistant's
+  pipeline**, as today. One that stands down sends Home Assistant nothing.
+  Home Assistant's own rule, the first detection wins, then only ever sees
+  one. Amended 2026-12-02: members in Home Assistant mode took no part.
 - **A member being calibrated** (ADR 0013) sends a busy claim. The owner is
   probably saying the word to it, but a calibration lasts minutes and anyone
   can start one, so it doesn't win a word said next to another member.
@@ -343,9 +365,11 @@ group.
   one.
 - **Every member waits for the others.**
   - It lights the Listening ring at once, as today, and holds the wake sound
-    for a short window (200 ms, to be measured). A member with no other
-    member that could send a claim (in standalone mode, *Answer once in the
-    group* on, and listed by the search) doesn't wait. The microphone audio is
+    for a short window. The window covers how far apart two members detect
+    the same word, and a claim's time over Wi-Fi; both are measured below.
+    A member with no other member that could send a claim (*Answer once in
+    the group* on, known from its last signed call or answer, and listed by
+    the search with a `peer_port`, ADR 0041) doesn't wait. The microphone audio is
     kept from the wake word on, so nothing said is lost. A busy member
     lowers what it's saying for the window, instead of stopping it.
   - If a better claim arrives in the window, or arrived up to 1 s before its
@@ -435,5 +459,5 @@ group.
   - groups across subnets;
   - several satellites sharing one conversation (ADR 0017);
   - sending from a member in Home Assistant mode, where Home Assistant runs
-    the request, and timers on it. Whether satellites in Home Assistant mode
-    should answer the wake word once too is a later decision.
+    the request, and timers on it. Since 2026-12-02 such a member takes part
+    in the wake word arbitration.

@@ -58,9 +58,13 @@ jobs:
             exit 1
           }
 
-      - uses: cachix/install-nix-action@v31
+      # Single-user Nix, as nixbuild's own workflow installs it: a multi-user
+      # daemon runs as root and can't use the SSH config that nixbuild-action
+      # writes for the runner's user ("failed to start SSH connection to
+      # 'nixbuild'", dry run on 2026-12-02).
+      - uses: nixbuild/nix-quick-install-action@v35
         with:
-          extra_nix_config: |
+          nix_conf: |
             experimental-features = nix-command flakes
 
       # Nix builds on nixbuild.net, and substitutes what it built before

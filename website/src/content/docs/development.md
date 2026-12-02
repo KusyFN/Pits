@@ -326,6 +326,20 @@ satellite, such as a restart, an update or joining a Wi-Fi network, answers
 that the mock backend doesn't do it. Restarting `npm run dev:mock` resets the
 data.
 
+The website's dashboard screenshots come from the mock backend. When a page
+they show changes, take them again on your computer:
+
+```sh
+just screenshots
+```
+
+It starts the mock dashboard, opens each page in headless Chromium in the
+light and the dark theme, and writes the images to
+`website/public/screenshots/`. It needs Chromium or Chrome: set `CHROME` to
+the browser's path if it isn't on your `PATH` as `chromium` or
+`google-chrome`. The list of pages is at the top of
+`dashboard/scripts/screenshots.ts`.
+
 To use your own Home Assistant instead of `just dev-ha`, start the virtual
 machine with `ESPHOME_BIND=0.0.0.0 just dev-vm`. Then add the satellite under
 **Settings › Devices & services › Add integration › ESPHome**, with this

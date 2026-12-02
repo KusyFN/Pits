@@ -29,8 +29,11 @@ setting names, and the old behaviour.
 These pages fall behind most often. Check them on every change:
 
 - `status.md`: "What works", "Known gaps" and "Planned".
-- `goals.md`, and its copy in the landing page's goals list
-  (`website/src/pages/index.astro`).
+- `goals.md`.
+- The landing page's feature cards (`website/src/pages/index.astro`) and the
+  features page (`website/src/pages/features.astro`).
+- The dashboard screenshots in `website/public/screenshots/`: after a change
+  to a page they show, run `just screenshots`.
 - The README's feature list.
 
 ADRs are decision records, not user docs. Update the record that the change

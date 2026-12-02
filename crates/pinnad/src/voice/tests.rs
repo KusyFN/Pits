@@ -370,6 +370,40 @@ async fn a_wake_word_wins_after_the_window_and_starts_the_run() {
 }
 
 #[tokio::test]
+async fn a_wake_word_muted_during_its_window_starts_nothing() {
+    let claims = FakeClaims::new(true, true);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.wake().await;
+    d.expect(&[]);
+    let token = d.brain.pending.as_ref().unwrap().token;
+
+    d.brain.sw_muted = true;
+    d.brain.handle(Input::Arbitrate { token }).await;
+    // No run, and no refusal said for a mute the owner chose.
+    d.expect(&[]);
+    assert!(d.brain.pending.is_none());
+    assert_eq!(d.brain.phase, Phase::Idle);
+}
+
+#[tokio::test]
+async fn a_calibrating_member_claims_without_the_busy_bonus() {
+    let claims = FakeClaims::new(true, true);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.brain.calibration = Some(crate::calibration::Calibration::start(
+        d.brain.settings.wake_sensitivity,
+        Instant::now(),
+    ));
+    d.wake().await;
+    let sent = claims.sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert!(!sent[0].busy);
+    // The calibration counts the wake itself: nothing waits.
+    assert!(d.brain.pending.is_none());
+}
+
+#[tokio::test]
 async fn a_member_with_no_other_claimer_answers_at_once() {
     let claims = FakeClaims::new(true, false);
     let mut d = Device::with_claims(Some(claims.clone()));

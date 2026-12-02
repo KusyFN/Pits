@@ -1145,10 +1145,11 @@ impl Brain {
                             self.ringing = None;
                             self.stop_playback();
                         } else if let Some(c) = &mut self.calibration {
-                            // Calibration acknowledges the wake itself: no request. A busy
-                            // claim, since the owner is probably speaking to this one.
+                            // Calibration acknowledges the wake itself: no request. Its
+                            // claim gets no busy bonus: anyone can start a calibration, so
+                            // it must not silence a word said next to another member.
                             c.woke(score, self.settings.wake_sensitivity, Instant::now());
-                            self.send_claim(&id, level, score, true);
+                            self.send_claim(&id, level, score, false);
                             self.overlay(Effect::CalibrationHeard);
                             if self.wake_sound() {
                                 self.play_pcm(tone::wake_chime(), PlaybackKind::Cue);
@@ -3599,6 +3600,12 @@ impl Brain {
         };
         self.arbiter.expire();
         self.shared.mic.set_hold(false);
+        // Muted during the window: the owner said "not now". Nothing starts,
+        // and no refusal is said.
+        if !self.can_answer() {
+            tracing::info!("wake word dropped: this satellite can't answer any more");
+            return;
+        }
         self.shared.counters.wakes_won.inc();
         tracing::info!("wake word: this satellite answers");
         if pending.busy {

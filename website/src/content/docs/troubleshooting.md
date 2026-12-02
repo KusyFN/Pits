@@ -10,7 +10,8 @@ Start with the satellite's own view of the problem, on the
   your standalone services are ready, and, under the **Wake word** switch,
   whether it listens for the wake word and why not.
 - **System > Logs** shows the log of `pinnad`, the program that runs the
-  satellite, as it is written. The sections below quote the lines to look for.
+  satellite, as it is written. The sections below quote the lines to look for:
+  type a few of their words in **Search** to find them in the whole log.
 - **System**, on the **Logs** row, says how the last start ended, for
   example `restarted (update)` or `crashed: a kernel panic or oops`.
 
@@ -124,8 +125,9 @@ Releases up to 0.4.0-beta.3 don't have it.
 ## Home Assistant doesn't find the device
 
 1. Check that Pinna announces itself. On the dashboard, open **System >
-   Logs**: it contains `published _esphomelib._tcp as …`, written when Pinna
-   starts. If the log doesn't reach back that far, restart the device.
+   Logs** and search for `published _esphomelib._tcp`: Pinna writes the line
+   `published _esphomelib._tcp as …` when it starts. If the search finds
+   nothing, restart the device.
 
 2. Home Assistant finds devices by mDNS, which doesn't cross network
    boundaries. If Home Assistant runs in another network, VLAN or container
@@ -600,9 +602,9 @@ setup hotspot it has none: open the dashboard over the USB cable instead,
 which leaves your computer's own connection alone, or connect the satellite
 to your Wi-Fi first.
 
-1. On the dashboard, open **System > Logs**. If the problem happened a while
-   ago, make it happen again first: the page starts with the log's last
-   1,000 lines at most.
+1. On the dashboard, open **System > Logs**. The issue gets the newest lines
+   that the page holds, as many as fit in it. If the problem happened a while
+   ago, make it happen again first.
 2. Select **Open an issue**. A new tab opens the issue form on GitHub, with
    **Satellite** filled in:
    - the version and the device model
@@ -613,8 +615,8 @@ to your Wi-Fi first.
      the log's times
 
    At the same time, the dashboard copies the log to your clipboard. It has
-   every line on the page, also the lines that **Warnings and errors** or
-   **Filter** hide.
+   every line of the whole log that the page holds, also while **Warnings and
+   errors** or **Search** shows fewer.
 3. In **Title**, say in a few words what goes wrong. In **What happened**,
    say what you did, what you expected and what happened instead.
 4. Paste the log into **Log**. There it is text that starts with

@@ -169,7 +169,7 @@ in
               name = "pinna-ladspa-${lib.head (lib.splitString "-" target)}";
               inherit target;
               args = "-p pinna-ladspa";
-              cargoArtifacts = null;
+              cargoArtifacts = deps target "-p pinna-ladspa";
               install = ''
                 install -Dm0644 libpinna_ladspa.so $out/lib/${lib.head (lib.splitString "." target)}/libpinna_ladspa.so
               '';

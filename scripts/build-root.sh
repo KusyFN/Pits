@@ -16,7 +16,9 @@
 # secrets/machine-id is optional: without it mkosi writes `uninitialized` and
 # pinna-init sets a machine id per device (ADR 0015).
 # Needs: the assembled extra tree (scripts/assemble-rootfs-extra.sh) and the
-# signing key secrets/release.key (`just keygen`).
+# signing key secrets/release.key (`just keygen`). PINNA_IMAGE names a built
+# pinna-image to seal with instead of `cargo run` (the release workflow's,
+# from Nix, ADR 0040).
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -92,5 +94,9 @@ mkdir -p "$outdir" "$(dirname "$out")"
 
 got=$(dump.erofs --path=/usr/lib/os-release --cat "$outdir/$raw" | sed -n 's/^IMAGE_VERSION=//p' | tr -d '"')
 [ "$got" = "$version" ] || { echo "os-release IMAGE_VERSION is '$got', expected '$version'" >&2; exit 1; }
-cargo run -q --release --manifest-path "$root/Cargo.toml" -p pinna-image -- \
-  seal --key "$root/secrets/release.key" --version "$version" "${seal_args[@]}" "$outdir/$raw" "$out"
+if [ -n "${PINNA_IMAGE:-}" ]; then
+  image=("$PINNA_IMAGE")
+else
+  image=(cargo run -q --release --manifest-path "$root/Cargo.toml" -p pinna-image --)
+fi
+"${image[@]}" seal --key "$root/secrets/release.key" --version "$version" "${seal_args[@]}" "$outdir/$raw" "$out"

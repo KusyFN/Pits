@@ -180,14 +180,16 @@ in
 {
   packages = packages // {
     # What the release workflow needs besides the root (ADR 0040): mkosi's
-    # extra tree and kernel package, the boot images, and pinna-bootctl for
-    # the Echo Dot (5th gen)'s installer.
+    # extra tree and kernel package, the boot images, pinna-bootctl for the
+    # Echo Dot (5th gen)'s installer, and pinna-image.
     release-parts = pkgs.linkFarm "pinna-release-parts" {
       rootfs-extra = packages.rootfs-extra;
       debs = "${kernels.device}/debs";
       "pinna-boot.img" = "${packages.bootimg}/pinna-boot.img";
       "pinna-boot-mt8519.itb" = "${packages.fit}/pinna-boot-mt8519.itb";
       pinna-bootctl = "${pinna-bootctl-arm}/bin/pinna-bootctl";
+      # Seals the root and writes the manifest, with the same key compiled in.
+      pinna-image = "${rust-x86}/bin/pinna-image";
     };
   };
 

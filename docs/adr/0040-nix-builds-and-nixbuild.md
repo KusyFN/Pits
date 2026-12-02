@@ -2,7 +2,8 @@
 
 Status: proposed (2026-12-01). Amends ADR 0015 (release builds): the release
 workflow no longer builds the kernel, the binaries and the boot images on
-its runner.
+its runner. Amended 2026-12-02: with Nix, `just` takes the kernels and the
+dashboard from the flake.
 
 ## Context
 
@@ -77,3 +78,30 @@ its runner.
   fetched as a fixed-output derivation: a later decision.
 - The website isn't built by Nix: its versioned docs come from the release
   tags and `git describe`, which a Nix build doesn't have.
+
+### Amended 2026-12-02: with Nix, `just` takes the slow parts from the flake
+
+Every checkout has its own `build/`, so each worktree built the kernels again,
+and `just web` and `just web-check` ran `npm ci` every time. The Nix store
+keeps a result for as long as its inputs stay the same, for every checkout on
+the computer.
+
+- When `nix` is on `PATH` on x86_64 Linux, the system the flake builds for,
+  the kernel recipes but `just kernel-debug`, `just web`, `just web-check`
+  and `just kernel-config` build the flake's part or check
+  (`scripts/nix-or.sh`). The script copies what the boot images, the tests
+  and mkosi read: a kernel's `arch/` and `build/debs/`, and
+  `dashboard/dist/`. With `PINNA_NIX=0`, without Nix, or on another system,
+  the recipes run their own commands.
+- A failed Nix build fails the recipe. It doesn't fall back to the recipe's
+  own commands, which would hide the failure.
+- The Rust binaries, the LADSPA plugin and the initramfs stay with cargo.
+  The flake's Rust source is the whole workspace, so any change builds every
+  workspace crate in the part again, where cargo builds only what changed.
+- The boot images stay with their recipes. They pack the kernel in `build/`,
+  which may be one built with `just kernel-debug`.
+- The fetch scripts and `just wmt` stay as they are: the scripts skip the
+  files `blobs/` already has, and the WMT helpers build in seconds.
+- A flake builds only the files git tracks. The script warns when there
+  are untracked files, which the build leaves out, and names the first
+  five.

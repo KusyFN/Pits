@@ -68,9 +68,9 @@ sendspin-conformance:
 updates-test:
     node --test 'services/updates/test/*.test.ts'
 
-# kernel: build + package as build/debs/linux-image-*.deb
+# kernel: build + package as build/debs/linux-image-*.deb (with Nix, from the flake: ADR 0040)
 kernel: firmware
-    kernel/build.sh
+    scripts/nix-or.sh kernel-device arch=build/kernel/arch debs=build/debs -- kernel/build.sh
 
 # kernel with kernel/debug.config (ftrace, debugfs, sysrq, core dumps) for dev images
 kernel-debug: firmware
@@ -87,13 +87,13 @@ wmt:
 keygen:
     {{pinna_image}} keygen --secret secrets/release.key --public secrets/release.pub
 
-# dashboard: static files for /usr/share/pinna/web (dashboard/dist)
+# dashboard: static files for /usr/share/pinna/web (dashboard/dist; with Nix, from the flake)
 web:
-    cd dashboard && npm ci && npm run build
+    scripts/nix-or.sh dashboard .=dashboard/dist -- 'cd dashboard && npm ci && npm run build'
 
-# dashboard checks: design tokens, generated API code, unit tests, svelte-check
+# dashboard checks: design tokens, generated API code, unit tests, svelte-check (with Nix, the flake's check)
 web-check:
-    cd dashboard && npm ci && npm run check
+    scripts/nix-or.sh checks.web-check -- 'cd dashboard && npm ci && npm run check'
 
 # root filesystem: erofs via mkosi, sealed into a signed slot image build/pinna.root.img
 image: models firmware wmt rust-arm ladspa web
@@ -256,23 +256,23 @@ vm-update-test: initramfs
 
 # QEMU virt variant of the kernel for vm-test
 kernel-qemu:
-    kernel/build.sh qemu
+    scripts/nix-or.sh kernel-qemu arch=build/kernel-qemu/arch -- kernel/build.sh qemu
 
 # x86_64 variant of the kernel for vm-test-x86
 kernel-x86:
-    kernel/build.sh x86
+    scripts/nix-or.sh kernel-x86 arch=build/kernel-x86/arch -- kernel/build.sh x86
 
 # arm64 QEMU virt variant of the kernel for vm-test-arm64 (ADR 0031)
 kernel-qemu-arm64:
-    kernel/build.sh qemu-arm64
+    scripts/nix-or.sh kernel-qemu-arm64 arch=build/kernel-qemu-arm64/arch -- kernel/build.sh qemu-arm64
 
 # the MT8516 Echos' arm64 kernel and the Echo Dot (3rd gen) device tree (ADR 0031)
 kernel-mt8516:
-    kernel/build.sh mt8516
+    scripts/nix-or.sh kernel-mt8516 arch=build/kernel-mt8516/arch -- kernel/build.sh mt8516
 
 # the Echo Dot (5th gen)'s 32-bit kernel and its device trees (ADR 0035)
 kernel-mt8519:
-    kernel/build.sh mt8519
+    scripts/nix-or.sh kernel-mt8519 arch=build/kernel-mt8519/arch -- kernel/build.sh mt8519
 
 # boot the x86_64 image under KVM and check it (needs: just kernel-x86 image-x86)
 vm-test-x86: initramfs-x86
@@ -286,9 +286,9 @@ vm-test-arm64: initramfs
 vm-hotspot-test: initramfs-x86
     tests/vm/hotspot-test.sh
 
-# kernel config assertions for every variant (no build)
+# kernel config assertions for every variant (no build; with Nix, the flake's check)
 kernel-config:
-    for v in device qemu qemu-arm64 mt8516 mt8519 x86; do CHECK_ONLY=1 kernel/build.sh $v; done
+    scripts/nix-or.sh checks.kernel-config -- 'for v in device qemu qemu-arm64 mt8516 mt8519 x86; do CHECK_ONLY=1 kernel/build.sh $v; done'
 
 # boot image round trips: a saved boot_a from before Pinna and our own
 bootimg-roundtrip:

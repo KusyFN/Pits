@@ -26,6 +26,11 @@ Nix is recommended, not required. `nix develop` provides every tool that
 - Don't write recipes, scripts or docs that work only inside Nix. Call tools
   by name, and when one is missing, say which one ("adb not found").
 - `just` lists the tasks. Build output goes to `build/`.
+- With `nix` on `PATH` on x86_64 Linux, the kernel recipes (but
+  `just kernel-debug`), `just web`, `just web-check` and `just kernel-config`
+  take their result from the flake, which every checkout shares
+  (`scripts/nix-or.sh`). Nix sees only the files git tracks: `git add`
+  a new file first, or run with `PINNA_NIX=0`.
 - The flake also builds every part of a release but the root (`nix/`,
   `nix build .#<part>`), for CI and the release workflow. Its builds run the
   same scripts and recipes as `just`; keep it that way, so the two can't

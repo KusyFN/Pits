@@ -5,7 +5,8 @@ ADR 0005, ADR 0007, ADR 0013, ADR 0020 and ADR 0022; builds on ADR 0008, ADR 001
 ADR 0021. Amended 2026-11-21: an MCP server's tool list may be larger, a server that lists more than 32
 tools starts with them off, and tool lists refresh in the background. Amended 2026-11-24: an MCP
 server may have a credential that pinnad sends in a header. Amended 2026-12-01: the owner sets the
-silence that ends a request.
+silence that ends a request. Amended 2026-12-02: the brain may search the web through its own
+service.
 
 ## Context
 
@@ -225,10 +226,46 @@ silence that ends a request.
     sentence;
   - starting the other slot and installing an older version stay on the dashboard (ADR 0022);
   - `install_update` is the brain's only, not `/mcp`'s, and its switch starts off; every other tool's
-    starts on. A model can call a tool nobody asked for, on a misheard request or on text a tool
-    returned, and this one ends in a restart. An agent acts on its own and reads text from anywhere,
-    where the dashboard's Install needs a person. An owner who wants it turns it on. (An MCP server's
-    tools start as its section below says.)
+    starts on, except `web_search` (below). A model can call a tool nobody asked for, on a misheard
+    request or on text a tool returned, and this one ends in a restart. An agent acts on its own and
+    reads text from anywhere, where the dashboard's Install needs a person. An owner who wants it
+    turns it on. (An MCP server's tools start as its section below says.)
+- **The brain may search the web at its own service.** `web_search` (*Search the web*) is a tool
+  switch like the others, but pinnad doesn't run it: it asks the brain's service to search, on the
+  endpoint pinnad already uses. The model decides when to search. The switch names what the brain
+  can do, not who searches, so a search pinnad runs itself (left out for now, below) would fill
+  the same switch.
+  - Anthropic: the `web_search_20250305` server tool, at most 2 searches a request (Anthropic counts
+    them across the rounds). The later versions filter the results by running code at the service,
+    which costs time a voice reply doesn't have, and aren't eligible for zero data retention by
+    default.
+  - Not Gemini: Google's terms for Grounding with Google Search require showing Google's Search
+    Suggestions with every grounded answer, with no exception for voice, and a satellite has no
+    screen. Not OpenRouter: its `openrouter:web_search` searches with Exa when the model has none of
+    its own, a service the owner didn't pick. Not OpenAI: Chat Completions searches only with its
+    separate search models; the `web_search` tool is the Responses API's. Mistral, Groq, Ollama and
+    LM Studio offer no search there. An agent searches with its own tools.
+  - The switch starts off: each search is billed by the service ($10 per 1,000 at Anthropic,
+    2026-12-02), and its results add input tokens to every later round of the request. With a brain
+    that can't search, the dashboard shows the switch disabled and says why, and nothing is sent.
+  - It is the brain's only. `/mcp` doesn't offer it, it isn't a function the model sees among the 64,
+    and a call to a function of that name is refused.
+  - The query is what the model writes from the request. It goes to the brain's service, which already
+    has the request, and that service's search provider. pinnad doesn't log it or the results.
+  - A spoken reply can't show links. Anthropic asks that what it outputs show its sources, so while
+    the switch is on, pinnad's context asks the brain to name the source of what it found in a few
+    words. The context, not the voice rules, so an owner's own prompt keeps it.
+  - What a page says reaches the same model that calls the tools, so a page can try to steer it into
+    calling one: the device's or an MCP server's, such as Home Assistant's. This is the trust the
+    owner already gives an MCP tool that returns web text, and the switch's description says so.
+    `install_update` stays off by default for the same reason.
+  - Within a request, a round's search blocks go back to the service unchanged in the next round, as
+    Anthropic requires when the round also called a tool or paused (`pause_turn`). A paused round
+    counts toward the 5 rounds. The conversation keeps the reply's text only, so a follow-up doesn't
+    carry the search results, and the brain searches again if it needs them.
+  - A search that fails at the service comes back to the model, which says so. A service that refuses
+    search (an Anthropic organization can switch it off) fails the request with a 400, and the
+    dashboard names the switch.
 - **Local time comes from the time zone setting** (ADR 0007), for the time tool and the brain. Unset is
   UTC. The place search returns the place's time zone, and the dashboard offers it when the device's
   differs.
@@ -435,7 +472,8 @@ silence that ends a request.
 - **Each stage has a histogram,** by slot: speech-to-text, the brain's first text, and each sentence's
   text-to-speech to its first audio.
 - **What costs money is counted,** by preset, one family for each slot: seconds of audio uploaded,
-  the tokens the provider reports (input and output), characters synthesised.
+  the tokens the provider reports (input and output), characters synthesised. Web searches count in
+  their own family, by preset, as the service reports them.
 - **The guards are counted:** requests and follow-up windows that uploaded nothing, transcripts dropped
   as invented, follow-ups,
   acknowledgments played, requests stopped by the wake word or the Action button.
@@ -486,7 +524,9 @@ silence that ends a request.
   - ChatGPT sign-in, which needs a client ID;
   - speech-to-speech models;
   - MCP servers that sign in with OAuth;
-  - several satellites sharing one conversation.
+  - several satellites sharing one conversation;
+  - a web search pinnad runs itself, against a search service the owner adds (such as SearXNG or
+    Brave), which would let a local model search too.
 - Spotify Connect is not planned (2026-11-18). librespot logs in, but Spotify refuses the audio keys
   of accounts created after a cutoff in 2024/2025, in every librespot version (librespot issue #1649,
   locked without a fix on 2026-11-07); tested with zeroconf and librespot 0.8.0. Spotify's own headless

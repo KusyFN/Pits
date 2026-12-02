@@ -176,8 +176,8 @@ const inlineDiagrams = ({ fileURL }) => {
  * A dashboard screenshot is written as an image on a line of its own,
  * `![What it shows](/screenshots/people.webp)`, and drawn as
  * components/Screenshot.astro draws it (lib/screenshot.mjs): light or dark
- * with the page's theme, the phone layout on a phone. The docs archive
- * doesn't copy screenshots: every version of the docs shows the newest.
+ * with the page's theme, the phone layout on a phone. The images are at
+ * SCREENSHOTS_URL, outside git, so every version of the docs shows the newest.
  */
 const SCREENSHOT = /^\/screenshots\/([a-z0-9-]+)\.webp$/;
 const themedScreenshots = {
@@ -189,7 +189,7 @@ const themedScreenshots = {
       const img = elements[0];
       const name = img?.tagName === "img" && String(img.properties?.src ?? "").match(SCREENSHOT)?.[1];
       if (!name || elements.length !== 1 || ctx.textContent(node).trim() !== "") return;
-      const pictures = screenshotPictures(name, String(img.properties.alt ?? ""), (path) => `${base}${path}`);
+      const pictures = screenshotPictures(name, String(img.properties.alt ?? ""));
       ctx.replaceNode(node, {
         type: "raw",
         value: `<figure class="shot-figure" data-pagefind-ignore><div class="shot">${pictures}</div></figure>`,

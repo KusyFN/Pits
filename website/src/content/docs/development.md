@@ -335,10 +335,26 @@ just screenshots
 
 It starts the mock dashboard, opens each page in headless Chromium in the
 light and the dark theme, at a laptop's width and a phone's, and writes the
-images to `website/public/screenshots/`. It takes a few minutes. It needs Chromium or Chrome: set `CHROME` to
-the browser's path if it isn't on your `PATH` as `chromium` or
-`google-chrome`. The list of pages is at the top of
+images to `build/screenshots/`. It takes a few minutes. It needs Chromium or
+Chrome: set `CHROME` to the browser's path if it isn't on your `PATH` as
+`chromium` or `google-chrome`. The list of pages is at the top of
 `dashboard/scripts/screenshots.ts`.
+
+Git doesn't keep the images. The website shows them from
+`https://static.iodev.org/pinna/screenshots/`. To see yours on the website
+before they are there, serve them and point the website at them, in two
+terminals on your computer:
+
+```sh
+python3 -m http.server 8000 --directory build/screenshots
+```
+
+```sh
+cd website && SCREENSHOTS_URL=http://localhost:8000 npm run dev
+```
+
+The maintainer publishes a new set with `just screenshots-upload`, which
+needs a `wrangler` login with access to the project's R2 bucket.
 
 To use your own Home Assistant instead of `just dev-ha`, start the virtual
 machine with `ESPHOME_BIND=0.0.0.0 just dev-vm`. Then add the satellite under

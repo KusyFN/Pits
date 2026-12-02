@@ -1,9 +1,8 @@
 ---
-// A dashboard screenshot from public/screenshots/, which `just screenshots`
+// A dashboard screenshot from static.iodev.org, which `just screenshots`
 // takes from the mock dashboard: the page's theme's one, of the phone layout
 // on a phone (lib/screenshot.mjs).
 import { screenshotPictures } from "../lib/screenshot.mjs";
-import { href } from "../lib/site";
 
 type Props = {
   /** The file name without the width and theme: "overview" for overview-light.webp. */
@@ -17,6 +16,6 @@ const { name, alt, caption, class: className } = Astro.props;
 ---
 
 <figure class:list={["shot-figure", className]}>
-  <div class="shot" set:html={screenshotPictures(name, alt, href)} />
+  <div class="shot" set:html={screenshotPictures(name, alt)} />
   {caption && <figcaption>{caption}</figcaption>}
 </figure>

@@ -19,8 +19,8 @@ read-only erofs root in signed A/B slots verified by dm-verity, and small Rust
 daemons.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/public/screenshots/overview-dark.webp">
-  <img alt="The dashboard's overview of a satellite: its status, Wi-Fi, version, uptime, volume and timers." src="website/public/screenshots/overview-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="https://static.iodev.org/pinna/screenshots/overview-dark.webp">
+  <img alt="The dashboard's overview of a satellite: its status, Wi-Fi, version, uptime, volume and timers." src="https://static.iodev.org/pinna/screenshots/overview-light.webp">
 </picture>
 
 > Status: early development. Owners set up the satellite on its dashboard;

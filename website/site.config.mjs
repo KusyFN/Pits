@@ -9,6 +9,12 @@
 export const SITE_URL = process.env.SITE_URL ?? "https://getpinna.dev";
 export const SITE_BASE = process.env.SITE_BASE ?? "/";
 
+/**
+ * Where the dashboard screenshots are: `just screenshots-upload` puts them
+ * there, and git doesn't keep them.
+ */
+export const SCREENSHOTS_URL = process.env.SCREENSHOTS_URL ?? "https://static.iodev.org/pinna/screenshots";
+
 /** Join the base path and a site-absolute path ("/docs/" -> "/pinna/docs/" under /pinna). */
 export function withBase(path) {
   const base = SITE_BASE.replace(/\/+$/, "");

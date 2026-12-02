@@ -95,9 +95,13 @@ web:
 web-check:
     scripts/nix-or.sh checks.web-check -- 'cd dashboard && npm ci && npm run check'
 
-# dashboard screenshots for the website, from the mock backend -> website/public/screenshots (needs Chromium or Chrome)
+# dashboard screenshots for the website, from the mock backend -> build/screenshots (needs Chromium or Chrome)
 screenshots:
     cd dashboard && npm ci && npm run screenshots
+
+# publish build/screenshots at static.iodev.org/pinna/screenshots, where the website links to them (R2 bucket "static"; needs a wrangler login with access to it)
+screenshots-upload:
+    cd build/screenshots && for f in *.webp; do npx wrangler@4 r2 object put "static/pinna/screenshots/$f" --file "$f" --content-type image/webp --cache-control "public, max-age=3600" --remote || exit 1; done
 
 # root filesystem: erofs via mkosi, sealed into a signed slot image build/pinna.root.img
 image: models firmware wmt rust-arm ladspa web

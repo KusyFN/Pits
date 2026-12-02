@@ -2,8 +2,10 @@
 // (`npm run dev:mock`), so they show made-up data and no one's satellite.
 // `npm run screenshots` (or `just screenshots`) starts the mock dashboard,
 // opens each page in headless Chromium, light and dark, at a laptop's and a
-// phone's width, and writes website/public/screenshots/<name>-<theme>.webp
-// and <name>-phone-<theme>.webp. Run it again when a page in the list changes.
+// phone's width, and writes build/screenshots/<name>-<theme>.webp and
+// <name>-phone-<theme>.webp. Run it again when a page in the list changes.
+// The images aren't kept in git: `just screenshots-upload` puts them on
+// static.iodev.org, where the website links to them.
 //
 // It drives the browser over the DevTools protocol, with Node's own WebSocket,
 // so it needs Chromium or Chrome and no npm package: CHROME names the binary,
@@ -24,9 +26,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
 const DASHBOARD = fileURLToPath(new URL("..", import.meta.url));
-const OUT = fileURLToPath(
-  new URL("../../website/public/screenshots/", import.meta.url),
-);
+const OUT = fileURLToPath(new URL("../../build/screenshots/", import.meta.url));
 
 /** The pages the website shows, by file name and dashboard route. */
 const SHOTS = [

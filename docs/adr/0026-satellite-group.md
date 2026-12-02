@@ -13,10 +13,10 @@ mode takes part in the wake word arbitration; claims are sealed and
 numbered, a satellite that can't answer sends none, and a ringing alarm
 sends one.
 
-Not built yet (2026-11-19): the wake word arbitration of "One answer to the
-wake word". Only its measurement is built: the capture loop logs each wake
-word's level. Every member that hears the wake word answers it, as without a
-group.
+Built 2026-12-02, before its measurement, at the owner's choice: the wake
+word arbitration of "One answer to the wake word". Its window, the models'
+offsets and the busy bonus are placeholders until the measurement sets
+them, and the measurement still decides whether the section stays.
 
 ## Context
 
@@ -319,9 +319,10 @@ group.
 
 ### One answer to the wake word
 
-- **Not built yet: only the measurement at the end of this section is.** No
-  claim is sent and no member waits or stands down. Every member that hears
-  the wake word answers it, as without a group.
+- **Built 2026-12-02, with placeholders**: the window is 200 ms, each
+  model's offset 0 dB and the busy bonus 6 dB, until the measurement at the
+  end of this section sets them. Until 2026-12-02 only the measurement was
+  built, and every member that heard the wake word answered it.
 - **When several members hear the wake word, the one that heard it loudest
   answers.**
 - **A ringing alarm claims too, and never stands down.** A member whose
@@ -408,7 +409,9 @@ group.
   use also counts how many wakes both satellites hear. The section is
   dropped from the ADR before it's built if neither the level nor the score
   picks the nearer satellite at least 9 times in 10, or if fewer than 1 wake
-  in 10 is heard by both.
+  in 10 is heard by both. Amended 2026-12-02: the owner chose to build the
+  section before the measurement; if the measurement fails these bars, the
+  arbitration is taken out again.
 
 ### Settings
 

@@ -1,6 +1,6 @@
 # ADR 0041: Members of a satellite group call each other over mutual TLS
 
-Status: proposed (2026-12-02). Amends ADR 0026 (`PeerService` leaves the
+Status: proposed (2026-12-02), built (2026-12-02). Amends ADR 0026 (`PeerService` leaves the
 dashboard's listener, `Join` no longer sends the key in the clear, member
 entries carry a key hash), ADR 0005 (the listener's callers), ADR 0021 (a
 key in the mDNS record) and ADR 0029 (a removed member's calls).

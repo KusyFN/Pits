@@ -180,6 +180,7 @@ fn system_prompt(
     prompt::system(
         live.prompt.as_deref(),
         extra,
+        None,
         &Context {
             time,
             zone,
@@ -211,7 +212,11 @@ struct Profiled {
 }
 
 impl Personalize for Profiled {
-    fn after_transcript<'a>(&'a self, kind: &'a RunKind) -> BoxFuture<'a, Option<Personal>> {
+    fn after_transcript<'a>(
+        &'a self,
+        kind: &'a RunKind,
+        _transcript: &'a str,
+    ) -> BoxFuture<'a, Option<Personal>> {
         Box::pin(async move {
             // Takes what is there and marks the session decided, so a late
             // outcome doesn't change "Last speaker" afterwards.

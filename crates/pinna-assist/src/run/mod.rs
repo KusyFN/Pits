@@ -58,8 +58,13 @@ pub trait Personalize: Send + Sync {
     /// recognition that isn't finished counts as not recognized.
     ///
     /// It returns a future so that a caller may queue what it decided before
-    /// the reply's events follow it.
-    fn after_transcript<'a>(&'a self, kind: &'a RunKind) -> BoxFuture<'a, Option<Personal>>;
+    /// the reply's events follow it. `transcript` is what speech-to-text
+    /// heard, trimmed: a tool checks a note's words against it (ADR 0042).
+    fn after_transcript<'a>(
+        &'a self,
+        kind: &'a RunKind,
+        transcript: &'a str,
+    ) -> BoxFuture<'a, Option<Personal>>;
 }
 
 pub struct RunRequest {
@@ -154,15 +159,16 @@ pub async fn run(req: RunRequest, events: &dyn RunEvents) {
                 events.emit(RunEvent::NoSpeech { invented: true }).await;
                 return;
             }
+            let transcript = transcript.trim().to_owned();
             if let Some(personalize) = &personalize
-                && let Some(personal) = personalize.after_transcript(&kind).await
+                && let Some(personal) = personalize.after_transcript(&kind, &transcript).await
             {
                 system = personal.system;
                 if let Some(turns) = personal.history {
                     history = turns;
                 }
             }
-            transcript.trim().to_owned()
+            transcript
         }
     };
 
@@ -536,7 +542,11 @@ mod tests {
     }
 
     impl Personalize for FixedPersonal {
-        fn after_transcript<'a>(&'a self, kind: &'a RunKind) -> BoxFuture<'a, Option<Personal>> {
+        fn after_transcript<'a>(
+            &'a self,
+            kind: &'a RunKind,
+            _: &'a str,
+        ) -> BoxFuture<'a, Option<Personal>> {
             self.calls.lock().unwrap().push(kind.clone());
             Box::pin(async move { self.personal.clone() })
         }

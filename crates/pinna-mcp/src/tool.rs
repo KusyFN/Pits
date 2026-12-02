@@ -57,6 +57,10 @@ impl ToolOutput {
 pub trait ToolSet: Send + Sync {
     fn specs(&self) -> BoxFuture<'_, Vec<ToolSpec>>;
     fn call<'a>(&'a self, name: &'a str, args: Value) -> BoxFuture<'a, ToolOutput>;
+    /// Called once a round's results go to the model, before it answers or
+    /// asks for more. A set that must know what the model has seen (ADR 0042)
+    /// overrides it.
+    fn round_done(&self) {}
 }
 
 /// The longest tool name every provider accepts.

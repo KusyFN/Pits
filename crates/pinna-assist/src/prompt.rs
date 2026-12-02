@@ -62,8 +62,14 @@ pub enum MemberMode {
 /// The system prompt for one request. `owner` is the stored prompt:
 /// `None` gives [`VOICE_RULES`], an empty string gives the context only, and
 /// anything else comes first. Then come the `extra` instructions of the
-/// speaker's profile, when not empty (ADR 0038), and the context.
-pub fn system(owner: Option<&str>, extra: Option<&str>, ctx: &Context) -> String {
+/// speaker's profile, when not empty (ADR 0038), then the `notes` section,
+/// when not empty (ADR 0042), and the context.
+pub fn system(
+    owner: Option<&str>,
+    extra: Option<&str>,
+    notes: Option<&str>,
+    ctx: &Context,
+) -> String {
     let mut out = String::new();
     match owner {
         None => out.push_str(VOICE_RULES),
@@ -75,6 +81,12 @@ pub fn system(owner: Option<&str>, extra: Option<&str>, ctx: &Context) -> String
             out.push_str("\n\n");
         }
         out.push_str(extra);
+    }
+    if let Some(notes) = notes.map(str::trim).filter(|notes| !notes.is_empty()) {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(notes);
     }
     let block = context_block(ctx);
     if !block.is_empty() {
@@ -163,7 +175,7 @@ mod tests {
 
     #[test]
     fn default_prompt_uses_the_voice_rules() {
-        let prompt = system(None, None, &full());
+        let prompt = system(None, None, None, &full());
         assert!(prompt.starts_with(VOICE_RULES));
         assert!(prompt.contains("Local time: Tuesday 17 November 2026, 14:03 (Europe/Berlin)."));
         assert!(prompt.contains("Place: Munich."));
@@ -173,14 +185,14 @@ mod tests {
 
     #[test]
     fn empty_prompt_is_only_the_context() {
-        let prompt = system(Some(""), None, &full());
+        let prompt = system(Some(""), None, None, &full());
         assert!(!prompt.contains(VOICE_RULES));
         assert!(prompt.starts_with("Local time:"));
     }
 
     #[test]
     fn custom_prompt_comes_first() {
-        let prompt = system(Some("  Be brief.  "), None, &full());
+        let prompt = system(Some("  Be brief.  "), None, None, &full());
         assert!(prompt.starts_with("Be brief.\n\nLocal time:"));
         assert!(!prompt.contains(VOICE_RULES));
     }
@@ -197,7 +209,7 @@ mod tests {
             speaker: None,
             web_search: false,
         };
-        let prompt = system(None, None, &ctx);
+        let prompt = system(None, None, None, &ctx);
         assert!(prompt.contains("Local time: 14:03 (UTC)."));
         assert!(prompt.contains("Satellite: Dot."));
         assert!(!prompt.contains("Place:"));
@@ -219,7 +231,7 @@ mod tests {
             ],
             ..full()
         };
-        let prompt = system(None, None, &ctx);
+        let prompt = system(None, None, None, &ctx);
         assert!(
             prompt.ends_with(
                 "Satellite: Kitchen Dot.\nOther satellites in its group: Kitchen (standalone \
@@ -231,8 +243,8 @@ mod tests {
 
     #[test]
     fn empty_context_is_empty() {
-        assert_eq!(system(Some(""), None, &Context::default()), "");
-        assert_eq!(system(None, None, &Context::default()), VOICE_RULES);
+        assert_eq!(system(Some(""), None, None, &Context::default()), "");
+        assert_eq!(system(None, None, None, &Context::default()), VOICE_RULES);
     }
 
     #[test]
@@ -241,29 +253,50 @@ mod tests {
             time: "14:03".into(),
             ..Context::default()
         };
-        assert_eq!(system(Some(""), None, &ctx), "Local time: 14:03.");
+        assert_eq!(system(Some(""), None, None, &ctx), "Local time: 14:03.");
     }
 
     #[test]
     fn extra_instructions_come_between_the_owner_and_the_context() {
-        let prompt = system(Some("Be brief."), Some("  Call me Anna.  "), &full());
+        let prompt = system(Some("Be brief."), Some("  Call me Anna.  "), None, &full());
         assert!(
             prompt.starts_with("Be brief.\n\nCall me Anna.\n\nLocal time:"),
             "{prompt}"
         );
-        let prompt = system(None, Some("Call me Anna."), &full());
+        let prompt = system(None, Some("Call me Anna."), None, &full());
         assert!(prompt.starts_with(&format!("{VOICE_RULES}\n\nCall me Anna.\n\nLocal time:")));
         assert_eq!(
-            system(Some(""), Some("Call me Anna."), &Context::default()),
+            system(Some(""), Some("Call me Anna."), None, &Context::default()),
             "Call me Anna."
+        );
+    }
+
+    #[test]
+    fn notes_come_after_the_extra_instructions_and_before_the_context() {
+        let prompt = system(
+            Some("Be brief."),
+            Some("Call me Anna."),
+            Some("Notes Anna asked to keep:\n- n1: my key is in the blue pot"),
+            &full(),
+        );
+        assert!(
+            prompt.starts_with(
+                "Be brief.\n\nCall me Anna.\n\nNotes Anna asked to keep:\n- n1: my key is in \
+                 the blue pot\n\nLocal time:"
+            ),
+            "{prompt}"
+        );
+        assert_eq!(
+            system(None, None, Some(" \n"), &full()),
+            system(None, None, None, &full())
         );
     }
 
     #[test]
     fn empty_extra_instructions_change_nothing() {
         assert_eq!(
-            system(None, Some(" \n"), &full()),
-            system(None, None, &full())
+            system(None, Some(" \n"), None, &full()),
+            system(None, None, None, &full())
         );
     }
 
@@ -273,12 +306,12 @@ mod tests {
             speaker: Some("Anna".into()),
             ..full()
         };
-        let prompt = system(None, None, &ctx);
+        let prompt = system(None, None, None, &ctx);
         assert!(
             prompt.contains("Satellite: Kitchen Dot.\nThe speaker is Anna."),
             "{prompt}"
         );
-        assert!(!system(None, None, &full()).contains("The speaker"));
+        assert!(!system(None, None, None, &full()).contains("The speaker"));
     }
 
     #[test]
@@ -287,8 +320,8 @@ mod tests {
             web_search: true,
             ..full()
         };
-        let prompt = system(Some("Be a pirate."), None, &ctx);
+        let prompt = system(Some("Be a pirate."), None, None, &ctx);
         assert!(prompt.ends_with(NAME_THE_SOURCE), "{prompt}");
-        assert!(!system(None, None, &full()).contains(NAME_THE_SOURCE));
+        assert!(!system(None, None, None, &full()).contains(NAME_THE_SOURCE));
     }
 }

@@ -333,6 +333,7 @@ pub(crate) async fn reply(
                     events.emit(RunEvent::Progress).await;
                 }
                 harness.on_results(results);
+                request.tools.round_done();
                 round = round.saturating_add(1);
             }
         }
@@ -846,6 +847,54 @@ mod tests {
             .filter(|m| matches!(m, Message::ToolResult { .. }))
             .count();
         assert_eq!(results, 10);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn round_done_runs_once_per_round_that_had_calls() {
+        use serde_json::Value;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        #[derive(Default)]
+        struct Rounds {
+            done: AtomicUsize,
+        }
+        impl ToolSet for Rounds {
+            fn specs(&self) -> BoxFuture<'_, Vec<pinna_mcp::ToolSpec>> {
+                Box::pin(async { Vec::new() })
+            }
+            fn call<'a>(&'a self, _: &'a str, _: Value) -> BoxFuture<'a, ToolOutput> {
+                Box::pin(async { ToolOutput::ok("done") })
+            }
+            fn round_done(&self) {
+                self.done.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let call = |id: &str| {
+            ChatDelta::Call(ToolCall {
+                id: id.into(),
+                name: "weather".into(),
+                args: json!({}),
+            })
+        };
+        let chat = ScriptedChat::new([
+            vec![call("a"), call("b"), ChatDelta::End],
+            vec![call("c"), ChatDelta::End],
+            vec![ChatDelta::Text("Done.".into()), ChatDelta::End],
+        ]);
+        let tts = ScriptedTts::default();
+        let tools = Rounds::default();
+        let behaviour = behaviour(RunLimits::MODEL, Delegation::ToolLoop);
+        let (sink, mut source) = reply_channel(2);
+        let events = TestEvents::default();
+        let observer = TestObserver::default();
+        let run = reply(
+            request(
+                "Question", &chat, &tts, &tools, &behaviour, &sink, &observer,
+            ),
+            &events,
+        );
+        let (outcome, _) = tokio::join!(run, receive(&mut source, 1));
+        outcome.unwrap();
+        assert_eq!(tools.done.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test(start_paused = true)]

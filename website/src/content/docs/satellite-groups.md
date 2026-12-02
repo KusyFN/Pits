@@ -54,6 +54,12 @@ found, and what each one offers:
 A satellite that runs an older Pinna is never sent a message or a tool call,
 and can't be added.
 
+A group you set up before this version keeps working once every member is
+updated: you don't need to add them again. The members move to the
+encrypted connection by themselves, about a minute after the last one is
+updated. Until then, a member that is updated and one that isn't can't reach
+each other.
+
 The list says when a name is refused: rename that satellite first, on
 **System** on its dashboard. A satellite that still has the name Pinna gave
 it, such as `Echo Dot 2a914e`, can be added, but the name is hard to say:
@@ -131,10 +137,16 @@ key from the first connection it makes to it. Someone who can intercept that
 first connection can take the key. Adding a satellite on your own network
 doesn't need anything else from you.
 
-The group's key doesn't change. A member that you removed still holds it,
-but once the other members hear of the removal, the removed satellite can't
-call them. To shut it out completely, turn off **Satellite group** on every
-member so that the group ends, and set it up again.
+Wake word claims (see [One answer to the wake word](#one-answer-to-the-wake-word))
+travel on UDP port 6054, encrypted with the group's key. A claim says which
+wake word a satellite heard, how loud and how sure it was, and whether it
+was busy.
+
+The group's key doesn't change. A member that you removed still holds it.
+Once the other members hear of the removal, the removed satellite can't call
+them, but it can still send claims, and so keep another satellite from
+answering a wake word. To shut it out completely, turn off **Satellite
+group** on every member so that the group ends, and set it up again.
 
 ## Pass messages between satellites
 
@@ -147,16 +159,25 @@ for, it is in English.
 ## One answer to the wake word
 
 When several satellites of a group hear the same wake word, only one answers
-it: the one that heard it loudest. Each satellite that hears the word tells
-the others how loud it was, and waits a fifth of a second for theirs. A
-satellite that hears a louder one lights its ring for the wait, then turns
-the ring off, makes no sound and starts no request. The answering satellite
-shows its ring and answers as it does without a group. The Overview of the
-satellite that stood down names the one that answered.
+it: the one that heard it loudest. A satellite that is busy (Thinking or
+Speaking, or saying a message) counts as a little louder, so you can
+interrupt it from a bit further away. Each satellite that hears the word
+tells the others how loud it was, and waits a fifth of a second for theirs.
+A satellite that hears a louder one, during that wait or up to a second
+before, lights its ring for the wait, then turns the ring off, makes no
+sound and starts no request. The answering satellite shows its ring and
+answers as it does without a group. The Overview of the satellite that
+stood down names the one that answered.
 
-Turn this off on a satellite with **Answer once in the group**, on its
-**Satellite group** page. While it's off, that satellite sends no claims and
-ignores the others', so it answers every word it hears, as it did before.
+A satellite whose alarm rings, or whose sensitivity is being tuned, still
+stops its alarm or counts the word, whichever satellite answers. A muted
+satellite takes no part.
+
+You can't choose which satellite answers. Turn this off on a satellite with
+**Answer once in the group**, on its **Satellite group** page. While it's
+off, that satellite sends no claims and ignores the others', so it answers
+every word it hears, as it did before, and the others no longer wait for
+it.
 
 A claim that doesn't reach another satellite in time is lost, and then both
 satellites answer. The satellites don't wait for a claim that never comes.

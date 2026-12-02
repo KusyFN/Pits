@@ -124,7 +124,8 @@ mode; see [AssistantService](/docs/api-reference/#assistantservice).
   `CancelConfirmation`.
   `/mcp` needs the agent token and `/metrics` the metrics token. The
   satellite group's `PeerService` isn't on this address: it listens on TCP
-  port 6054 with its own key (see [Satellite groups](/docs/satellite-groups/)). It only answers requests for IP
+  port 6054 with its own key (see [Satellite groups](/docs/satellite-groups/)).
+  The dashboard's address only answers requests for IP
   addresses, `localhost`, `.local` names, the device's own hostname (its node name, such as `pinna-2a914e`),
   the host of the dashboard address set on the **Network** page, and the names
   in `[web] allowed_hosts`. Other names get `421 Misdirected Request`.

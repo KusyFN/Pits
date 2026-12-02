@@ -72,6 +72,22 @@ pub enum Caller {
     Peer,
 }
 
+/// What a tool is about. The dashboard groups the switches by topic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Topic {
+    /// The volume, the ring and the microphone.
+    Device,
+    /// Music, radio and the owner's stations.
+    Media,
+    Timers,
+    /// The time, the weather and the satellite's status.
+    Information,
+    /// Speaking, messages to other satellites, and stopping a request.
+    Speech,
+    /// The assistant mode and updates.
+    System,
+}
+
 /// The surfaces that offer a tool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reach {
@@ -171,6 +187,7 @@ struct Param {
 
 struct Tool {
     name: &'static str,
+    topic: Topic,
     reach: Reach,
     /// The tool is off until the owner turns it on; every other tool is on
     /// until the owner turns it off.
@@ -237,6 +254,7 @@ const PERCENT: Kind = Kind::Integer { min: 0, max: 100 };
 static TOOLS: &[Tool] = &[
     Tool {
         name: "set_volume",
+        topic: Topic::Device,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -251,6 +269,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "change_volume",
+        topic: Topic::Device,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -268,6 +287,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "set_reply_volume",
+        topic: Topic::Device,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -282,6 +302,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "ring_light",
+        topic: Topic::Device,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -316,6 +337,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "play_url",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -330,6 +352,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "pause_media",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -339,6 +362,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "resume_media",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -348,6 +372,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "stop_media",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -357,6 +382,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "play_station",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -371,6 +397,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_stations",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -380,6 +407,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "search_radio",
+        topic: Topic::Media,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -394,6 +422,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "clear_notification",
+        topic: Topic::Device,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -403,6 +432,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "mute_microphone",
+        topic: Topic::Device,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -412,6 +442,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "switch_assistant",
+        topic: Topic::System,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -426,6 +457,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "updates",
+        topic: Topic::System,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -435,6 +467,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "check_for_updates",
+        topic: Topic::System,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -444,6 +477,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "install_update",
+        topic: Topic::System,
         reach: Reach::RunOnly,
         // It ends in a restart, and a model can call a tool nobody asked for.
         off_by_default: true,
@@ -459,6 +493,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "set_timer",
+        topic: Topic::Timers,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -484,6 +519,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_timers",
+        topic: Topic::Timers,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -493,6 +529,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "cancel_timer",
+        topic: Topic::Timers,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::Also,
@@ -507,6 +544,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "time",
+        topic: Topic::Information,
         reach: Reach::Both,
         off_by_default: false,
         remote: Remote::No,
@@ -516,6 +554,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: weather::NAME,
+        topic: Topic::Information,
         reach: Reach::RunOnly,
         off_by_default: false,
         remote: Remote::No,
@@ -530,6 +569,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: message::NAME,
+        topic: Topic::Speech,
         reach: Reach::RunOnly,
         off_by_default: false,
         remote: Remote::No,
@@ -552,6 +592,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "speak",
+        topic: Topic::Speech,
         reach: Reach::McpOnly,
         off_by_default: false,
         remote: Remote::No,
@@ -566,6 +607,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "cancel_request",
+        topic: Topic::Speech,
         reach: Reach::McpOnly,
         off_by_default: false,
         remote: Remote::Only(
@@ -577,6 +619,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "status",
+        topic: Topic::Information,
         reach: Reach::McpOnly,
         off_by_default: false,
         remote: Remote::No,
@@ -615,6 +658,7 @@ pub fn is_timer_tool(name: &str) -> bool {
 pub struct ToolInfo {
     pub name: &'static str,
     pub description: String,
+    pub topic: Topic,
     /// The brain's tool loop offers it.
     pub brain: bool,
     /// `/mcp` offers it.
@@ -627,6 +671,7 @@ pub struct ToolInfo {
 pub fn catalogue() -> impl Iterator<Item = ToolInfo> {
     TOOLS.iter().map(|t| ToolInfo {
         name: t.name,
+        topic: t.topic,
         description: match t.remote {
             Remote::Only(_) => format!("{} {ELSEWHERE}", t.about),
             Remote::No | Remote::Also => t.about.into(),

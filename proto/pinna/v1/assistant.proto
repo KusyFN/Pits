@@ -477,6 +477,26 @@ message DeviceTool {
   // It is off until the owner turns it on: a tool without an entry in
   // `Assistant.tools` is on only when this is false.
   bool off_by_default = 5;
+  // What it is about. The dashboard groups the switches by topic.
+  ToolTopic topic = 6;
+}
+
+// What one of the satellite's own tools is about.
+enum ToolTopic {
+  // No topic. The satellite always sends one of the others.
+  TOOL_TOPIC_UNSPECIFIED = 0;
+  // The volume, the ring and the microphone.
+  TOOL_TOPIC_DEVICE = 1;
+  // Music, radio and the owner's stations.
+  TOOL_TOPIC_MEDIA = 2;
+  // Timers.
+  TOOL_TOPIC_TIMERS = 3;
+  // The time, the weather and the satellite's status.
+  TOOL_TOPIC_INFORMATION = 4;
+  // Speaking, messages to other satellites, and stopping a request.
+  TOOL_TOPIC_SPEECH = 5;
+  // The assistant mode and updates.
+  TOOL_TOPIC_SYSTEM = 6;
 }
 
 message GetAssistantRequest {}

@@ -284,6 +284,7 @@ fn render(v: AssistantView) -> Assistant {
                 brain: t.brain,
                 mcp: t.mcp,
                 off_by_default: t.off_by_default,
+                topic: EnumValue::Known(tool_topic(t.topic)),
                 ..Default::default()
             })
             .collect(),
@@ -355,6 +356,18 @@ fn slot_choice(slot: Option<SlotView>) -> MessageField<SlotChoice, Inline<SlotCh
             ..Default::default()
         })
     })
+}
+
+fn tool_topic(t: tools::Topic) -> pinna_api::ToolTopic {
+    use pinna_api::ToolTopic as T;
+    match t {
+        tools::Topic::Device => T::TOOL_TOPIC_DEVICE,
+        tools::Topic::Media => T::TOOL_TOPIC_MEDIA,
+        tools::Topic::Timers => T::TOOL_TOPIC_TIMERS,
+        tools::Topic::Information => T::TOOL_TOPIC_INFORMATION,
+        tools::Topic::Speech => T::TOOL_TOPIC_SPEECH,
+        tools::Topic::System => T::TOOL_TOPIC_SYSTEM,
+    }
 }
 
 fn brain_override(o: &ChatOverride) -> BrainOverride {
@@ -1579,6 +1592,10 @@ mod tests {
         let weather = a.device_tools.iter().find(|t| t.name == "weather").unwrap();
         assert!(weather.brain && !weather.mcp && !weather.description.is_empty());
         assert!(!weather.off_by_default);
+        assert_eq!(
+            weather.topic.as_known(),
+            Some(pinna_api::ToolTopic::TOOL_TOPIC_INFORMATION)
+        );
         let install = a.device_tools.iter().find(|t| t.name == "install_update");
         assert!(install.is_some_and(|t| t.brain && !t.mcp && t.off_by_default));
 

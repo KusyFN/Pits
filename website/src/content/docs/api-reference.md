@@ -1693,6 +1693,7 @@ One of the satellite's own tools.
 | `brain` | `bool` | The brain's tool loop offers it. |
 | `mcp` | `bool` | Pinna's MCP server offers it. |
 | `off_by_default` | `bool` | It is off until the owner turns it on: a tool without an entry in `Assistant.tools` is on only when this is false. |
+| `topic` | [`ToolTopic`](#tooltopic) | What it is about. The dashboard groups the switches by topic. |
 
 ### EnrollDone
 
@@ -2955,6 +2956,20 @@ What a token opens.
 | `TOKEN_KIND_UNSPECIFIED` | Not set |
 | `TOKEN_KIND_METRICS` | Reads `/metrics`. |
 | `TOKEN_KIND_AGENT` | Opens `/mcp`. |
+
+### ToolTopic
+
+What one of the satellite's own tools is about.
+
+| Value | Description |
+| --- | --- |
+| `TOOL_TOPIC_UNSPECIFIED` | No topic. The satellite always sends one of the others. |
+| `TOOL_TOPIC_DEVICE` | The volume, the ring and the microphone. |
+| `TOOL_TOPIC_MEDIA` | Music, radio and the owner's stations. |
+| `TOOL_TOPIC_TIMERS` | Timers. |
+| `TOOL_TOPIC_INFORMATION` | The time, the weather and the satellite's status. |
+| `TOOL_TOPIC_SPEECH` | Speaking, messages to other satellites, and stopping a request. |
+| `TOOL_TOPIC_SYSTEM` | The assistant mode and updates. |
 
 ### UpdateChannel
 

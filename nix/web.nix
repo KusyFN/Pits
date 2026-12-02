@@ -11,10 +11,16 @@ let
       fileset = lib.fileset.unions files;
     };
 
-  # node_modules from dashboard/package-lock.json.
+  # node_modules from dashboard/package-lock.json. importNpmLock fetches each
+  # package by the hash the lock file records, so a dependency update (by hand
+  # or by Renovate) needs no hash here.
   npm = {
     nodejs = pkgs.nodejs_24;
-    npmDepsHash = "sha256-jzDHjwLLYeiIS8TKXOxst2BDbcZBCmngK2a7ckdDnUk=";
+    npmDeps = pkgs.importNpmLock {
+      package = lib.importJSON ../dashboard/package.json;
+      packageLock = lib.importJSON ../dashboard/package-lock.json;
+    };
+    npmConfigHook = pkgs.importNpmLock.npmConfigHook;
   };
 in
 {

@@ -263,7 +263,7 @@ How to read them:
 - While debugging is off, the stream sends the state and what is still kept,
   then waits.
 - A browser that falls behind is cut off. The dashboard connects again and
-  gets what was kept, as the Logs page does.
+  gets what was kept.
 
 ### How requests are recorded
 

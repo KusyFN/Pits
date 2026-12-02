@@ -1,6 +1,6 @@
 // Follows WatchTimeline (ADR 0036) for the Timeline page and holds what it sends.
 // The first message of every connection is a state; the backlog that follows
-// replaces what the page held, as the Logs page does for the journal.
+// replaces what the page held.
 import type { TimelineBatch as WireBatch, TimelineState as WireState } from "../gen/pinna/v1/device_pb.ts";
 import { client, errorSentence } from "./device.svelte.ts";
 import {

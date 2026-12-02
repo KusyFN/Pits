@@ -611,6 +611,10 @@ message Status {
   Recording recording = 33;
   // Debugging (ADR 0036). It is unset while debugging is off.
   Debugging debugging = 34;
+  // The satellite that answered the wake word instead of this one, by its
+  // friendly name, once this satellite stood down. Empty until then, and
+  // again at the next wake word.
+  string answered_by = 35;
 }
 
 // Debugging as it runs: the seconds left of each part.

@@ -13,6 +13,7 @@
 
 pub mod arbiter;
 pub mod claim;
+pub mod claims;
 pub mod client;
 pub mod envelope;
 pub mod exchange;

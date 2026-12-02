@@ -411,6 +411,7 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
         media: MessageField::some(media(&s.media)),
         assistant: MessageField::some(assistant(&s.assist)),
         held_messages: s.held_messages,
+        answered_by: s.answered_by.clone(),
         debugging: s.debugging.map_or_else(MessageField::none, |d| {
             let left =
                 |until: Instant| until.saturating_duration_since(now).as_secs_f32().ceil() as u32;
@@ -3032,6 +3033,7 @@ mod tests {
             .send(Input::Wake {
                 id: "alexa_v0.1".into(),
                 score: 0.62,
+                level: -30.0,
             })
             .await
             .unwrap();
@@ -3144,6 +3146,7 @@ mod tests {
             .send(Input::Wake {
                 id: "alexa_v0.1".into(),
                 score: 0.62,
+                level: -30.0,
             })
             .await
             .unwrap();

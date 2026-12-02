@@ -15,6 +15,7 @@ pub struct Config {
     pub web: Web,
     pub update: Update,
     pub sendspin: Sendspin,
+    pub arbitration: Arbitration,
     pub dev: Dev,
 }
 
@@ -141,6 +142,32 @@ pub struct Sendspin {
     /// The `_sendspin._tcp` record for systemd-resolved. Anywhere else, the file is written
     /// and removed but resolved isn't told: a test on a computer leaves the computer's alone.
     pub record: PathBuf,
+}
+
+/// Where the satellite group's wake word claims go (ADR 0026). For a developer: two
+/// pinnads on one host need their own ports, and a test can shorten the window.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Arbitration {
+    /// The UDP port of the claims, on every address. 6054 is the one ADR 0026 names.
+    pub port: u16,
+    /// How long a wake word waits for the other members' claims, in milliseconds.
+    pub window_ms: u64,
+}
+
+impl Arbitration {
+    pub fn window(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.window_ms)
+    }
+}
+
+impl Default for Arbitration {
+    fn default() -> Self {
+        Self {
+            port: crate::group::claim::PORT,
+            window_ms: crate::group::claim::WINDOW.as_millis() as u64,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

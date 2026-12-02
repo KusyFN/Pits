@@ -630,6 +630,9 @@ async fn capture_loop(
                             .send(Input::Wake {
                                 id,
                                 score: det.score,
+                                // The level the claim compares (ADR 0026). A word without
+                                // frames still held counts as silence.
+                                level: levels.word(det.sample_index).map_or(-120.0, |l| l.dbfs),
                             })
                             .await;
                     }
@@ -1201,6 +1204,15 @@ async fn main() -> Result<()> {
         group::Limits::default(),
     ));
     tokio::spawn(group::exchange::run(group.clone()));
+    // The wake word claims (ADR 0026): their socket runs while the satellite is in a group.
+    let claims = group::claims::start(
+        group.clone(),
+        cfg.arbitration.port,
+        model,
+        cfg.arbitration.window(),
+        in_tx.clone(),
+        shared.counters.clone(),
+    )?;
 
     // Local control API.
     let device_api = api::DeviceApi::with_updater(
@@ -1392,7 +1404,8 @@ async fn main() -> Result<()> {
             spawner: Arc::new(spawner),
             timers_file: cli.settings.with_file_name("timers.toml"),
         },
-    );
+    )
+    .with_arbitration(claims);
     tokio::select! {
         _ = brain.run(in_rx) => {}
         _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),

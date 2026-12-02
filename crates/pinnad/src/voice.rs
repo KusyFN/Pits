@@ -26,6 +26,9 @@ use pinna_hal::led::Rgb;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::calibration::{Calibration, Event as CalibrationEvent};
+use crate::group::arbiter::{Arbiter, Step};
+use crate::group::claim::{self, Claim};
+use crate::group::claims::Sink;
 use crate::leds::{self, LedState, LightEffect};
 use crate::settings::{FILE_MODE, Mode, Settings};
 use crate::store::Store;
@@ -101,6 +104,15 @@ pub enum Input {
         /// The id of the word that fired.
         id: String,
         score: f32,
+        /// The word's speech level before the gain, in dBFS (ADR 0026).
+        level: f32,
+    },
+    /// Another member of the satellite group heard the wake word and sent a
+    /// claim to answer it (ADR 0026).
+    Claim(Claim),
+    /// The window a detection waits in ended (ADR 0026).
+    Arbitrate {
+        token: u64,
     },
     /// An utterance scored at least the detector's support level without a
     /// detection, while detection was armed.
@@ -500,6 +512,9 @@ pub struct Snapshot {
     pub update_channel: crate::updates::UpdateChannel,
     /// Messages from the satellite group waiting to be said (ADR 0026).
     pub held_messages: u32,
+    /// The member that answered the wake word instead of this satellite, once
+    /// it stood down (ADR 0026); empty otherwise.
+    pub answered_by: String,
     /// The running recording (ADR 0030).
     pub recording: Option<RecordingSnapshot>,
     /// Debugging (ADR 0036).
@@ -550,6 +565,7 @@ impl Default for Snapshot {
             media: MediaSnapshot::default(),
             update_channel: crate::updates::UpdateChannel::Off,
             held_messages: 0,
+            answered_by: String::new(),
             recording: None,
             debugging: None,
             quiet: true,
@@ -629,6 +645,16 @@ pub struct Options {
     /// Update channels and installs (ADR 0022); `None` in tests that don't
     /// need them.
     pub updates: Option<Arc<crate::updates::Updater>>,
+}
+
+/// A wake word heard while the satellite group's others may claim it, held
+/// for its window (ADR 0026).
+#[derive(Debug)]
+struct Pending {
+    token: u64,
+    phrase: String,
+    /// The member was busy when the word was heard: it plays lower meanwhile.
+    busy: bool,
 }
 
 /// The values `settings.toml` falls back to: pinnad.toml's, or the hardware's.
@@ -756,6 +782,15 @@ pub struct Brain {
     recent_wakes: VecDeque<WakeRecord>,
     /// The sensitivity tuning with the device's buttons, while it runs.
     calibration: Option<Calibration>,
+    /// The wake word claims of the satellite group (ADR 0026), when pinnad
+    /// runs one.
+    claims: Option<Arc<dyn Sink>>,
+    /// The arbitration of the wake words heard here.
+    arbiter: Arbiter,
+    /// The detection waiting for the others' claims, while its window runs.
+    pending: Option<Pending>,
+    /// The member that answered the last wake word instead of this one.
+    answered_by: String,
     /// A confirmation waiting for the Action button (ADR 0029).
     presence: Option<Presence>,
     /// A recording runs (ADR 0030): the ring shows Listening when nothing
@@ -928,6 +963,10 @@ impl Brain {
             sendspin_track: pinna_audio::Track::default(),
             recent_wakes: VecDeque::with_capacity(RECENT_WAKES),
             calibration: None,
+            claims: None,
+            arbiter: Arbiter::new(claim::WINDOW),
+            pending: None,
+            answered_by: String::new(),
             presence: None,
             recording: None,
             debugging: None,
@@ -943,6 +982,13 @@ impl Brain {
             messages: messages::Messages::default(),
             opts,
         }
+    }
+
+    /// Take part in the satellite group's wake word arbitration (ADR 0026).
+    pub fn with_arbitration(mut self, sink: Arc<dyn Sink>) -> Self {
+        self.arbiter = Arbiter::new(sink.window());
+        self.claims = Some(sink);
+        self
     }
 
     pub async fn run(mut self, mut inputs: mpsc::Receiver<Input>) {
@@ -1062,7 +1108,7 @@ impl Brain {
 
     async fn handle(&mut self, input: Input) {
         match input {
-            Input::Wake { id, score } => {
+            Input::Wake { id, score, level } => {
                 let phrase = self.opts.wake_words.phrase(&id).to_owned();
                 tracing::info!("wake word {phrase:?} detected (score {score:.2})");
                 if self.wake_armed() && !self.muted() {
@@ -1072,42 +1118,42 @@ impl Brain {
                         .wakes
                         .get_or_create(&crate::metrics::Word { word: id.clone() })
                         .inc();
-                    if self.phase != Phase::Idle {
-                        let what = if self.phase == Phase::Speaking {
-                            "reply"
-                        } else {
-                            "request"
-                        };
-                        tracing::info!("{what} interrupted by the wake word");
-                        if self.local.run.is_some() {
-                            self.count_guard(pinna_assist::observe::Guard::StoppedByWake);
-                        }
-                        crate::timeline::event(
-                            crate::timeline::EventKind::Interrupted,
-                            "wake word",
-                        );
-                        self.interrupt().await;
-                    }
-                    if self.ringing.is_some() {
-                        // The wake word only stops the alarm; no request starts.
-                        tracing::info!("timer alarm dismissed by wake word");
-                        self.ringing = None;
-                        self.stop_playback();
-                    } else if let Some(c) = &mut self.calibration {
-                        // Calibration acknowledges the wake itself: no request.
-                        c.woke(score, self.settings.wake_sensitivity, Instant::now());
-                        self.overlay(Effect::CalibrationHeard);
-                        if self.wake_sound() {
-                            self.play_pcm(tone::wake_chime(), PlaybackKind::Cue);
-                        }
+                    if self.ringing.is_none() && self.calibration.is_none() {
+                        self.request_wake(id, phrase, score, level).await;
                     } else {
-                        self.send(DeviceEvent::TextSensorState {
-                            object_id: "last_wake_word".into(),
-                            value: phrase.clone(),
-                        })
-                        .await;
-                        self.event("voice_assistant", "wake_word").await;
-                        self.start_run(Some(phrase)).await;
+                        if self.phase != Phase::Idle {
+                            let what = if self.phase == Phase::Speaking {
+                                "reply"
+                            } else {
+                                "request"
+                            };
+                            tracing::info!("{what} interrupted by the wake word");
+                            if self.local.run.is_some() {
+                                self.count_guard(pinna_assist::observe::Guard::StoppedByWake);
+                            }
+                            crate::timeline::event(
+                                crate::timeline::EventKind::Interrupted,
+                                "wake word",
+                            );
+                            self.interrupt().await;
+                        }
+                        if self.ringing.is_some() {
+                            // The wake word only stops the alarm; no request starts. The
+                            // alarm's claim keeps a farther member from answering it.
+                            self.send_claim(&id, level, score, false);
+                            tracing::info!("timer alarm dismissed by wake word");
+                            self.ringing = None;
+                            self.stop_playback();
+                        } else if let Some(c) = &mut self.calibration {
+                            // Calibration acknowledges the wake itself: no request. A busy
+                            // claim, since the owner is probably speaking to this one.
+                            c.woke(score, self.settings.wake_sensitivity, Instant::now());
+                            self.send_claim(&id, level, score, true);
+                            self.overlay(Effect::CalibrationHeard);
+                            if self.wake_sound() {
+                                self.play_pcm(tone::wake_chime(), PlaybackKind::Cue);
+                            }
+                        }
                     }
                 }
             }
@@ -1174,6 +1220,15 @@ impl Brain {
             Input::Assist { run, ev } => self.assist_event(run, ev).await,
             Input::RunTool { run, cmd } => self.run_tool(run, cmd).await,
             Input::Message(delivery) => self.take_message(delivery, Instant::now()),
+            Input::Claim(claim) => {
+                let sink = self.claims.clone().filter(|sink| sink.on());
+                if let Some(sink) = sink
+                    && let Some(Step::StandDown { by }) = self.arbiter.claim(Instant::now(), claim)
+                {
+                    self.stand_down(&sink, &by);
+                }
+            }
+            Input::Arbitrate { token } => self.arbitrate_end(token).await,
             Input::Presence(presence) => {
                 tracing::info!("waiting for a press of Action to confirm a change");
                 self.presence = Some(presence);
@@ -1479,6 +1534,7 @@ impl Brain {
             },
             update_channel: self.update_channel(),
             held_messages: self.messages.held() as u32,
+            answered_by: self.answered_by.clone(),
             recording: self.recording,
             debugging: self.debugging,
             quiet: self.quiet(),
@@ -3463,6 +3519,131 @@ impl Brain {
 
     // --- runs -----------------------------------------------------------------
 
+    /// The wake word starts a request (ADR 0026): the group's arbitration
+    /// decides whether this satellite answers it, after the window for the
+    /// other members' claims. Without another member that could claim, or
+    /// with the arbitration off, it answers at once, as without a group.
+    async fn request_wake(&mut self, id: String, phrase: String, score: f32, level: f32) {
+        self.answered_by.clear();
+        let sink = self
+            .claims
+            .clone()
+            .filter(|sink| sink.on() && self.can_answer());
+        let Some(sink) = sink else {
+            return self.answer_wake(phrase).await;
+        };
+        let busy = self.phase != Phase::Idle;
+        let claimers = sink.claimers();
+        let Some(own) = sink.claim(&id, level, score, busy) else {
+            return self.answer_wake(phrase).await;
+        };
+        if claimers {
+            sink.send(own.clone());
+        }
+        match self.arbiter.detect(Instant::now(), own, claimers) {
+            Step::Answer => self.answer_wake(phrase).await,
+            Step::StandDown { by } => self.stand_down(&sink, &by),
+            Step::Wait => self.hold_wake(phrase, busy).await,
+        }
+    }
+
+    /// Whether this satellite can answer a wake word now: unmuted, and its
+    /// slots (or Home Assistant's voice subscription) ready. One that can't
+    /// sends no claim (ADR 0026).
+    fn can_answer(&self) -> bool {
+        !self.muted() && self.assist_ready()
+    }
+
+    /// Send a claim for a wake word that isn't a request, when the
+    /// arbitration is on and this satellite can answer.
+    fn send_claim(&self, id: &str, level: f32, score: f32, busy: bool) {
+        let Some(sink) = self.claims.as_ref().filter(|sink| sink.on()) else {
+            return;
+        };
+        if !self.can_answer() {
+            return;
+        }
+        if let Some(claim) = sink.claim(id, level, score, busy) {
+            sink.send(claim);
+        }
+    }
+
+    /// Hold the request for the window: the Listening ring shows at once, and
+    /// the microphone's audio is kept from the wake word on. A busy member
+    /// lowers what it plays meanwhile (see `refresh`).
+    async fn hold_wake(&mut self, phrase: String, busy: bool) {
+        let token = self.next_token;
+        self.next_token += 1;
+        self.pending = Some(Pending {
+            token,
+            phrase,
+            busy,
+        });
+        self.shared.mic.set_hold(true);
+        let window = self.arbiter.window();
+        let tx = self.self_tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(window).await;
+            let _ = tx.send(Input::Arbitrate { token }).await;
+        });
+    }
+
+    /// The window of `token` ended with no better claim: this satellite
+    /// answers. A busy one stops what it was saying now.
+    async fn arbitrate_end(&mut self, token: u64) {
+        if self.pending.as_ref().is_none_or(|p| p.token != token) {
+            return;
+        }
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        self.arbiter.expire();
+        self.shared.mic.set_hold(false);
+        self.shared.counters.wakes_won.inc();
+        tracing::info!("wake word: this satellite answers");
+        if pending.busy {
+            tracing::info!("answering over the playing reply");
+        }
+        self.answer_wake(pending.phrase).await;
+    }
+
+    /// A better claim won: stand down. The ring goes out at once, with no
+    /// sound, no request and nothing sent to Home Assistant. A busy member
+    /// carries on at its volume, since it was never interrupted.
+    fn stand_down(&mut self, sink: &Arc<dyn Sink>, by: &str) {
+        let name = sink.name(by);
+        self.pending = None;
+        self.arbiter.cancel();
+        self.shared.mic.set_hold(false);
+        self.shared.counters.wakes_stood_down.inc();
+        tracing::info!("wake word: {name} answers; this satellite stands down");
+        self.answered_by = name;
+    }
+
+    /// Start the request for a wake word this satellite answers.
+    async fn answer_wake(&mut self, phrase: String) {
+        if self.phase != Phase::Idle {
+            let what = if self.phase == Phase::Speaking {
+                "reply"
+            } else {
+                "request"
+            };
+            tracing::info!("{what} interrupted by the wake word");
+            if self.local.run.is_some() {
+                self.count_guard(pinna_assist::observe::Guard::StoppedByWake);
+            }
+            crate::timeline::event(crate::timeline::EventKind::Interrupted, "wake word");
+            self.interrupt().await;
+        }
+        self.send(DeviceEvent::TextSensorState {
+            object_id: "last_wake_word".into(),
+            value: phrase.clone(),
+        })
+        .await;
+        self.event("voice_assistant", "wake_word").await;
+        self.start_run(Some(phrase)).await;
+    }
+
     async fn start_run(&mut self, wake_phrase: Option<String>) {
         if self.mode() == Mode::Standalone {
             return self
@@ -3593,6 +3774,10 @@ impl Brain {
         // Enrollment pauses the wake word: no detection may start a request,
         // and nobody's voice but the one enrolling is wanted (ADR 0038).
         if self.enrolling() {
+            return false;
+        }
+        // A detection waits for the others' claims: nothing else starts.
+        if self.pending.is_some() {
             return false;
         }
         match self.phase {
@@ -4031,6 +4216,10 @@ impl Brain {
         } else if self.calibration.is_some() && self.phase == Phase::Idle {
             // Calibration shows where the sensitivity stands.
             Effect::Calibration(self.settings.wake_sensitivity)
+        } else if self.pending.is_some() {
+            // The wake word was heard: the ring shows Listening while the
+            // others' claims are awaited, as for a request.
+            Effect::Listening
         } else if self.bt_pairing_until.is_some() && self.phase == Phase::Idle {
             Effect::Pairing
         } else {
@@ -4102,7 +4291,8 @@ impl Brain {
         let duck = matches!(
             self.phase,
             Phase::Starting(_) | Phase::Listening(_) | Phase::Thinking(_)
-        ) || self.ringing.is_some();
+        ) || self.ringing.is_some()
+            || self.pending.as_ref().is_some_and(|p| p.busy);
         if duck != self.ducked {
             self.ducked = duck;
             if let Some(s) = &self.speaker {

@@ -125,6 +125,11 @@ pub struct Counters {
     pub wakes: Family<Word, Counter>,
     pub near_misses: Counter,
     pub runs: Counter,
+    /// The wake word claims of the satellite group (ADR 0026).
+    pub claims_sent: Counter,
+    pub claims_received: Counter,
+    pub wakes_won: Counter,
+    pub wakes_stood_down: Counter,
     errors: Family<Code, Counter>,
     pub first_audio: Histogram,
     pub standalone: StandaloneCounters,
@@ -223,6 +228,10 @@ impl Default for Counters {
             wakes: Family::default(),
             near_misses: Counter::default(),
             runs: Counter::default(),
+            claims_sent: Counter::default(),
+            claims_received: Counter::default(),
+            wakes_won: Counter::default(),
+            wakes_stood_down: Counter::default(),
             errors: Family::default(),
             first_audio: Histogram::new(FIRST_AUDIO_BUCKETS),
             standalone: StandaloneCounters::default(),
@@ -391,6 +400,26 @@ pub fn registry(
         "pinna_assist_runs",
         "Assist runs started (wake word, button, dashboard or Home Assistant)",
         counters.runs.clone(),
+    );
+    r.register(
+        "pinna_wake_claims_sent",
+        "Wake word claims this satellite sent to the other members of its group",
+        counters.claims_sent.clone(),
+    );
+    r.register(
+        "pinna_wake_claims_received",
+        "Wake word claims from the other members of its group that opened and weren't copies",
+        counters.claims_received.clone(),
+    );
+    r.register(
+        "pinna_wakes_won",
+        "Wake words this satellite answered while another member heard them too",
+        counters.wakes_won.clone(),
+    );
+    r.register(
+        "pinna_wakes_stood_down",
+        "Wake words this satellite gave up to a louder member of its group",
+        counters.wakes_stood_down.clone(),
     );
     r.register(
         "pinna_assist_errors",

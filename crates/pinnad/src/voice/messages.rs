@@ -883,6 +883,7 @@ mod tests {
             .handle(Input::Wake {
                 id: "alexa_v0.1".into(),
                 score: 0.9,
+                level: -30.0,
             })
             .await;
         assert!(d.brain.local.run.is_some(), "the person wanted to talk");

@@ -10,6 +10,11 @@ struct Device {
 
 impl Device {
     fn new() -> Self {
+        Self::with_claims(None)
+    }
+
+    /// A device in a group whose claims are `sink`'s.
+    fn with_claims(sink: Option<Arc<FakeClaims>>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let (esp, events) = EsphomeHandle::detached(64);
         let brain = Brain::new(
@@ -44,6 +49,10 @@ impl Device {
                 settings: Settings::default(),
             },
         );
+        let brain = match sink {
+            Some(sink) => brain.with_arbitration(sink),
+            None => brain,
+        };
         Self {
             brain,
             events,
@@ -77,6 +86,7 @@ impl Device {
             .handle(Input::Wake {
                 id: "alexa_v0.1".into(),
                 score: 0.9,
+                level: -30.0,
             })
             .await;
     }
@@ -232,6 +242,164 @@ async fn continuing_run_uses_the_conversation_id_from_home_assistant() {
         voice_event("finished"),
         last_speaker(""),
         start("conversation", None),
+    ]);
+}
+
+/// The satellite group's claims for a test: what was sent, and whether the
+/// group arbitrates and has another claimer.
+struct FakeClaims {
+    on: bool,
+    claimers: bool,
+    sent: std::sync::Mutex<Vec<crate::group::claim::Claim>>,
+}
+
+impl FakeClaims {
+    fn new(on: bool, claimers: bool) -> Arc<Self> {
+        Arc::new(Self {
+            on,
+            claimers,
+            sent: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    fn sent(&self) -> usize {
+        self.sent.lock().unwrap().len()
+    }
+}
+
+impl crate::group::claims::Sink for FakeClaims {
+    fn window(&self) -> std::time::Duration {
+        crate::group::claim::WINDOW
+    }
+
+    fn on(&self) -> bool {
+        self.on
+    }
+
+    fn claimers(&self) -> bool {
+        self.claimers
+    }
+
+    fn claim(
+        &self,
+        word: &str,
+        level: f32,
+        score: f32,
+        busy: bool,
+    ) -> Option<crate::group::claim::Claim> {
+        Some(crate::group::claim::Claim {
+            group_id: "00112233445566778899aabbccddeeff".into(),
+            mac: "aa:bb:cc:dd:ee:01".into(),
+            word: word.into(),
+            level,
+            score,
+            busy,
+            start: [0; 8],
+            counter: 0,
+        })
+    }
+
+    fn send(&self, claim: crate::group::claim::Claim) {
+        self.sent.lock().unwrap().push(claim);
+    }
+
+    fn name(&self, _mac: &str) -> String {
+        "Kitchen".into()
+    }
+}
+
+/// A claim from another member for the wake word, louder or quieter.
+fn heard(word: &str, level: f32) -> crate::group::claim::Claim {
+    crate::group::claim::Claim {
+        group_id: "00112233445566778899aabbccddeeff".into(),
+        mac: "aa:bb:cc:dd:ee:09".into(),
+        word: word.into(),
+        level,
+        score: 0.9,
+        busy: false,
+        start: [1; 8],
+        counter: 1,
+    }
+}
+
+#[tokio::test]
+async fn a_wake_word_stands_down_for_a_louder_claim_with_no_sound_or_request() {
+    let claims = FakeClaims::new(true, true);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.wake().await;
+    // Held for the window: nothing starts, nothing is sent to Home Assistant.
+    d.expect(&[]);
+    assert_eq!(claims.sent(), 1);
+    assert_eq!(d.brain.phase, Phase::Idle);
+
+    d.brain
+        .handle(Input::Claim(heard("alexa_v0.1", -20.0)))
+        .await;
+    d.expect(&[]);
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(d.brain.pending.is_none());
+    assert_eq!(d.brain.answered_by, "Kitchen");
+    assert_eq!(claims.sent(), 1);
+}
+
+#[tokio::test]
+async fn a_wake_word_wins_after_the_window_and_starts_the_run() {
+    let claims = FakeClaims::new(true, true);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.wake().await;
+    d.expect(&[]);
+    let token = d.brain.pending.as_ref().unwrap().token;
+
+    // A quieter claim, and one for another word, leave the answer here.
+    d.brain
+        .handle(Input::Claim(heard("alexa_v0.1", -40.0)))
+        .await;
+    d.brain.handle(Input::Claim(heard("hey_x", -10.0))).await;
+    d.expect(&[]);
+
+    d.brain.handle(Input::Arbitrate { token }).await;
+    d.expect(&[
+        last_wake(),
+        voice_event("wake_word"),
+        last_speaker(""),
+        start(&d.brain.conversation_id, Some("Alexa")),
+    ]);
+    assert!(d.brain.answered_by.is_empty());
+}
+
+#[tokio::test]
+async fn a_member_with_no_other_claimer_answers_at_once() {
+    let claims = FakeClaims::new(true, false);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.wake().await;
+    assert!(d.brain.pending.is_none());
+    assert_eq!(claims.sent(), 0);
+    d.expect(&[
+        last_wake(),
+        voice_event("wake_word"),
+        last_speaker(""),
+        start(&d.brain.conversation_id, Some("Alexa")),
+    ]);
+}
+
+#[tokio::test]
+async fn switched_off_sends_no_claims_and_ignores_others() {
+    let claims = FakeClaims::new(false, true);
+    let mut d = Device::with_claims(Some(claims.clone()));
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.brain.handle(Input::Claim(heard("alexa_v0.1", 0.0))).await;
+    d.wake().await;
+    assert_eq!(claims.sent(), 0);
+    assert!(d.brain.pending.is_none());
+    assert!(d.brain.answered_by.is_empty());
+    d.expect(&[
+        last_wake(),
+        voice_event("wake_word"),
+        last_speaker(""),
+        start(&d.brain.conversation_id, Some("Alexa")),
     ]);
 }
 

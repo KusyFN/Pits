@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bytes::Bytes;
 use pinna_vad::{Endpoint, EndpointConfig, Endpointer};
@@ -25,6 +25,9 @@ pub struct MicTap {
     /// count moves every frame, so it is an atomic; the decision comes once.
     shadow_ms: AtomicU64,
     shadow_end: Mutex<Option<(Endpoint, u64)>>,
+    /// The pre-roll keeps every frame while a wake word's window runs, so the
+    /// request starts with the audio from the wake word on (ADR 0026).
+    hold: AtomicBool,
 }
 
 /// How far the shadow endpointer got on the current Home Assistant stream.
@@ -42,6 +45,15 @@ impl MicTap {
         let mut slot = self.slot.lock().unwrap();
         *slot = Some(tx);
         self.gen_.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Keep the pre-roll whole until the window of a wake word ends.
+    pub fn set_hold(&self, on: bool) {
+        self.hold.store(on, Ordering::SeqCst);
+    }
+
+    fn holding(&self) -> bool {
+        self.hold.load(Ordering::SeqCst)
     }
 
     pub fn close(&self) {
@@ -170,8 +182,10 @@ impl MicRouter {
             self.feed_speaker(&frame);
             self.send_local(frame);
         } else {
-            if self.preroll.len() == PREROLL_FRAMES {
-                self.preroll.pop_front();
+            if !tap.holding() {
+                while self.preroll.len() >= PREROLL_FRAMES {
+                    self.preroll.pop_front();
+                }
             }
             self.preroll.push_back(frame);
             routed.detect_wake = true;
@@ -265,6 +279,28 @@ mod tests {
         assert!(!routed.end_home_assistant);
         assert!(routed.detect_wake);
         assert!(routed.reset_detector);
+    }
+
+    #[test]
+    fn a_held_preroll_keeps_the_audio_of_the_window() {
+        let tap = MicTap::default();
+        let mut router = MicRouter::default();
+        for i in 0..PREROLL_FRAMES as u8 {
+            router.route(frame(i), false, &tap, None);
+        }
+        tap.set_hold(true);
+        // Twice the normal pre-roll arrives during the window.
+        for i in 100..120 {
+            router.route(frame(i), false, &tap, None);
+        }
+        tap.set_hold(false);
+        let (tx, mut rx) = mpsc::channel(MIC_QUEUE);
+        tap.open(tx);
+        router.route(frame(200), false, &tap, None);
+        let heard = values(&mut rx);
+        assert_eq!(heard.len(), PREROLL_FRAMES + 20 + 1);
+        assert_eq!(heard[PREROLL_FRAMES], 100);
+        assert_eq!(*heard.last().unwrap(), 200);
     }
 
     #[test]

@@ -419,6 +419,9 @@ them, and the measurement still decides whether the section stays.
   settings (ADR 0017): *Satellite group*, *Control from the group*, the
   member list, add and remove. They are RPCs in `AssistantService`.
   *Answer once in the group* comes with the arbitration, not before.
+  Amended 2026-12-02: *Share notes in the group*, with the calls `GetNotes`
+  and `PutNotes`, shares the notes for everyone
+  ([ADR 0043](0043-notes-for-everyone-in-the-group.md)).
 - ***Group messages* is also a Home Assistant entity**, since it's how the
   satellite behaves at a given time, not how it's set up. Like the
   *Assistant* select (ADR 0017), it is a field of `settings.toml`, owned by

@@ -149,7 +149,9 @@ the person hears it read back and can say "No, the blue pot" or "Forget that".
   promise the bytes are overwritten, and the dashboard doesn't claim it.
 - **Notes stay on the satellite** and go only to the model service the owner
   chose, as part of the prompt. A future settings backup (ADR 0019) includes
-  them: unlike voiceprints, they are text the owner can read.
+  them: unlike voiceprints, they are text the owner can read. Amended
+  2026-12-02 by [ADR 0043](0043-notes-for-everyone-in-the-group.md): the
+  notes for everyone also go to the other members of a satellite group.
 
 ### Switches
 
@@ -200,10 +202,10 @@ the person hears it read back and can say "No, the blue pot" or "Forget that".
 
 ### The satellite group
 
-- **Notes belong to one satellite**, as voiceprints do. A note saved in the
-  kitchen isn't known in the bedroom. Sharing the notes for everyone across a
-  group (ADR 0026) is planned, not decided: people's ids differ between
-  satellites, and two members could change one note at once.
+- **A person's notes belong to one satellite**, as voiceprints do: people's
+  ids differ between satellites. Amended 2026-12-02: the notes for everyone
+  are shared across a group ([ADR 0043](0043-notes-for-everyone-in-the-group.md)).
+  They were kept on one satellite too.
 
 ## Consequences
 

@@ -41,6 +41,8 @@ import {
   toolsOff,
   toolTopics,
   usedBy,
+  webSearchBlocked,
+  webSearchNote,
 } from "./assistant.ts";
 
 // node's type stripping can't run the generated module (it holds a TS enum),
@@ -85,6 +87,7 @@ const preset = (id: string, over: Partial<Preset> = {}): Preset => ({
   handOff: false,
   thinking: false,
   ttsModel: "",
+  webSearch: false,
   ...over,
 });
 const view = (over: Partial<Assistant> = {}): Assistant =>
@@ -241,6 +244,58 @@ test("who runs the tools: the Advanced setting, else the brain's preset", () => 
   assert.equal(delegation({ ...base, brain: slot("openai-1", "gpt"), brainOverride: over(0) }), "tool-loop");
 });
 
+test("the web search switch says why the brain can't search", () => {
+  const base = view({
+    connections: [
+      connection("openai-1", "openai"),
+      connection("hermes-1", "hermes"),
+      connection("claude-1", "anthropic"),
+      connection("gemini-1", "gemini"),
+    ],
+    presets: [
+      preset("openai"),
+      preset("hermes", { handOff: true }),
+      preset("anthropic", { webSearch: true }),
+      preset("gemini"),
+    ],
+  });
+  assert.equal(webSearchBlocked(base), "Set up an Anthropic or OpenRouter brain under Services to search.");
+  assert.equal(
+    webSearchBlocked({ ...base, brain: slot("hermes-1", "hermes") }),
+    "The brain is an agent and searches with its own tools.",
+  );
+  assert.equal(
+    webSearchBlocked({ ...base, brain: slot("gemini-1", "gemini-2.5-flash") }),
+    "Gemini can't search here: Google's terms require showing its search suggestions on a screen. Choose an Anthropic or OpenRouter brain under Services to search.",
+  );
+  assert.equal(
+    webSearchBlocked({ ...base, brain: slot("openai-1", "gpt") }),
+    "OpenAI can't search the web. Choose an Anthropic or OpenRouter brain under Services to search.",
+  );
+  assert.equal(webSearchBlocked({ ...base, brain: slot("claude-1", "claude") }), null);
+});
+
+test("the web search switch names who bills the search", () => {
+  const base = view({
+    connections: [
+      connection("claude-1", "anthropic"),
+      connection("router-1", "openrouter"),
+      connection("openai-1", "openai"),
+    ],
+    presets: [preset("anthropic", { webSearch: true }), preset("openrouter", { webSearch: true }), preset("openai")],
+  });
+  assert.equal(
+    webSearchNote({ ...base, brain: slot("claude-1", "claude") }),
+    "Anthropic runs the search and charges each one to your Anthropic account.",
+  );
+  assert.equal(
+    webSearchNote({ ...base, brain: slot("router-1", "model") }),
+    "OpenRouter searches with Exa, which gets what the brain searches for, and charges each search to your OpenRouter credits.",
+  );
+  assert.equal(webSearchNote({ ...base, brain: slot("openai-1", "gpt") }), "");
+  assert.equal(webSearchNote(base), "");
+});
+
 test("a key edit becomes the request's key fields", () => {
   assert.deepEqual(keyFields({ kind: "set", value: "sk-1" }), { key: "sk-1", clearKey: false });
   assert.deepEqual(keyFields({ kind: "clear" }), { clearKey: true });
@@ -258,6 +313,7 @@ test("tools by name and reach", () => {
   assert.equal(toolLabel("set_reply_volume"), "Set reply volume");
   assert.equal(toolLabel("play_url"), "Play URL");
   assert.equal(toolLabel("time"), "Time");
+  assert.equal(toolLabel("web_search"), "Search the web");
   assert.equal(toolReach({ brain: true, mcp: true }), "");
   assert.equal(toolReach({ brain: true, mcp: false }), "For the brain only.");
   assert.equal(toolReach({ brain: false, mcp: true }), "For MCP clients only.");
@@ -332,6 +388,7 @@ test("the brain's tools are Pinna's it takes and the on servers' that are on", (
     { name: "set_timer", offByDefault: false, brain: true },
     { name: "install_update", offByDefault: true, brain: true },
     { name: "only_for_clients", offByDefault: false, brain: false },
+    { name: "web_search", offByDefault: true, brain: true },
   ];
   const mcpServers = [
     { enabled: true, listed: [{ name: "home_a" }, { name: "home_b" }] },
@@ -340,6 +397,7 @@ test("the brain's tools are Pinna's it takes and the on servers' that are on", (
   assert.equal(brainToolsOn({ deviceTools, tools: {}, mcpServers }), 3);
   assert.equal(brainToolsOn({ deviceTools, tools: { home_b: false, install_update: true }, mcpServers }), 3);
   assert.equal(brainToolsOn({ deviceTools, tools: { mail_a: true }, mcpServers }), 3);
+  assert.equal(brainToolsOn({ deviceTools, tools: { web_search: true }, mcpServers }), 3);
   assert.equal(mcpToolOn({}, "home_a"), true);
   assert.equal(mcpToolOn({ home_a: false }, "home_a"), false);
 });
@@ -383,6 +441,9 @@ test("the brain leaves out the servers' tools past its limit, the last server's 
   assert.deepEqual([...brainLeftOut({ deviceTools, tools: fewer, mcpServers })], [["mail", 2]]);
   const crowded = { deviceTools, tools: {}, mcpServers: [{ id: "big", enabled: true, listed: listed("big", 40) }, ...mcpServers] };
   assert.deepEqual([...brainLeftOut(crowded)], [["big", 6], ["home", 30], ["mail", 10]]);
+  // The web search switch is never one of the brain's tools.
+  const searching = { deviceTools: [...deviceTools, { name: "web_search", offByDefault: true, brain: true }], tools: { web_search: true }, mcpServers };
+  assert.deepEqual([...brainLeftOut(searching)], [["mail", 6]]);
 });
 
 test("a server's tools are found by every word of the search, among those the filter shows", () => {

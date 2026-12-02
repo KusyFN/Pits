@@ -19,6 +19,8 @@
     toolOn,
     toolReach,
     toolTopics,
+    webSearchBlocked,
+    webSearchNote,
   } from "../../lib/assistant.ts";
   import Confirm from "../../lib/Confirm.svelte";
   import { copyText } from "../../lib/copy.ts";
@@ -46,6 +48,12 @@
   }
   const brainTools = $derived(view ? brainToolsOn(view) : 0);
   const leftOut = $derived(view ? brainLeftOut(view) : new Map<string, number>());
+
+  // The web search switch reads off, and can't be turned on, while the
+  // brain can't search (ADR 0017); the stored switch stays as it is.
+  const searchBlocked = $derived(view ? webSearchBlocked(view) : null);
+  const shownOn = (t: { name: string; offByDefault: boolean }) =>
+    !(t.name === "web_search" && searchBlocked) && toolOn(view?.tools ?? {}, t);
 
   // Pinna's tools by topic, each folded until opened.
   const topics = $derived(toolTopics(view?.deviceTools ?? []));
@@ -125,20 +133,24 @@
       >
         <span class="pn-row-text"><span class="pn-row-label">{tp.title}</span></span>
         <span class="pn-row-value">
-          {switchesSummary(tp.tools.map((t) => ({ label: toolLabel(t.name), on: toolOn(view.tools, t) })))}
+          {switchesSummary(tp.tools.map((t) => ({ label: toolLabel(t.name), on: shownOn(t) })))}
         </span>
         <Icon name={open ? "chevron-down" : "chevron-right"} class="pn-icon pn-row-chev" />
       </button>
       {#if open}
         <div id="topic-{tp.key}" class="pn-row-children" role="group" aria-label={tp.title}>
           {#each tp.tools as t (t.name)}
+            {@const search = t.name === "web_search"}
+            {@const blocked = search ? searchBlocked : null}
             <SwitchRow
               id="tool-{t.name}"
               label={toolLabel(t.name)}
-              checked={toolOn(view.tools, t)}
-              disabled={!live}
+              checked={shownOn(t)}
+              disabled={!live || !!blocked}
               busy={assistant.busy}
-              hint={[t.description, toolReach(t)].filter(Boolean).join(" ")}
+              hint={[t.description, ...(blocked ? [blocked] : [toolReach(t), search ? webSearchNote(view) : ""])]
+                .filter(Boolean)
+                .join(" ")}
               toggle={(on) => setTool(t.name, on)}
             />
           {/each}

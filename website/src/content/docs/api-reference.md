@@ -2068,6 +2068,7 @@ A provider preset: the address and defaults a connection starts from.
 | `hand_off` | `bool` | Its brain is an agent (`DELEGATION_HAND_OFF`). |
 | `thinking` | `bool` | Its brain takes `BrainOverride.reasoning` (the OpenAI-compatible protocol). |
 | `tts_model` | `string` | The text-to-speech model it uses while the slot names none; empty without text-to-speech. |
+| `web_search` | `bool` | Its brain can search the web when the owner turns on the web_search tool. Anthropic searches itself; OpenRouter searches with Exa. |
 
 ### ProviderConnection
 

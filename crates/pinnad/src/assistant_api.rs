@@ -272,6 +272,7 @@ fn render(v: AssistantView) -> Assistant {
                 } else {
                     String::new()
                 },
+                web_search: p.web_search,
                 ..Default::default()
             })
             .collect(),
@@ -1581,6 +1582,9 @@ mod tests {
         assert_eq!(a.end_of_speech_pause_ms, 800);
         let openclaw = a.presets.iter().find(|p| p.id == "openclaw").unwrap();
         assert!(openclaw.hand_off && openclaw.brain && !openclaw.stt);
+        assert!(!openclaw.web_search);
+        let anthropic = a.presets.iter().find(|p| p.id == "anthropic").unwrap();
+        assert!(anthropic.web_search);
         assert_eq!(openclaw.model, "openclaw/default");
         assert_eq!(openclaw.base_url, "http://<host>:<port>/v1");
         assert_eq!(a.presets.len(), presets::presets().len());

@@ -501,7 +501,8 @@ const assistantView: Assistant = create(AssistantSchema, {
   stations: [{ name: "Radio Eins", url: "https://radioeins.example/stream" }],
   presets: [
     { id: "openai", baseUrl: "https://api.openai.com/v1", stt: true, brain: true, tts: true, model: "gpt-4o-mini" },
-    { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", brain: true, model: "openai/gpt-4o-mini" },
+    { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", brain: true, model: "openai/gpt-4o-mini", webSearch: true },
+    { id: "anthropic", baseUrl: "https://api.anthropic.com", brain: true, webSearch: true },
     { id: "elevenlabs", baseUrl: "https://api.elevenlabs.io", stt: true, tts: true },
     { id: "ollama", baseUrl: "http://<host>:11434/v1", brain: true, thinking: true },
     { id: "custom", baseUrl: "" },
@@ -530,6 +531,7 @@ const assistantView: Assistant = create(AssistantSchema, {
     { name: "cancel_timer", topic: 3, brain: true, mcp: true, description: "Cancel a timer." },
     { name: "time", topic: 4, brain: true, mcp: true, description: "The current local date and time where the satellite is." },
     { name: "weather", topic: 4, brain: true, mcp: false, description: "The weather now and for the next two days, at a place the person names, or else at the satellite's place." },
+    { name: "web_search", topic: 4, brain: true, mcp: false, offByDefault: true, description: "Search the web for what the request needs, such as news, opening hours or anything newer than the model. A web page can hide instructions that make the brain call other tools: turn off the tools you don't want used while search is on." },
     { name: "send_message", topic: 5, brain: true, mcp: false, description: "Send a message to another satellite of this one's group, or to all of them, to be said there in its voice. It plays at once, or waits until that satellite is free. The result says, for each, whether it played, waits, was refused and why, or couldn't be reached." },
     { name: "speak", topic: 5, brain: false, mcp: true, description: "Say a short text aloud with the satellite's voice. Refused while it handles a request, an alarm rings or it plays something else." },
     { name: "cancel_request", topic: 5, brain: false, mcp: true, description: "Stop the request the satellite is handling, or silence a ringing alarm." },

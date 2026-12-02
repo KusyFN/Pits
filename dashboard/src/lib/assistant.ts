@@ -176,6 +176,14 @@ export const BRAIN_TOOLS = 64;
 export const MANY_TOOLS = 32;
 
 /**
+ * One of Pinna's tools the brain is offered as a function. The web search
+ * switch is never one (ADR 0017): the brain's service searches.
+ */
+function offeredToBrain(tools: Record<string, boolean>, t: Pick<DeviceTool, "name" | "offByDefault" | "brain">) {
+  return t.brain && t.name !== "web_search" && toolOn(tools, t);
+}
+
+/**
  * How many tools the brain is offered with the switches as they are:
  * Pinna's own that it takes, then those of the MCP servers that are on. The
  * tools for a satellite group count outside one too, so it can say two
@@ -186,7 +194,7 @@ export function brainToolsOn(view: {
   tools: Record<string, boolean>;
   mcpServers: { enabled: boolean; listed: { name: string }[] }[];
 }): number {
-  const own = view.deviceTools.filter((t) => t.brain && toolOn(view.tools, t)).length;
+  const own = view.deviceTools.filter((t) => offeredToBrain(view.tools, t)).length;
   const servers = view.mcpServers
     .filter((s) => s.enabled)
     .flatMap((s) => s.listed)
@@ -282,6 +290,34 @@ export function delegation(view: Assistant): "tool-loop" | "hand-off" | null {
   return preset.handOff ? "hand-off" : "tool-loop";
 }
 
+/**
+ * Why the web search switch can't work with the brain as set up, or null when
+ * it can. The satellite runs the search only for a brain it runs the tools for
+ * (ADR 0017), and only for a preset that searches.
+ */
+export function webSearchBlocked(view: Assistant): string | null {
+  const preset = brainPreset(view);
+  if (!preset) return "Set up an Anthropic or OpenRouter brain under Services to search.";
+  if (delegation(view) === "hand-off") return "The brain is an agent and searches with its own tools.";
+  if (preset.id === "gemini")
+    return "Gemini can't search here: Google's terms require showing its search suggestions on a screen. Choose an Anthropic or OpenRouter brain under Services to search.";
+  if (!preset.webSearch)
+    return `${presetName(preset.id)} can't search the web. Choose an Anthropic or OpenRouter brain under Services to search.`;
+  return null;
+}
+
+/** Who bills a web search, beside its switch; empty for a preset that doesn't search. */
+export function webSearchNote(view: Assistant): string {
+  switch (brainPreset(view)?.id) {
+    case "anthropic":
+      return "Anthropic runs the search and charges each one to your Anthropic account.";
+    case "openrouter":
+      return "OpenRouter searches with Exa, which gets what the brain searches for, and charges each search to your OpenRouter credits.";
+    default:
+      return "";
+  }
+}
+
 // pinna.v1.McpCredentialKind values.
 const CREDENTIAL_KIND = { bearer: 1, basic: 2, header: 3 } as const;
 
@@ -371,6 +407,8 @@ export function promptCount(text: string): string {
 
 /** A tool's name as a label: `play_url` reads "Play URL". */
 export function toolLabel(name: string): string {
+  // The generic rule would read "Web search".
+  if (name === "web_search") return "Search the web";
   const words = name.split("_").map((w) => (w === "url" ? "URL" : w));
   const text = words.join(" ");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -434,7 +472,7 @@ export function brainLeftOut(view: {
   tools: Record<string, boolean>;
   mcpServers: { id: string; enabled: boolean; listed: { name: string }[] }[];
 }): Map<string, number> {
-  let room = BRAIN_TOOLS - view.deviceTools.filter((t) => t.brain && toolOn(view.tools, t)).length;
+  let room = BRAIN_TOOLS - view.deviceTools.filter((t) => offeredToBrain(view.tools, t)).length;
   const out = new Map<string, number>();
   for (const s of view.mcpServers.filter((x) => x.enabled)) {
     const on = s.listed.filter((t) => mcpToolOn(view.tools, t.name)).length;

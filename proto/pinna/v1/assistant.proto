@@ -462,6 +462,9 @@ message Preset {
   // The text-to-speech model it uses while the slot names none; empty
   // without text-to-speech.
   string tts_model = 9;
+  // Its brain can search the web when the owner turns on the web_search
+  // tool. Anthropic searches itself; OpenRouter searches with Exa.
+  bool web_search = 10;
 }
 
 // One of the satellite's own tools.

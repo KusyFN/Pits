@@ -7,7 +7,7 @@ import { MODE } from "./assistant.ts";
 
 // pinna.v1.SatelliteGroupCandidate.State values (a generated TS enum, which
 // `node --test` cannot load).
-export const CANDIDATE = { addable: 1, inAnotherGroup: 2, offOrOlder: 3, leftTheGroup: 4 } as const;
+export const CANDIDATE = { addable: 1, inAnotherGroup: 2, offOrOlder: 3, leftTheGroup: 4, updatePinna: 5 } as const;
 
 /** Two MACs name the same satellite: the search and the member list may
  *  write them in other cases. An empty MAC never matches. */
@@ -146,6 +146,7 @@ export type Offer = {
 const DEFAULT_NAME =
   "Its name is still the one Pinna gave it, which is hard to say. You can add it, or rename it on its dashboard first.";
 const OFF_THERE = "Satellite group is off there, or its Pinna is older.";
+const UPDATE_THERE = "Update Pinna there. It can't join a group until it runs this version.";
 const MOVE_HERE = "To move it here, turn its Satellite group switch off and on again on its dashboard.";
 const JUST_REMOVED = "Removed. It can be added again after the next search, within about a minute.";
 
@@ -163,6 +164,7 @@ export function candidateOffer(c: CandidateLike, justRemoved = false): Offer {
   if (c.addable) return { add: true, text: c.defaultName ? `In no group. ${DEFAULT_NAME}` : "In no group.", link: c.defaultName };
   if (c.state === CANDIDATE.inAnotherGroup) return { add: false, text: `In another group. ${MOVE_HERE}`, link: true };
   if (c.state === CANDIDATE.offOrOlder) return { add: false, text: OFF_THERE, link: true };
+  if (c.state === CANDIDATE.updatePinna) return { add: false, text: UPDATE_THERE, link: true };
   return { add: false, text: "It can't be added now.", link: true };
 }
 
@@ -175,6 +177,7 @@ export function rejoinOffer(c: CandidateLike): Offer {
   if (c.addable && c.nameRefusal) return { add: false, text: c.nameRefusal, link: true };
   if (c.addable) return { add: true, text: c.defaultName ? DEFAULT_NAME : "", link: c.defaultName };
   if (c.state === CANDIDATE.inAnotherGroup) return { add: false, text: MOVE_HERE, link: true };
+  if (c.state === CANDIDATE.updatePinna) return { add: false, text: UPDATE_THERE, link: true };
   return { add: false, text: OFF_THERE, link: true };
 }
 

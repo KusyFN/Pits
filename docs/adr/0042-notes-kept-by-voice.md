@@ -1,6 +1,7 @@
 # ADR 0042: Notes kept by voice
 
-Status: proposed (2026-12-02). Amends ADR 0017 (standalone mode: "pinnad keeps
+Status: built (2026-12-03), tested with unit tests, `just e2e` and the
+dashboard against its mock; not yet on a device. Amends ADR 0017 (standalone mode: "pinnad keeps
 no memory", the tools, the prompt) and ADR 0038 (release 3, which it decides).
 
 ## Context
@@ -47,9 +48,9 @@ no memory", the tools, the prompt) and ADR 0038 (release 3, which it decides).
 - **`save_note` can replace a note** by its id: "No, the key is in the green
   pot" changes the note instead of adding a second one.
 - **`forget_note`** removes a note by its id.
-- **Each tool's result carries the note's text and its list**, such as "Saved
-  to Anna's notes: my key is in the blue pot." or "Removed from the notes for
-  everyone: the plumber comes on Tuesday."
+- **Each tool's result carries the note's id, text and list**, such as "Saved
+  to Anna's notes (n1): my key is in the blue pot." or "Removed from the notes
+  for everyone (n3): the plumber comes on Tuesday."
 - **The prompt tells the brain:**
   - to save only when the person asks it to remember something, in their own
     words;
@@ -98,9 +99,9 @@ notes, without depending on the language:
   note must be a word of the request's text, the transcript or the typed
   question, ignoring case and punctuation. In scripts written without spaces
   (Chinese, Japanese, Thai and others), a piece of the note counts when it is
-  part of the text. Otherwise `save_note` refuses: "A note uses only the
-  person's own words. Save what they said, such as: my key is in the blue
-  pot." This keeps the brain from adding facts nobody said. It doesn't stop
+  part of the text. Otherwise `save_note` refuses: "A note uses only words
+  the person said in this request. Save their words as they said them." This
+  keeps the brain from adding facts nobody said. It doesn't stop
   the brain from leaving a word out; the read-back covers that.
 
 The words are what speech-to-text heard. A misheard note is saved as heard;
@@ -165,16 +166,16 @@ the person hears it read back and can say "No, the blue pot" or "Forget that".
 - **The People page** (Voice & sound > People) shows the notes for everyone
   and each person's notes:
   - each note with its text, its date, and "By voice" or "On the dashboard";
-  - add, edit and remove;
+  - add, edit and remove, removing after a confirmation;
   - edits carry the note's revision and are refused when stale, as people's
     edits are;
-  - an empty list says how to add a note: "Say "Remember that ..." or add one
-    here."
+  - an empty list says how to add a note: "Say "Remember that ..." to the
+    satellite, or add a note here."
 - **The page says:**
   - "Notes are kept only when someone asks. The brain gets them with every
     request, so don't keep secrets in them."
   - The notes for everyone reach anyone who talks to the satellite, guests
-    included, and anyone can add to them.
+    included, and anyone can change them.
   - Notes are used in standalone mode with a model; an agent keeps its own
     memory.
 - **The owner can read and change every list.** Anyone who can open the
@@ -230,6 +231,11 @@ the person hears it read back and can say "No, the blue pot" or "Forget that".
   the Echo Dot (2nd gen), check that it saves only when asked, reads back,
   and doesn't bring notes up unasked. The refusal counts show whether the
   word rule gets in the way.
+- **Tools the service runs itself.** The order rule sees only the tools
+  pinnad runs. A search the model's service runs on its own side returns its
+  text inside one answer, with no round in between. Such a search, once
+  built, has to count as another tool's result for the notes, from the answer
+  it came in.
 
 ## Alternatives not taken
 

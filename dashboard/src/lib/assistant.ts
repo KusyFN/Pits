@@ -390,6 +390,77 @@ export function toolOn(tools: Record<string, boolean>, t: Pick<DeviceTool, "name
   return tools[t.name] ?? !t.offByDefault;
 }
 
+// pinna.v1.ToolTopic values, in the order the Tools page lists them.
+const TOPICS: readonly { topic: number; title: string }[] = [
+  { topic: 1, title: "Volume, ring and microphone" },
+  { topic: 2, title: "Music and radio" },
+  { topic: 3, title: "Timers" },
+  { topic: 4, title: "Time, weather and status" },
+  { topic: 5, title: "Speech and messages" },
+  { topic: 6, title: "Mode and updates" },
+];
+
+/**
+ * Pinna's tools by topic, in the page's order, each in the satellite's
+ * order. A topic this dashboard doesn't know goes last, as "Other".
+ */
+export function toolTopics<T extends { topic: number }>(tools: T[]): { key: number; title: string; tools: T[] }[] {
+  const known = new Set(TOPICS.map((t) => t.topic));
+  const topics = TOPICS.map(({ topic, title }) => ({ key: topic, title, tools: tools.filter((t) => t.topic === topic) }));
+  topics.push({ key: 0, title: "Other", tools: tools.filter((t) => !known.has(t.topic)) });
+  return topics.filter((t) => t.tools.length);
+}
+
+/**
+ * A folded list of switches in a few words: "All on", "All off", the one or
+ * two that are off ("Install update is off"), else "5 of 7 on".
+ */
+export function switchesSummary(items: { label: string; on: boolean }[]): string {
+  const off = items.filter((i) => !i.on);
+  if (!off.length) return "All on";
+  if (off.length === items.length) return "All off";
+  if (off.length === 1) return `${off[0].label} is off`;
+  if (off.length === 2) return `${off[0].label} and ${off[1].label} are off`;
+  return `${items.length - off.length} of ${items.length} on`;
+}
+
+/**
+ * How many of each MCP server's tools that are on the brain leaves out: it
+ * takes BRAIN_TOOLS, Pinna's first, then the servers' in their order. By
+ * server id; a server with none left out isn't in the map.
+ */
+export function brainLeftOut(view: {
+  deviceTools: Pick<DeviceTool, "name" | "offByDefault" | "brain">[];
+  tools: Record<string, boolean>;
+  mcpServers: { id: string; enabled: boolean; listed: { name: string }[] }[];
+}): Map<string, number> {
+  let room = BRAIN_TOOLS - view.deviceTools.filter((t) => t.brain && toolOn(view.tools, t)).length;
+  const out = new Map<string, number>();
+  for (const s of view.mcpServers.filter((x) => x.enabled)) {
+    const on = s.listed.filter((t) => mcpToolOn(view.tools, t.name)).length;
+    const left = on - Math.max(0, Math.min(room, on));
+    if (left > 0) out.set(s.id, left);
+    room -= on;
+  }
+  return out;
+}
+
+/** The tools a search and the All, On or Off filter leave in a server's list. */
+export function filterTools<T extends { name: string; description: string }>(
+  listed: T[],
+  switches: Record<string, boolean>,
+  query: string,
+  show: "all" | "on" | "off",
+  ownName: (name: string) => string,
+): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return listed.filter((t) => {
+    if (show !== "all" && mcpToolOn(switches, t.name) !== (show === "on")) return false;
+    const text = `${ownName(t.name)} ${t.description}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
 /** How many of Pinna's own tools are off, by the same rule as their switches. */
 export function toolsOff(
   view: { deviceTools: Pick<DeviceTool, "name" | "offByDefault">[]; tools: Record<string, boolean> } | null | undefined,

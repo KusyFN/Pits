@@ -489,13 +489,9 @@ a.pn-row:focus-visible, button.pn-row:focus-visible { outline: none; box-shadow:
 .pn-row.is-actions { flex-wrap: wrap; gap: 12px; padding: 14px 16px; }
 .pn-row .pn-switch-control { flex: none; }
 @media (pointer: coarse) { .pn-row .pn-switch-control { margin: 10px 0; } }
-/* A row that belongs to the row above it, such as the disclosure of that
-   row's details: no divider between the two, so they read as one entry. */
-.pn-row.is-nested { min-height: 0; padding: 0 16px 10px 32px; border-top: 0; }
-.pn-row.is-nested .pn-row-label { font-weight: 500; }
-/* The rows a nested row unfolds, set apart from the group's own. */
+/* The rows a folding row (aria-expanded) unfolds, set apart from the group's
+   own by their background, not by an indent. */
 .pn-row-children { border-top: 1px solid var(--line); background: var(--surface-sunken); }
-.pn-row-children > .pn-row { padding-left: 32px; }
 
 /* ---------- StatTile ---------- */
 .pn-stat {
@@ -541,6 +537,20 @@ a.pn-stat:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .pn-dialog-body h2 { margin: 0; }
 .pn-dialog-body p { margin: 0; color: var(--ink-muted); }
 .pn-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+/* A dialog that holds a long list, such as an MCP server's tools: a head,
+   the list scrolling under it, and the actions. It fills a phone's screen. */
+.pn-dialog.is-sheet { width: min(640px, calc(100% - 32px)); height: min(760px, calc(100dvh - 64px)); max-height: none; padding: 0; overflow: hidden; }
+.pn-dialog.is-sheet[open] { display: flex; flex-direction: column; }
+.pn-dialog-head { display: flex; flex-direction: column; gap: 12px; padding: 20px 20px 16px; border-bottom: 1px solid var(--line); }
+.pn-dialog-head h2 { margin: 0; overflow-wrap: anywhere; }
+.pn-dialog-head p { margin: 0; color: var(--ink-muted); }
+.pn-dialog-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pn-dialog.is-sheet .pn-dialog-actions { align-items: center; margin: 0; padding: 12px 20px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .pn-dialog.is-sheet { width: 100%; max-width: none; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .pn-dialog-head { padding: 16px 16px 12px; }
+  .pn-dialog.is-sheet .pn-dialog-actions { padding: 12px 16px; }
+}
 
 /* ---------- Stepper ---------- */
 .pn-steps { display: flex; flex-direction: column; margin: 0; padding: 16px; list-style: none; }

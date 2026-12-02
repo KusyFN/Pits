@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { Assistant, BrainOverride, Preset, ProviderConnection, SlotChoice } from "../gen/pinna/v1/assistant_pb.ts";
 import type { AssistantStatus } from "../gen/pinna/v1/device_pb.ts";
 import {
+  brainLeftOut,
   brainToolsOn,
   addressKind,
   brainLabel,
@@ -12,6 +13,7 @@ import {
   connectionAddress,
   delegation,
   errorSlot,
+  filterTools,
   failureText,
   hostOf,
   isStandalone,
@@ -32,10 +34,12 @@ import {
   slotLines,
   slotName,
   slotWords,
+  switchesSummary,
   toolLabel,
   toolOn,
   toolReach,
   toolsOff,
+  toolTopics,
   usedBy,
 } from "./assistant.ts";
 
@@ -338,6 +342,63 @@ test("the brain's tools are Pinna's it takes and the on servers' that are on", (
   assert.equal(brainToolsOn({ deviceTools, tools: { mail_a: true }, mcpServers }), 3);
   assert.equal(mcpToolOn({}, "home_a"), true);
   assert.equal(mcpToolOn({ home_a: false }, "home_a"), false);
+});
+
+test("Pinna's tools are listed by topic in the page's order, an unknown topic last", () => {
+  const tools = [
+    { name: "install_update", topic: 6 },
+    { name: "set_volume", topic: 1 },
+    { name: "from_a_newer_satellite", topic: 99 },
+    { name: "change_volume", topic: 1 },
+  ];
+  assert.deepEqual(
+    toolTopics(tools).map((t) => [t.title, t.tools.map((x) => x.name)]),
+    [
+      ["Volume, ring and microphone", ["set_volume", "change_volume"]],
+      ["Mode and updates", ["install_update"]],
+      ["Other", ["from_a_newer_satellite"]],
+    ],
+  );
+});
+
+test("a folded topic names the one or two switches that are off", () => {
+  const items = (...on: boolean[]) => on.map((x, i) => ({ label: `Tool ${i}`, on: x }));
+  assert.equal(switchesSummary(items(true, true, true)), "All on");
+  assert.equal(switchesSummary(items(false, false)), "All off");
+  assert.equal(switchesSummary(items(true, false, true)), "Tool 1 is off");
+  assert.equal(switchesSummary(items(false, true, false)), "Tool 0 and Tool 2 are off");
+  assert.equal(switchesSummary(items(false, true, false, false)), "1 of 4 on");
+});
+
+test("the brain leaves out the servers' tools past its limit, the last server's first", () => {
+  const deviceTools = Array.from({ length: 30 }, (_, i) => ({ name: `own_${i}`, offByDefault: false, brain: true }));
+  const listed = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => ({ name: `${prefix}_${i}` }));
+  const mcpServers = [
+    { id: "home", enabled: true, listed: listed("home", 30) },
+    { id: "off", enabled: false, listed: listed("off", 50) },
+    { id: "mail", enabled: true, listed: listed("mail", 10) },
+  ];
+  assert.deepEqual([...brainLeftOut({ deviceTools, tools: {}, mcpServers })], [["mail", 6]]);
+  const fewer = { home_0: false, home_1: false, home_2: false, home_3: false };
+  assert.deepEqual([...brainLeftOut({ deviceTools, tools: fewer, mcpServers })], [["mail", 2]]);
+  const crowded = { deviceTools, tools: {}, mcpServers: [{ id: "big", enabled: true, listed: listed("big", 40) }, ...mcpServers] };
+  assert.deepEqual([...brainLeftOut(crowded)], [["big", 6], ["home", 30], ["mail", 10]]);
+});
+
+test("a server's tools are found by every word of the search, among those the filter shows", () => {
+  const listed = [
+    { name: "home_get_state", description: "Read an entity's state." },
+    { name: "home_set_state", description: "Change an entity." },
+    { name: "home_restart", description: "Restart Home Assistant." },
+  ];
+  const own = (n: string) => n.slice("home_".length);
+  const names = (ts: { name: string }[]) => ts.map((t) => t.name);
+  assert.deepEqual(names(filterTools(listed, {}, "", "all", own)), names(listed));
+  assert.deepEqual(names(filterTools(listed, {}, "state", "all", own)), ["home_get_state", "home_set_state"]);
+  assert.deepEqual(names(filterTools(listed, {}, "entity  CHANGE", "all", own)), ["home_set_state"]);
+  assert.deepEqual(names(filterTools(listed, {}, "home", "all", own)), ["home_restart"]);
+  assert.deepEqual(names(filterTools(listed, { home_restart: false }, "", "off", own)), ["home_restart"]);
+  assert.deepEqual(names(filterTools(listed, { home_restart: false }, "", "on", own)), ["home_get_state", "home_set_state"]);
 });
 
 test("a stored MCP credential shows what tells it apart, never its secret", () => {

@@ -4,20 +4,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import type { McpServer } from "../../gen/pinna/v1/assistant_pb.ts";
   import { assistant } from "../../lib/assistant.svelte.ts";
   import {
     BRAIN_TOOLS,
+    brainLeftOut,
     brainToolsOn,
     MANY_TOOLS,
     delegation,
     isStandalone,
     mcpAddress,
     mcpStatus,
-    mcpToolOn,
+    switchesSummary,
     toolLabel,
     toolOn,
     toolReach,
+    toolTopics,
   } from "../../lib/assistant.ts";
   import Confirm from "../../lib/Confirm.svelte";
   import { copyText } from "../../lib/copy.ts";
@@ -29,6 +30,7 @@
   import { toasts } from "../../lib/toast.svelte.ts";
   import { shortUrl, when } from "../../lib/view.ts";
   import McpServerForm from "./McpServerForm.svelte";
+  import ServerTools from "./ServerTools.svelte";
 
   const s = $derived(device.status);
   const live = $derived(device.link === "live");
@@ -38,30 +40,20 @@
   onMount(() => void assistant.load());
   $effect(() => network.watch());
 
-  // An owner's MCP tool, see mcpToolOn; Pinna's own, see toolOn.
-  const isOn = (name: string) => mcpToolOn(view?.tools ?? {}, name);
-  function setTool(name: string, on: boolean) {
-    return assistant.update({ tools: { on: { ...view?.tools, [name]: on } } }, on ? "Tool on" : "Tool off");
-  }
-  /** Every tool `srv` listed on, or off, in one change. */
-  function setAll(srv: McpServer, on: boolean) {
-    const next = { ...view?.tools };
-    for (const t of srv.listed) next[t.name] = on;
-    return assistant.update({ tools: { on: next } }, `${srv.name}'s tools ${on ? "on" : "off"}`);
+  async function setTool(name: string, on: boolean) {
+    const refused = await assistant.update({ tools: { on: { ...view?.tools, [name]: on } } }, on ? "Tool on" : "Tool off");
+    if (refused) toasts.show(refused, "danger");
   }
   const brainTools = $derived(view ? brainToolsOn(view) : 0);
-  // All on asks first for a server that started with its tools off.
-  let allOn = $state<McpServer | null>(null);
-  let allOnOpen = $state(false);
-  function askAllOn(srv: McpServer) {
-    if (srv.listed.length <= MANY_TOOLS) return setAll(srv, true);
-    allOn = srv;
-    allOnOpen = true;
-  }
-  /** A tool's own name: the server's row above it already names the server. */
-  function ownName(srv: McpServer, name: string) {
-    const prefix = `${srv.name.replaceAll("-", "_")}_`;
-    return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+  const leftOut = $derived(view ? brainLeftOut(view) : new Map<string, number>());
+
+  // Pinna's tools by topic, each folded until opened.
+  const topics = $derived(toolTopics(view?.deviceTools ?? []));
+  let openTopics = $state(new Set<number>());
+  function toggleTopic(key: number) {
+    const next = new Set(openTopics);
+    if (!next.delete(key)) next.add(key);
+    openTopics = next;
   }
 
   // The stations are saved as a whole list.
@@ -72,13 +64,22 @@
     stationError = await assistant.update({ stations: { stations } }, done);
     return !stationError;
   }
+  // The form shows once Add is pressed, as a server's does.
+  let addingStation = $state(false);
+  let stationField = $state<HTMLInputElement>();
+  $effect(() => {
+    if (addingStation) stationField?.focus();
+  });
+  function closeStationForm() {
+    addingStation = false;
+    stationName = "";
+    stationUrl = "";
+    stationError = null;
+  }
   async function addStation() {
     const list = (view?.stations ?? []).map(({ name, url }) => ({ name, url }));
     const added = { name: stationName.trim(), url: stationUrl.trim() };
-    if (await saveStations([...list, added], `${added.name} added`)) {
-      stationName = "";
-      stationUrl = "";
-    }
+    if (await saveStations([...list, added], `${added.name} added`)) closeStationForm();
   }
   // The station Remove asked about; it goes once the dialog confirms.
   let removing = $state("");
@@ -91,13 +92,8 @@
   // The owner's MCP servers: offered only to a brain the satellite runs the
   // tools for, not to an agent, which has its own.
   const agentBrain = $derived(!!view && delegation(view) === "hand-off");
-  /** The servers whose tools are unfolded. */
-  let shownTools = $state(new Set<string>());
-  function toggleTools(id: string) {
-    const next = new Set(shownTools);
-    if (!next.delete(id)) next.add(id);
-    shownTools = next;
-  }
+  /** The server whose tools the dialog shows, or null. */
+  let toolsOf = $state<string | null>(null);
   /** The server being changed, "new" while one is added, or null. */
   let editing = $state<string | null>(null);
   let serverError = $state<string | null>(null);
@@ -118,16 +114,36 @@
       Each switch applies to the brain and to MCP clients alike. A tool that is off isn't offered, and is refused if
       asked for anyway.{agentBrain ? " The brain is an agent and calls none of them: only MCP clients do." : ""}
     {/snippet}
-    {#each view.deviceTools as t (t.name)}
-      <SwitchRow
-        id="tool-{t.name}"
-        label={toolLabel(t.name)}
-        checked={toolOn(view.tools, t)}
-        disabled={!live}
-        busy={assistant.busy}
-        hint={[t.description, toolReach(t)].filter(Boolean).join(" ")}
-        toggle={(on) => setTool(t.name, on)}
-      />
+    {#each topics as tp (tp.key)}
+      {@const open = openTopics.has(tp.key)}
+      <button
+        class="pn-row"
+        type="button"
+        aria-expanded={open}
+        aria-controls="topic-{tp.key}"
+        onclick={() => toggleTopic(tp.key)}
+      >
+        <span class="pn-row-text"><span class="pn-row-label">{tp.title}</span></span>
+        <span class="pn-row-value">
+          {switchesSummary(tp.tools.map((t) => ({ label: toolLabel(t.name), on: toolOn(view.tools, t) })))}
+        </span>
+        <Icon name={open ? "chevron-down" : "chevron-right"} class="pn-icon pn-row-chev" />
+      </button>
+      {#if open}
+        <div id="topic-{tp.key}" class="pn-row-children" role="group" aria-label={tp.title}>
+          {#each tp.tools as t (t.name)}
+            <SwitchRow
+              id="tool-{t.name}"
+              label={toolLabel(t.name)}
+              checked={toolOn(view.tools, t)}
+              disabled={!live}
+              busy={assistant.busy}
+              hint={[t.description, toolReach(t)].filter(Boolean).join(" ")}
+              toggle={(on) => setTool(t.name, on)}
+            />
+          {/each}
+        </div>
+      {/if}
     {/each}
   </Group>
 
@@ -161,104 +177,51 @@
         {#if editing === srv.id}
           <McpServerForm server={srv} onclose={() => (editing = null)} />
         {:else}
-          <div class="pn-row">
+          {@const status = mcpStatus(srv, view.tools)}
+          {@const out = srv.enabled ? (leftOut.get(srv.id) ?? 0) : 0}
+          <div class="pn-row server">
             <div class="pn-row-text">
               <label id="mcp-{srv.id}-label" class="pn-row-label server-name" for="mcp-{srv.id}">{srv.name}</label>
               <span id="mcp-{srv.id}-hint" class="pn-row-hint"
-                >On {srv.host} · <span class={mcpStatus(srv, view.tools).failed ? "problem" : "count"}
-                  >{mcpStatus(srv, view.tools).text}</span
-                ></span
+                >On {srv.host} · <span class={status.failed ? "problem" : "count"}>{status.text}</span
+                >{#if out}{" · "}<span class="left-out">{out} left out</span>{/if}</span
               >
             </div>
-            <button
-              class="pn-btn pn-btn-sm"
-              type="button"
-              disabled={!live || editing !== null}
-              aria-label="Change {srv.name}"
-              onclick={() => {
-                serverError = null;
-                editing = srv.id;
-              }}>Change</button
-            >
-            <button
-              id="mcp-{srv.id}"
-              class="pn-switch-control"
-              role="switch"
-              aria-checked={srv.enabled}
-              aria-labelledby="mcp-{srv.id}-label"
-              aria-describedby="mcp-{srv.id}-hint"
-              disabled={!live}
-              aria-disabled={assistant.busy || undefined}
-              onclick={() => {
-                if (!assistant.busy) void setEnabled(srv.id, srv.revision, srv.name, !srv.enabled);
-              }}
-            ></button>
+            <div class="actions">
+              {#if srv.enabled && srv.listed.length}
+                <button
+                  class="pn-btn pn-btn-sm"
+                  type="button"
+                  disabled={editing !== null}
+                  aria-label="Tools of {srv.name}"
+                  onclick={() => (toolsOf = srv.id)}>Tools…</button
+                >
+              {/if}
+              <button
+                class="pn-btn pn-btn-sm"
+                type="button"
+                disabled={!live || editing !== null}
+                aria-label="Change {srv.name}"
+                onclick={() => {
+                  serverError = null;
+                  editing = srv.id;
+                }}>Change</button
+              >
+              <button
+                id="mcp-{srv.id}"
+                class="pn-switch-control"
+                role="switch"
+                aria-checked={srv.enabled}
+                aria-labelledby="mcp-{srv.id}-label"
+                aria-describedby="mcp-{srv.id}-hint"
+                disabled={!live}
+                aria-disabled={assistant.busy || undefined}
+                onclick={() => {
+                  if (!assistant.busy) void setEnabled(srv.id, srv.revision, srv.name, !srv.enabled);
+                }}
+              ></button>
+            </div>
           </div>
-          {#if srv.enabled && srv.listed.length}
-            {@const open = shownTools.has(srv.id)}
-            {@const on = srv.listed.filter((t) => isOn(t.name)).length}
-            <button
-              class="pn-row is-nested"
-              type="button"
-              aria-expanded={open}
-              aria-controls="mcp-{srv.id}-tools"
-              aria-label="{srv.name}'s tools"
-              aria-describedby="mcp-{srv.id}-tools-hint"
-              onclick={() => toggleTools(srv.id)}
-            >
-              <span class="pn-row-text">
-                <span class="pn-row-label">Its tools</span>
-                <span id="mcp-{srv.id}-tools-hint" class="pn-row-hint">
-                  {#if !on && srv.listed.length > MANY_TOOLS}
-                    It lists {srv.listed.length} tools, so they start off. Turn on the few the brain needs.
-                  {:else if on}
-                    Turn off the ones the brain shouldn't call.
-                  {:else}
-                    Turn on the ones the brain may call.
-                  {/if}
-                </span>
-              </span>
-              <Icon name={open ? "chevron-down" : "chevron-right"} class="pn-icon pn-row-chev" />
-            </button>
-            {#if open}
-              <div id="mcp-{srv.id}-tools" class="pn-row-children tool-list" role="group" aria-label="{srv.name}'s tools">
-                <div class="pn-row is-actions">
-                  <!-- aria-disabled, not disabled, so a press keeps the focus. -->
-                  <button
-                    class="pn-btn pn-btn-sm"
-                    type="button"
-                    disabled={!live}
-                    aria-disabled={assistant.busy || on === srv.listed.length || undefined}
-                    aria-label="Turn on all of {srv.name}'s tools"
-                    onclick={() => {
-                      if (!assistant.busy && on < srv.listed.length) void askAllOn(srv);
-                    }}>All on</button
-                  >
-                  <button
-                    class="pn-btn pn-btn-sm"
-                    type="button"
-                    disabled={!live}
-                    aria-disabled={assistant.busy || on === 0 || undefined}
-                    aria-label="Turn off all of {srv.name}'s tools"
-                    onclick={() => {
-                      if (!assistant.busy && on > 0) void setAll(srv, false);
-                    }}>All off</button
-                  >
-                </div>
-                {#each srv.listed as t (t.name)}
-                  <SwitchRow
-                    id="tool-{t.name}"
-                    label={ownName(srv, t.name)}
-                    checked={isOn(t.name)}
-                    disabled={!live}
-                    busy={assistant.busy}
-                    hint={t.description}
-                    toggle={(on) => setTool(t.name, on)}
-                  />
-                {/each}
-              </div>
-            {/if}
-          {/if}
         {/if}
       {/each}
       {#if serverError}
@@ -313,56 +276,70 @@
         >
       </div>
     {/each}
-    <form
-      class="pn-row is-stack"
-      aria-label="Add a station"
-      onsubmit={(e) => {
-        e.preventDefault();
-        void addStation();
-      }}
-    >
-      <div class="station">
-        <div class="pn-field">
-          <label class="pn-field-label" for="station-name">Name</label>
-          <input
-            id="station-name"
-            class="pn-input"
-            autocomplete="off"
-            maxlength="60"
-            placeholder="Radio Eins"
-            bind:value={stationName}
-            disabled={!live}
-            oninput={() => (stationError = null)}
-          />
+    {#if addingStation}
+      <form
+        class="pn-row is-stack"
+        aria-label="Add a station"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void addStation();
+        }}
+      >
+        <div class="station">
+          <div class="pn-field">
+            <label class="pn-field-label" for="station-name">Name</label>
+            <input
+              id="station-name"
+              class="pn-input"
+              autocomplete="off"
+              maxlength="60"
+              placeholder="Radio Eins"
+              bind:this={stationField}
+              bind:value={stationName}
+              disabled={!live}
+              oninput={() => (stationError = null)}
+            />
+          </div>
+          <div class="pn-field">
+            <label class="pn-field-label" for="station-url">Stream address</label>
+            <input
+              id="station-url"
+              class="pn-input is-mono"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="https://example.org/stream.mp3"
+              bind:value={stationUrl}
+              disabled={!live}
+              oninput={() => (stationError = null)}
+            />
+          </div>
         </div>
-        <div class="pn-field">
-          <label class="pn-field-label" for="station-url">Stream address</label>
-          <input
-            id="station-url"
-            class="pn-input is-mono"
-            type="text"
-            inputmode="url"
-            autocomplete="off"
-            autocapitalize="off"
-            spellcheck="false"
-            placeholder="https://example.org/stream.mp3"
-            bind:value={stationUrl}
-            disabled={!live}
-            oninput={() => (stationError = null)}
-          />
+        {#if stationError}<span class="pn-field-error" role="alert"><Icon name="alert" />{stationError}</span>{/if}
+        <div class="form-actions">
+          <button
+            class="pn-btn pn-btn-primary"
+            type="submit"
+            disabled={!live || assistant.busy || !stationName.trim() || !stationUrl.trim()}
+          >
+            Add station
+          </button>
+          <button class="pn-btn" type="button" onclick={closeStationForm}>Cancel</button>
         </div>
-      </div>
-      {#if stationError}<span class="pn-field-error" role="alert"><Icon name="alert" />{stationError}</span>{/if}
-      <div>
-        <button
-          class="pn-btn pn-btn-primary"
-          type="submit"
-          disabled={!live || assistant.busy || !stationName.trim() || !stationUrl.trim()}
+      </form>
+    {:else if view.stations.length < 50}
+      <div class="pn-row">
+        <div class="pn-row-text">
+          <span class="pn-row-label">{view.stations.length ? "Add another station" : "Add a station"}</span>
+          <span class="pn-row-hint">By its name and stream address</span>
+        </div>
+        <button class="pn-btn pn-btn-sm" type="button" disabled={!live} onclick={() => (addingStation = true)}
+          >Add…</button
         >
-          Add station
-        </button>
       </div>
-    </form>
+    {/if}
   </Group>
   <Confirm
     bind:open={removeOpen}
@@ -373,17 +350,9 @@
   >
     <p>The brain can no longer play it by name. To get it back, add it again with its address.</p>
   </Confirm>
-  <Confirm
-    bind:open={allOnOpen}
-    title="Turn on all {allOn?.listed.length} of {allOn?.name}'s tools?"
-    action="Turn all on"
-    confirm={() => allOn && setAll(allOn, true)}
-  >
-    <p>
-      It lists more than {MANY_TOOLS} tools, so they started off. The brain can then call each of them, including any that
-      change or remove things on the server. It takes at most {BRAIN_TOOLS} tools in a request, Pinna's first.
-    </p>
-  </Confirm>
+  {#if toolsOf}
+    <ServerTools id={toolsOf} onclose={() => (toolsOf = null)} />
+  {/if}
 
   <Group title="Pinna as an MCP server">
     {#snippet foot()}
@@ -465,13 +434,34 @@
   .count {
     white-space: nowrap;
   }
-  /* A server's own descriptions run long; three lines tell the tools apart. */
-  .tool-list :global(.pn-row-hint) {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: hidden;
+  .left-out {
+    color: var(--caution);
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  /* On a phone a server's buttons go under its name and host. */
+  @media (max-width: 480px) {
+    .server {
+      flex-wrap: wrap;
+    }
+    .server .pn-row-text {
+      flex-basis: 100%;
+    }
+    .server .actions {
+      width: 100%;
+      justify-content: flex-end;
+    }
   }
   .address {
     display: flex;

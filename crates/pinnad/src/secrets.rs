@@ -57,6 +57,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("secrets.toml");
         let file = SecretsFile {
+            tls: None,
             connections: [(
                 "openai".to_owned(),
                 ConnectionFile {

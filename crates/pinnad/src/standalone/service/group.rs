@@ -10,6 +10,7 @@ use pinna_assist::config::AssistConfig;
 
 use super::{Draft, Refusal, Service};
 use crate::group::model::{self, Member};
+use crate::group::tls::{Identity, KeyHash};
 use crate::group::view::{self, GroupView};
 use crate::group::{Joined, Persisted, seal};
 use crate::satellites::Seen;
@@ -27,6 +28,7 @@ const NO_OTHER: &str = "The group's member list has no other member.";
 const CHANGED: &str = "The satellite group changed meanwhile. Reload and try again.";
 const IN_NO_GROUP: &str = "This satellite is in no group. Reload the page.";
 const NOT_A_MEMBER: &str = "The satellite isn't a member of this group. Reload the page.";
+const NO_TLS_KEY: &str = "This satellite couldn't draw a TLS key for the group. Try again.";
 const TOO_MANY_CHANGES: &str =
     "The satellite's entry in the member list can't change any more. Start a new group.";
 
@@ -87,6 +89,13 @@ impl Service {
                 left = group.joined.take();
             }
             group.on = on;
+            // The first time the switch is on, the satellite makes its TLS
+            // key (ADR 0041); leaving a group keeps it.
+            if on && group.tls.is_none() {
+                group.tls = Some(
+                    Identity::generate().map_err(|_| Refusal::Precondition(NO_TLS_KEY.into()))?,
+                );
+            }
             d.put_group(&group);
             Ok(())
         })
@@ -187,18 +196,22 @@ impl Service {
         remote: &[Member],
         own_mac: &str,
     ) -> Result<Merging, Refusal> {
-        self.exchange_members(id, remote, &[], own_mac).await
+        self.exchange_members(id, remote, &[], &[], own_mac).await
     }
 
     /// The minute's exchange as one commit: the lists the other members
     /// answered with, merged as [`Service::merge_members`] does, and the
     /// friendly names the search heard (`(mac, name)`), taken without raising
-    /// a version. It writes only when something changed.
+    /// a version. Then the keys the members showed (`pins`, by MAC) are
+    /// pinned: an entry without a key hash gets the one it showed, at the
+    /// next version, unless it is removed (ADR 0041). It writes only when
+    /// something changed.
     pub(crate) async fn exchange_members(
         &self,
         id: &str,
         remote: &[Member],
         heard: &[(String, String)],
+        pins: &[(String, KeyHash)],
         own_mac: &str,
     ) -> Result<Merging, Refusal> {
         let mut outcome = Merging::Unchanged;
@@ -214,6 +227,17 @@ impl Service {
             let mut changed = merged.changed;
             for (mac, name) in heard {
                 changed |= model::heard_name(&mut members, mac, name);
+            }
+            for (mac, key) in pins {
+                if let Some(entry) = members
+                    .iter_mut()
+                    .find(|m| !m.removed && m.key_hash.is_none() && model::same_mac(&m.mac, mac))
+                    && let Ok(version) = next_version(entry.version)
+                {
+                    entry.version = version;
+                    entry.key_hash = Some(*key);
+                    changed = true;
+                }
             }
             if !changed {
                 return Ok(());
@@ -410,6 +434,7 @@ mod tests {
 
     fn m(mac: &str, name: &str, version: u64, removed: bool) -> Member {
         Member {
+            key_hash: None,
             mac: mac.into(),
             name: name.into(),
             version,
@@ -925,6 +950,7 @@ mod tests {
                 ipv4: Vec::new(),
                 ipv6: Vec::new(),
                 group: Some(String::new()),
+                peer_port: Some(6054),
                 missed: 0,
             }],
             error: None,

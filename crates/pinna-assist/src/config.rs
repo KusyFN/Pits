@@ -150,6 +150,10 @@ pub struct GroupMember {
     pub version: u64,
     #[serde(default)]
     pub removed: bool,
+    /// SHA-256 of the member's TLS public key, in 64 lowercase hex digits
+    /// (ADR 0041). Absent until the key is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_hash: Option<String>,
 }
 
 /// A base URL and an optional key (in `secrets.toml`), shared by slots.
@@ -447,12 +451,14 @@ x = 1
                     name: "Hall".into(),
                     version: 1,
                     removed: false,
+                    key_hash: None,
                 },
                 GroupMember {
                     mac: "02:00:00:00:00:02".into(),
                     name: "Kitchen".into(),
                     version: 3,
                     removed: true,
+                    key_hash: None,
                 },
             ]
         );

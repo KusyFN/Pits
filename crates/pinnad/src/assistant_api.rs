@@ -329,6 +329,7 @@ fn render_group(v: GroupView, group: Option<&Group>) -> SatelliteGroupView {
                     CandidateState::InAnotherGroup => State::STATE_IN_ANOTHER_GROUP,
                     CandidateState::OffOrOlder => State::STATE_OFF_OR_OLDER,
                     CandidateState::LeftTheGroup => State::STATE_LEFT_THE_GROUP,
+                    CandidateState::UpdatePinna => State::STATE_UPDATE_PINNA,
                 }),
                 addable: c.addable,
                 default_name: c.default_name,
@@ -885,6 +886,7 @@ mod tests {
             use crate::group::model::Member;
             self.service.set_group_switch(true).await.unwrap();
             let own = Member {
+                key_hash: None,
                 mac: OWN_MAC.into(),
                 name: "Test".into(),
                 version: 1,
@@ -1204,6 +1206,7 @@ mod tests {
                 ipv4: vec!["192.168.1.21".parse().unwrap()],
                 ipv6: Vec::new(),
                 group: Some(String::new()),
+                peer_port: Some(6054),
                 missed: 0,
             }],
             error: None,

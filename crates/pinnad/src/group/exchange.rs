@@ -15,14 +15,25 @@ use std::sync::Arc;
 use futures::future::join_all;
 
 use super::client::To;
-use super::model::Member;
+use super::model::{Member, same_mac};
 use super::runtime::{Group, listed, others};
+use super::tls::KeyHash;
 use crate::satellites::Seen;
 use crate::standalone::service::group::Merging;
 
 /// Searches in a row a member must answer outside the group before it counts
 /// as gone: one stale record or one lost answer shouldn't end a group.
 pub const OUTSIDE: u32 = 2;
+
+/// Whether the entry for `mac` in `group` is live and has no key hash yet:
+/// the answer to its `GetGroup` pins the key (ADR 0041). A removed entry is
+/// never pinned.
+pub fn unpinned(group: &super::persisted::Joined, mac: &str) -> bool {
+    group
+        .members
+        .iter()
+        .any(|m| !m.removed && m.key_hash.is_none() && same_mac(&m.mac, mac))
+}
 
 /// Run an exchange after every search, for as long as pinnad does.
 pub async fn run(group: Arc<Group>) {
@@ -60,14 +71,18 @@ pub async fn once(group: &Group, seen: &Seen, last: Option<u64>) {
         }
     }
     let answers = join_all(called.iter().map(|(mac, found)| async {
+        // A member whose key is pinned is called with it; one without a key
+        // is asked for its list, and the answer pins the key it showed.
+        let expect = Group::key_of(&joined, mac);
         let answer = group
-            .get_group(&To::heard(found), &joined, mac, limit)
+            .get_group(&To::heard(found), &joined, mac, expect, limit)
             .await;
         (mac.as_str(), *found, answer)
     }))
     .await;
 
     let mut lists: Vec<Member> = Vec::new();
+    let mut pins: Vec<(String, KeyHash)> = Vec::new();
     let mut heard: Vec<(String, String)> = Vec::new();
     for (mac, found, answer) in answers {
         if found.missed == 0 {
@@ -79,14 +94,19 @@ pub async fn once(group: &Group, seen: &Seen, last: Option<u64>) {
             && matches!(&answer, Err(failed) if failed.is_not_in_this_group());
         group.outside(mac, outside);
         match answer {
-            Ok(list) => lists.extend(list),
+            Ok((list, key)) => {
+                lists.extend(list);
+                if unpinned(&joined, mac) {
+                    pins.push((mac.to_owned(), key));
+                }
+            }
             Err(failed) => group.failed(mac, &found.friendly_name, "asking", &failed),
         }
     }
     // This satellite's own name, which the search never lists.
     heard.push((own_mac.clone(), group.own_name()));
 
-    match group.merge(&joined.id, &lists, &heard).await {
+    match group.merge(&joined.id, &lists, &heard, &pins).await {
         Ok(Merging::Forgot) => {
             group.reset_outside();
             return;

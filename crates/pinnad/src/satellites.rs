@@ -78,6 +78,9 @@ pub struct Found {
     /// key (its *Satellite group* switch is off, or its Pinna is older),
     /// `Some("")` in no group, otherwise the group's id.
     pub group: Option<String>,
+    /// The port its group's calls are served on (ADR 0041). `None` in a record
+    /// without it: an older Pinna, which is never called.
+    pub peer_port: Option<u16>,
     /// Searches it has missed in a row since it was last heard and its
     /// dashboard answered: 0 when the latest search heard it. Until it has
     /// missed `MISSES`, it stays listed as the last search that heard it;
@@ -230,6 +233,10 @@ impl Collected {
                 // An empty value may come as the bare key, which `ingest`
                 // stores as "".
                 group: txt.get("group").map(|g| g.to_ascii_lowercase()),
+                peer_port: txt
+                    .get("peer_port")
+                    .and_then(|p| p.parse::<u16>().ok())
+                    .filter(|&p| p != 0),
                 missed: 0,
                 ipv4: addrs(host, &self.ipv4)
                     .into_iter()
@@ -792,6 +799,7 @@ mod tests {
                 ipv4: vec![Ipv4Addr::new(192, 168, 1, 20)],
                 ipv6: vec!["2001:db8::20".parse().unwrap()],
                 group: None,
+                peer_port: None,
                 missed: 0,
             }]
         );
@@ -1020,6 +1028,7 @@ mod tests {
             ipv4: vec![],
             ipv6: vec![],
             group: None,
+            peer_port: None,
             missed: 0,
         }
     }
@@ -1096,6 +1105,32 @@ mod tests {
         );
         drop(listener);
         assert!(still_answering(&kept, &Ok(Some(vec![]))).await.is_empty());
+    }
+
+    /// The record's `peer_port` (ADR 0041): read when it names a port, and
+    /// absent from an older Pinna's record.
+    #[test]
+    fn the_record_names_the_port_of_the_groups_calls() {
+        let peer_port = |extra: Option<(&str, Option<&str>)>| {
+            let mut t = TXT::new();
+            for (k, v) in pinna_txt() {
+                t.add_attribute(k, Some(v.as_bytes())).unwrap();
+            }
+            if let Some((k, v)) = extra {
+                t.add_attribute(k, v.map(str::as_bytes)).unwrap();
+            }
+            let mut c = Collected::default();
+            c.ingest(&response(
+                vec![rr(SERVICE, ptr(INSTANCE)), rr(INSTANCE, srv(HOST, 6053))],
+                vec![rr(INSTANCE, RData::TXT(t)), rr(HOST, a([192, 168, 1, 20]))],
+                true,
+            ));
+            c.finish("").remove(0).peer_port
+        };
+        assert_eq!(peer_port(None), None, "an older Pinna's record");
+        assert_eq!(peer_port(Some(("peer_port", Some("6054")))), Some(6054));
+        assert_eq!(peer_port(Some(("peer_port", Some("0")))), None);
+        assert_eq!(peer_port(Some(("peer_port", Some("x")))), None);
     }
 
     #[test]

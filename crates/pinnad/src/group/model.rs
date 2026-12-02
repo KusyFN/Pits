@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use super::tls::KeyHash;
 use crate::satellites::mac_digits;
 use crate::tools::radio;
 
@@ -38,6 +39,10 @@ pub struct Member {
     /// Removed from the group. The entry stays, so the removal reaches the
     /// members that missed it.
     pub removed: bool,
+    /// SHA-256 of the member's TLS public key (ADR 0041). `None` until the
+    /// key is known: such an entry is only asked for its list, and pinned by
+    /// the answer. It travels with the entry that wins the merge.
+    pub key_hash: Option<KeyHash>,
 }
 
 /// The result of a merge.
@@ -221,6 +226,14 @@ mod tests {
             name: name.into(),
             version,
             removed,
+            key_hash: None,
+        }
+    }
+
+    fn hashed(mac: &str, version: u64, key: u8) -> Member {
+        Member {
+            key_hash: Some([key; 32]),
+            ..m(mac, "Kitchen", version, false)
         }
     }
 
@@ -315,6 +328,20 @@ mod tests {
         let merged = merge(&local, &[m(OWN, "Hall", 2, true)]);
         assert!(!own_removed(&merged.members, OWN));
         assert!(!merged.changed);
+    }
+
+    #[test]
+    fn the_winning_entry_brings_its_key_hash() {
+        // A pinned entry at a higher version replaces the unhashed one, and
+        // the other way round it is kept.
+        let unhashed = [m(B, "Kitchen", 1, false)];
+        let pinned = [hashed(B, 2, 7)];
+        assert_eq!(merge(&unhashed, &pinned).members, pinned);
+        assert_eq!(merge(&pinned, &unhashed).members, pinned);
+        assert!(!merge(&pinned, &unhashed).changed);
+        // At equal versions the hash of the local entry stays with it.
+        let local = [hashed(B, 2, 7)];
+        assert_eq!(merge(&local, &[m(B, "Kitchen", 2, false)]).members, local);
     }
 
     #[test]

@@ -43,6 +43,9 @@ pub enum CandidateState {
     /// A member of this group whose record says it is in no group, and
     /// that refused a call as not in this group.
     LeftTheGroup,
+    /// Its record names a group but no peer port: an older Pinna, which
+    /// can't be called over TLS. It is never called (ADR 0041).
+    UpdatePinna,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,12 +111,14 @@ pub fn view(
                 // Add, or one resolved kept (ADR 0021). Its refusal of a
                 // call makes it a candidate again.
                 _ if member && !answered_outside(&found.mac) => return None,
+                // Only a Pinna with its own TLS port can take part (ADR 0041).
+                Some(_) if found.peer_port.is_none() => CandidateState::UpdatePinna,
                 Some(id) if !id.is_empty() => CandidateState::InAnotherGroup,
                 _ if member => CandidateState::LeftTheGroup,
                 Some(_) => CandidateState::Addable,
                 None => CandidateState::OffOrOlder,
             };
-            let addable = found.group.as_deref() == Some("");
+            let addable = found.group.as_deref() == Some("") && found.peer_port.is_some();
             let name_refusal = addable
                 .then(|| check_name(members, own_mac, own_name, &found.mac, &found.friendly_name))
                 .and_then(Result::err)
@@ -151,6 +156,7 @@ mod tests {
 
     fn member(mac: &str, name: &str, removed: bool) -> Member {
         Member {
+            key_hash: None,
             mac: mac.into(),
             name: name.into(),
             version: 1,
@@ -171,6 +177,7 @@ mod tests {
             ipv4: vec!["192.168.1.20".parse().unwrap()],
             ipv6: Vec::new(),
             group: group.map(str::to_owned),
+            peer_port: Some(6054),
             missed: 0,
         }
     }
@@ -187,6 +194,7 @@ mod tests {
 
     fn in_group(members: Vec<Member>) -> Persisted {
         Persisted {
+            tls: None,
             on: true,
             control: true,
             answer_once: true,

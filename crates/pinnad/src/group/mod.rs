@@ -22,6 +22,8 @@ pub mod peer;
 pub mod persisted;
 pub mod runtime;
 pub mod seal;
+pub mod serve;
+pub mod tls;
 pub mod view;
 
 pub use persisted::{Joined, Persisted};

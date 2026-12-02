@@ -1,6 +1,8 @@
 //! `pinna.v1.PeerService` (ADR 0026): the calls other members of the group
-//! make, served on the dashboard's listener beside `DeviceService` and
-//! `AssistantService` (ADR 0005). Its callers are satellites, not browsers.
+//! make, served on the satellite's own TLS port (ADR 0041). Its callers are
+//! satellites, not browsers. A call's key is the one its TLS handshake
+//! showed: it must be the key the sender's entry in the member list holds,
+//! or the sender's entry, which has none yet, takes it from a valid tag.
 //!
 //! `Join` is the only unsigned call. Every other call is an envelope whose
 //! tag is checked before its body is read, and every answer is signed. A
@@ -40,10 +42,13 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::client::To;
 use super::envelope::{self, Parts, Rpc, Unopened};
+use super::exchange::unpinned;
 use super::model::same_mac;
 use super::persisted::Joined;
 use super::runtime::{Change, Group, from_wire, is_member, to_wire};
 use super::seal::{KEY_LEN, Key};
+use super::serve::PeerKey;
+use super::tls::KeyHash;
 use crate::auth::{self, Auth};
 use crate::mcp::McpServer;
 use crate::settings::Mode;
@@ -64,6 +69,7 @@ const JOINING: &str = "This satellite is joining a group. Try again in a moment.
 const JOIN_CLOSED: &str = "This satellite has a dashboard password. On its dashboard, open Satellite group and choose Allow adding to a group, then add it again.";
 const EMPTY: &str = "The message is empty.";
 const NOT_JSON: &str = "The call's arguments aren't JSON.";
+const NO_KEY_SHOWN: &str = "The call didn't show a TLS key.";
 
 /// Requests and messages are a member list at most: far below the default
 /// 4 MiB, and `Join` is open to anyone on the LAN.
@@ -254,11 +260,13 @@ impl PeerApi {
         }
     }
 
-    /// The group an envelope is for and its body, once its tag verifies.
+    /// The group an envelope is for and its body, once its tag verifies and
+    /// the key it was sent with is the sender's (ADR 0041).
     fn open<M: buffa::Message>(
         &self,
         rpc: Rpc,
         parts: Parts<'_>,
+        key: Option<KeyHash>,
     ) -> Result<(Joined, M), ConnectError> {
         let joined = self
             .group
@@ -266,12 +274,41 @@ impl PeerApi {
             .group()
             .joined
             .ok_or_else(|| ConnectError::failed_precondition(NOT_IN_THIS_GROUP))?;
-        match envelope::open(&joined, rpc.call(), parts) {
-            Ok(body) => Ok((joined, body)),
-            Err(Unopened::Group) => Err(ConnectError::failed_precondition(NOT_IN_THIS_GROUP)),
-            Err(Unopened::Tag) => Err(ConnectError::unauthenticated(BAD_TAG)),
-            Err(Unopened::Body) => Err(ConnectError::invalid_argument(BAD_BODY)),
+        let sender = parts.sender_mac.to_owned();
+        let (joined, body) = match envelope::open(&joined, rpc.call(), parts) {
+            Ok(body) => (joined, body),
+            Err(Unopened::Group) => {
+                return Err(ConnectError::failed_precondition(NOT_IN_THIS_GROUP));
+            }
+            Err(Unopened::Tag) => return Err(ConnectError::unauthenticated(BAD_TAG)),
+            Err(Unopened::Body) => return Err(ConnectError::invalid_argument(BAD_BODY)),
+        };
+        known_key(&joined, &sender, key)?;
+        Ok((joined, body))
+    }
+
+    /// Pins the key `key` to the caller `mac` when its entry has none yet:
+    /// its call's tag is valid, so the key is its own (ADR 0041). Returns the
+    /// group as it is now.
+    async fn pin_caller(&self, joined: Joined, mac: &str, key: Option<KeyHash>) -> Joined {
+        let Some(key) = key else { return joined };
+        if !unpinned(&joined, mac) {
+            return joined;
         }
+        if let Err(e) = self
+            .group
+            .merge(&joined.id, &[], &[], &[(mac.to_owned(), key)])
+            .await
+        {
+            tracing::info!("satellite group: pinning the key of {mac}: {e}");
+            return joined;
+        }
+        self.group
+            .service()
+            .group()
+            .joined
+            .filter(|now| now.id == joined.id)
+            .unwrap_or(joined)
     }
 
     /// An answer, signed as this satellite.
@@ -288,19 +325,23 @@ impl PeerApi {
         caller: &str,
         sender: &PeerSender,
         from: Option<SocketAddr>,
+        key: Option<KeyHash>,
     ) -> Result<Joined, ConnectError> {
         self.group.heard(caller, sender, from.map(|a| a.ip()));
+        let joined = self.pin_caller(joined, caller, key).await;
         if is_member(&joined, caller) {
             return Ok(joined);
         }
-        self.learn_caller(&joined, caller, sender, from).await?;
+        self.learn_caller(&joined, caller, sender, from, key)
+            .await?;
         // The merge brought the caller's entry, with its name.
         Ok(self.group.service().group().joined.unwrap_or(joined))
     }
 
     /// A caller this satellite doesn't list as a member may be a newcomer
     /// whose Add hasn't reached it: fetch the caller's list once, at the
-    /// address the call came from, and merge it. The fetch is a `GetGroup`,
+    /// address the call came from, on the peer port it named, pinned to the
+    /// key the call came with, and merge it. The fetch is a `GetGroup`,
     /// which never starts one of its own, so two newcomers calling each
     /// other don't loop.
     async fn learn_caller(
@@ -309,14 +350,24 @@ impl PeerApi {
         caller: &str,
         sender: &PeerSender,
         from: Option<SocketAddr>,
+        key: Option<KeyHash>,
     ) -> Result<(), ConnectError> {
-        let port = u16::try_from(sender.web_port).ok().filter(|p| *p != 0);
-        if let (Some(from), Some(port)) = (from, port) {
+        let port = u16::try_from(sender.peer_port).ok().filter(|p| *p != 0);
+        if let (Some(from), Some(port), Some(key)) = (from, port, key) {
             let to = To::at(SocketAddr::new(from.ip().to_canonical(), port));
             let limit = self.group.limits().exchange;
-            match self.group.get_group(&to, joined, caller, limit).await {
-                Ok(list) => {
-                    if let Err(e) = self.group.merge(&joined.id, &list, &[]).await {
+            match self
+                .group
+                .get_group(&to, joined, caller, Some(key), limit)
+                .await
+            {
+                Ok((list, seen)) => {
+                    let pins = if unpinned(joined, caller) {
+                        vec![(caller.to_owned(), seen)]
+                    } else {
+                        Vec::new()
+                    };
+                    if let Err(e) = self.group.merge(&joined.id, &list, &[], &pins).await {
                         tracing::info!("satellite group: merging the list of {caller}: {e}");
                     }
                 }
@@ -333,9 +384,36 @@ impl PeerApi {
     }
 }
 
-/// The routes, for the dashboard listener. Never on the loopback API.
+/// The routes, for the satellite's TLS listener (ADR 0041). Never on the
+/// dashboard's listener, nor on the loopback API.
 pub fn router(api: Arc<PeerApi>) -> Router {
     Router::new().add_service(api)
+}
+
+/// The key a call arrived with: the one its TLS handshake showed, which the
+/// listener sets on the request (ADR 0041).
+pub fn caller_key(ctx: &RequestContext) -> Option<KeyHash> {
+    ctx.extensions().get::<PeerKey>().map(|key| key.0)
+}
+
+/// Refuses a call whose key isn't the one `mac`'s entry in `group` holds.
+/// An entry without a key, and a call without one, pass: the key is pinned
+/// by the call instead (ADR 0041). The refusal is unsigned, and never makes
+/// the sender forget the group.
+fn known_key(group: &Joined, mac: &str, key: Option<KeyHash>) -> Result<(), ConnectError> {
+    let pinned = group
+        .members
+        .iter()
+        .find(|m| same_mac(&m.mac, mac))
+        .and_then(|m| m.key_hash);
+    match (pinned, key) {
+        (Some(pinned), Some(key)) if pinned == key => Ok(()),
+        (Some(_), _) => Err(ConnectError::unauthenticated(format!(
+            "This satellite doesn't know that key for {}.",
+            name_in(group, mac)
+        ))),
+        (None, _) => Ok(()),
+    }
 }
 
 /// The limits for the listener's PeerService routes.
@@ -374,12 +452,15 @@ fn sender_of(field: Option<&PeerSender>) -> PeerSender {
 impl PeerService for PeerApi {
     async fn join(
         &self,
-        _ctx: RequestContext,
+        ctx: RequestContext,
         request: ServiceRequest<'_, PeerJoinRequest>,
     ) -> ServiceResult<PeerJoinResponse> {
         if !self.join_allowed() {
             return Err(ConnectError::failed_precondition(JOIN_CLOSED));
         }
+        // The adding satellite's key is the one its handshake showed (ADR 0041).
+        let adder_key =
+            caller_key(&ctx).ok_or_else(|| ConnectError::unauthenticated(NO_KEY_SHOWN))?;
         // A satellite adding another one refuses to be added itself: two
         // that add each other at once both fail, and try again.
         let _joining = self.group.begin(Change::Joining).map_err(|busy| {
@@ -394,10 +475,26 @@ impl PeerService for PeerApi {
             .as_slice()
             .try_into()
             .map_err(|_| ConnectError::invalid_argument(BAD_KEY))?;
+        let own_key = self.group.identity().map(|identity| identity.key_hash());
+        let members = request
+            .members
+            .iter()
+            .map(from_wire)
+            .map(|mut member| {
+                // The adder's entry holds the key it showed; this satellite's
+                // entry holds its own (ADR 0041). The others' come from the list.
+                if same_mac(&member.mac, &request.sender_mac) {
+                    member.key_hash = Some(adder_key);
+                } else if same_mac(&member.mac, self.group.own_mac()) {
+                    member.key_hash = own_key.or(member.key_hash);
+                }
+                member
+            })
+            .collect();
         let group = Joined {
             id: request.group_id,
             key: Key::new(key),
-            members: request.members.iter().map(from_wire).collect(),
+            members,
         };
         let own = self
             .group
@@ -426,13 +523,15 @@ impl PeerService for PeerApi {
         };
         // A valid tag is enough, even from a satellite this one doesn't
         // know: a removed member learns of its removal this way.
-        let (joined, hello): (_, PeerHello) = self.open(Rpc::GetGroup, parts)?;
+        let key = caller_key(&ctx);
+        let (joined, hello): (_, PeerHello) = self.open(Rpc::GetGroup, parts, key)?;
         let from = ctx.peer_addr().map(|a| a.ip());
         self.group.heard(
             request.sender_mac,
             &sender_of(hello.sender.as_option()),
             from,
         );
+        let joined = self.pin_caller(joined, request.sender_mac, key).await;
         let list = PeerMemberList {
             sender: MessageField::some(self.group.sender()),
             members: joined.members.iter().map(to_wire).collect(),
@@ -452,17 +551,19 @@ impl PeerService for PeerApi {
             body: request.body,
             tag: request.tag,
         };
-        let (joined, list): (_, PeerMemberList) = self.open(Rpc::PutGroup, parts)?;
+        let key = caller_key(&ctx);
+        let (joined, list): (_, PeerMemberList) = self.open(Rpc::PutGroup, parts, key)?;
         let caller = request.sender_mac.to_owned();
         let sender = &sender_of(list.sender.as_option());
         self.group
             .heard(&caller, sender, ctx.peer_addr().map(|a| a.ip()));
+        let joined = self.pin_caller(joined, &caller, key).await;
         if !is_member(&joined, &caller) {
-            self.learn_caller(&joined, &caller, sender, ctx.peer_addr())
+            self.learn_caller(&joined, &caller, sender, ctx.peer_addr(), key)
                 .await?;
         }
         let members: Vec<_> = list.members.iter().map(from_wire).collect();
-        match self.group.merge(&joined.id, &members, &[]).await {
+        match self.group.merge(&joined.id, &members, &[], &[]).await {
             Ok(_) => {}
             Err(Refusal::Conflict(_)) => {
                 return Err(ConnectError::failed_precondition(NOT_IN_THIS_GROUP));
@@ -487,11 +588,12 @@ impl PeerService for PeerApi {
             body: request.body,
             tag: request.tag,
         };
-        let (joined, message): (_, PeerMessage) = self.open(Rpc::Deliver, parts)?;
+        let key = caller_key(&ctx);
+        let (joined, message): (_, PeerMessage) = self.open(Rpc::Deliver, parts, key)?;
         let caller = request.sender_mac.to_owned();
         let sender = &sender_of(message.sender.as_option());
         let joined = self
-            .verified_member(joined, &caller, sender, ctx.peer_addr())
+            .verified_member(joined, &caller, sender, ctx.peer_addr(), key)
             .await?;
         let from = name_in(&joined, &caller);
         let taken = self.take(&from, sender, &message.text).await;
@@ -530,11 +632,12 @@ impl PeerService for PeerApi {
             body: request.body,
             tag: request.tag,
         };
-        let (joined, call): (_, PeerToolCall) = self.open(Rpc::Call, parts)?;
+        let key = caller_key(&ctx);
+        let (joined, call): (_, PeerToolCall) = self.open(Rpc::Call, parts, key)?;
         let caller = request.sender_mac.to_owned();
         let sender = &sender_of(call.sender.as_option());
         let joined = self
-            .verified_member(joined, &caller, sender, ctx.peer_addr())
+            .verified_member(joined, &caller, sender, ctx.peer_addr(), key)
             .await?;
         let from = name_in(&joined, &caller);
         let left = self.group.limits().run.saturating_sub(started.elapsed());

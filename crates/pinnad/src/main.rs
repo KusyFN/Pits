@@ -895,6 +895,7 @@ async fn main() -> Result<()> {
     // a group doesn't rewrite it, and restart resolved, on every boot
     // (ADR 0026). The Brain republishes it when the group changes.
     dc.group = assistant.live().borrow().group.record();
+    dc.peer_port = Some(cfg.group.peer_port);
     if cfg.esphome.mdns {
         if let Err(e) = identity::publish_mdns(&dc) {
             tracing::warn!("mDNS: {e:#}");
@@ -1199,6 +1200,7 @@ async fn main() -> Result<()> {
         assistant.clone(),
         &dc_mac,
         web_port,
+        cfg.group.peer_port,
         status_rx.clone(),
         satellites_rx.clone(),
         group::Limits::default(),
@@ -1336,11 +1338,13 @@ async fn main() -> Result<()> {
             .with_brain(in_tx.clone())
             .with_tools(mcp_server.clone()),
     );
+    // The satellite group's calls are served on their own TLS port while the
+    // switch is on (ADR 0041).
+    group::serve::follow(group.clone(), peer_api.clone(), cfg.group.peer_port);
     match web::start(
         device_api,
         assistant_api,
         people_api,
-        peer_api,
         &cfg.web,
         virt,
         mcp_server,

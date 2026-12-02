@@ -24,6 +24,10 @@ pub struct SecretsFile {
     pub mcp: BTreeMap<String, McpFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupKeyFile>,
+    /// The satellite's TLS key for its group (ADR 0041). It stays when the
+    /// satellite leaves a group, so the key hash it was known by is kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tls: Option<TlsKeyFile>,
     /// The dashboard password and tokens (ADR 0029). An image from before it
     /// keeps the table in `extra` and doesn't check it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,6 +121,23 @@ pub struct GroupKeyFile {
     pub key: String,
     #[serde(flatten)]
     pub extra: toml::Table,
+}
+
+/// The satellite's TLS key as `secrets.toml` holds it: PKCS#8, in standard
+/// base64.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TlsKeyFile {
+    pub key: String,
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+impl fmt::Debug for TlsKeyFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TlsKeyFile")
+            .field("key", &"<redacted>")
+            .finish_non_exhaustive()
+    }
 }
 
 /// The dashboard's credentials as `secrets.toml` holds them (ADR 0029). Binary
@@ -247,6 +268,7 @@ pub struct Secrets {
     connections: BTreeMap<String, Connection>,
     mcp: BTreeMap<String, Mcp>,
     group: Option<GroupKey>,
+    tls: Option<Secret>,
     dashboard: Option<DashboardFile>,
     extra: toml::Table,
 }
@@ -350,6 +372,15 @@ impl Secrets {
         self.group = None;
     }
 
+    /// The satellite's TLS key (ADR 0041), kept whatever the group is.
+    pub fn tls_key(&self) -> Option<&Secret> {
+        self.tls.as_ref()
+    }
+
+    pub fn set_tls_key(&mut self, key: Secret) {
+        self.tls = Some(key);
+    }
+
     /// The dashboard's credentials (ADR 0029), if any are stored.
     pub fn dashboard(&self) -> Option<&DashboardFile> {
         self.dashboard.as_ref()
@@ -371,6 +402,7 @@ impl fmt::Debug for Secrets {
             .field("connections", &self.connections.len())
             .field("mcp", &self.mcp.len())
             .field("group", &self.group.as_ref().map(|g| &g.id))
+            .field("tls", &self.tls.is_some())
             .field("dashboard", &self.dashboard)
             .finish_non_exhaustive()
     }
@@ -416,6 +448,7 @@ impl From<SecretsFile> for Secrets {
                 key: Secret::new(group.key),
                 extra: group.extra,
             }),
+            tls: file.tls.map(|tls| Secret::new(tls.key)),
             dashboard: file.dashboard,
             extra: file.extra,
         }
@@ -457,6 +490,10 @@ impl From<&Secrets> for SecretsFile {
                 id: group.id.clone(),
                 key: group.key.expose().to_owned(),
                 extra: group.extra.clone(),
+            }),
+            tls: secrets.tls.as_ref().map(|key| TlsKeyFile {
+                key: key.expose().to_owned(),
+                extra: toml::Table::new(),
             }),
             dashboard: secrets.dashboard.clone(),
             extra: secrets.extra.clone(),

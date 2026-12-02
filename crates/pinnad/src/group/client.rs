@@ -1,5 +1,5 @@
-//! Calls to another member's `PeerService` (ADR 0026), on its dashboard's
-//! listener, by IP address.
+//! Calls to another member's `PeerService` (ADR 0026), on its own TLS port
+//! (ADR 0041), by IP address.
 //!
 //! A member is called at the addresses the search heard (ADR 0021): the
 //! first IPv4 address, then the first IPv6 address, each with its own
@@ -7,21 +7,36 @@
 //! the address that call came from instead. Every answer but `Join`'s is
 //! signed, and one whose tag doesn't verify counts as no answer: it never
 //! makes a satellite forget the group.
+//!
+//! Each call opens its own connection: TCP, then TLS 1.3 with this
+//! satellite's key, pinned to the member's key hash from the member list
+//! (or, for `Join`, recording the key the member shows). A handshake that
+//! doesn't show the pinned key is no answer, as an unreachable member is.
 
 use std::future::Future;
+use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use buffa::Message;
-use connectrpc::client::{CallOptions, ClientConfig, HttpClient};
+use connectrpc::client::{BoxFuture, CallOptions, ClientBody, ClientConfig, ClientTransport};
 use connectrpc::{ConnectError, ErrorCode};
+use hyper::body::Incoming;
+use hyper::header::HOST;
+use hyper::{Request, Response};
+use hyper_util::rt::TokioIo;
 use pinna_api::{PeerEnvelope, PeerJoinRequest, PeerJoinResponse, PeerServiceClient};
 use pinna_http::{NetError, trace};
-use tokio::time::Instant;
+use rustls::pki_types::ServerName;
+use tokio::net::TcpStream;
+use tokio::time::{Instant, timeout};
+use tokio_rustls::TlsConnector;
 
 use super::envelope::{self, Rpc};
 use super::model::same_mac;
 use super::persisted::Joined;
+use super::tls::{Identity, KeyHash, Seen};
 use crate::satellites::Found;
 
 /// Where a member is called.
@@ -33,15 +48,22 @@ pub struct To {
 
 impl To {
     /// At the addresses the search heard: its first IPv4 address, then its
-    /// first IPv6 address, on its dashboard's port.
+    /// first IPv6 address, on the port its record and its calls name. A
+    /// satellite that names no port runs an older Pinna, which is never
+    /// called (ADR 0041): there are no addresses.
     pub fn heard(found: &Found) -> Self {
+        let Some(port) = found.peer_port else {
+            return Self {
+                addresses: Vec::new(),
+            };
+        };
         let v4 = found.ipv4.first().map(|ip| IpAddr::V4(*ip));
         let v6 = found.ipv6.first().map(|ip| IpAddr::V6(*ip));
         Self {
             addresses: v4
                 .into_iter()
                 .chain(v6)
-                .map(|ip| SocketAddr::new(ip, found.web_port))
+                .map(|ip| SocketAddr::new(ip, port))
                 .collect(),
         }
     }
@@ -57,7 +79,8 @@ impl To {
 /// Why a call brought no usable answer.
 #[derive(Debug)]
 pub enum Failed {
-    /// Nothing answered in time, or nothing could be reached.
+    /// Nothing answered in time, or nothing could be reached: or the member
+    /// showed a key other than the one pinned.
     Unreachable(ConnectError),
     /// An answer came, but its tag, group or sender is wrong. It counts as
     /// no answer.
@@ -85,32 +108,30 @@ impl std::fmt::Display for Failed {
     }
 }
 
-/// The client every call to another member goes through. Cheap to share:
-/// its connections are pooled.
-#[derive(Clone)]
+/// The client every call to another member goes through. It holds only the
+/// connect limit: each call makes its own connection (ADR 0041).
+#[derive(Clone, Copy)]
 pub struct Client {
-    http: HttpClient,
+    connect: Duration,
 }
 
 impl Client {
     /// A client that gives each address `connect` to accept a connection.
     pub fn new(connect: Duration) -> Self {
-        Self {
-            http: HttpClient::builder()
-                .tcp_connect_timeout(connect)
-                .establishment_timeout(connect)
-                .plaintext(),
-        }
+        Self { connect }
     }
 
-    /// Add the satellite at `to` to a group. The only unsigned call.
+    /// Add the satellite at `to` to a group. The only unsigned call. The
+    /// key the member shows is recorded and returned with its answer, so
+    /// the adding satellite can pin it (trust on first use).
     pub async fn join(
         &self,
         to: &To,
+        identity: &Identity,
         request: PeerJoinRequest,
         deadline: Duration,
-    ) -> Result<PeerJoinResponse, Failed> {
-        self.reach(to, "Join", deadline, |client, options| {
+    ) -> Result<(PeerJoinResponse, KeyHash), Failed> {
+        self.reach(to, identity, None, "Join", deadline, |client, options| {
             let request = request.clone();
             async move {
                 let answer = client.join_with_options(request, options).await?;
@@ -122,50 +143,68 @@ impl Client {
 
     /// Call `rpc` on the member `peer_mac` at `to` with `body`, signed with
     /// `group`'s key as this satellite (`own_mac`), and open its signed
-    /// answer.
+    /// answer. The connection is pinned to `expect`; without it, only
+    /// `GetGroup` is sent, and its answer pins the key it showed.
     #[expect(clippy::too_many_arguments, reason = "each is one part of the call")]
     pub async fn signed<Req: Message, Resp: Message>(
         &self,
         to: &To,
+        identity: &Identity,
+        expect: Option<KeyHash>,
         rpc: Rpc,
         group: &Joined,
         own_mac: &str,
         peer_mac: &str,
         body: &Req,
         deadline: Duration,
-    ) -> Result<Resp, Failed> {
+    ) -> Result<(Resp, KeyHash), Failed> {
+        if expect.is_none() && rpc != Rpc::GetGroup {
+            return Err(Failed::Unreachable(ConnectError::unavailable(
+                "Its TLS key isn't known yet, so nothing but its list is asked for.",
+            )));
+        }
         let call = envelope::seal(group, own_mac, rpc.call(), body);
-        let answer = self
-            .reach(to, rpc.name(), deadline, |client, options| {
-                let call = call.clone();
-                async move {
-                    let answer = match rpc {
-                        Rpc::GetGroup => client.get_group_with_options(call, options).await,
-                        Rpc::PutGroup => client.put_group_with_options(call, options).await,
-                        Rpc::Deliver => client.deliver_with_options(call, options).await,
-                        Rpc::Call => client.call_with_options(call, options).await,
-                    }?;
-                    Ok(answer.into_view().to_owned_message())
-                }
-            })
+        let (answer, key) = self
+            .reach(
+                to,
+                identity,
+                expect,
+                rpc.name(),
+                deadline,
+                |client, options| {
+                    let call = call.clone();
+                    async move {
+                        let answer = match rpc {
+                            Rpc::GetGroup => client.get_group_with_options(call, options).await,
+                            Rpc::PutGroup => client.put_group_with_options(call, options).await,
+                            Rpc::Deliver => client.deliver_with_options(call, options).await,
+                            Rpc::Call => client.call_with_options(call, options).await,
+                        }?;
+                        Ok(answer.into_view().to_owned_message())
+                    }
+                },
+            )
             .await?;
-        open_answer(group, rpc, peer_mac, &answer)
+        open_answer(group, rpc, peer_mac, &answer).map(|body| (body, key))
     }
 
     /// Run `call` against each of `to`'s addresses in turn, until one is
-    /// reached, all within `deadline`. Only a failure to connect moves on to
-    /// the next address: an answer, even a refusal, is the member's. With no
-    /// address to try, nothing answered. Each address tried is a request for
-    /// the debugging timeline, named `name`; no body is recorded.
+    /// reached, all within `deadline`. Only a failure to connect or to
+    /// handshake moves on to the next address: an answer, even a refusal, is
+    /// the member's. With no address to try, nothing answered. Returns the
+    /// answer and the key the member showed. Each address tried is a request
+    /// for the debugging timeline, named `name`; no body is recorded.
     async fn reach<T, F, Fut>(
         &self,
         to: &To,
+        identity: &Identity,
+        expect: Option<KeyHash>,
         name: &str,
         deadline: Duration,
         call: F,
-    ) -> Result<T, Failed>
+    ) -> Result<(T, KeyHash), Failed>
     where
-        F: Fn(PeerServiceClient<HttpClient>, CallOptions) -> Fut,
+        F: Fn(PeerServiceClient<Transport>, CallOptions) -> Fut,
         Fut: Future<Output = Result<T, ConnectError>>,
     {
         let started = Instant::now();
@@ -175,13 +214,19 @@ impl Client {
             if left.is_zero() {
                 break;
             }
-            let uri = format!("http://{address}").parse().map_err(|e| {
-                Failed::Unreachable(ConnectError::internal(format!("calling {address}: {e}")))
-            })?;
-            let client = PeerServiceClient::new(self.http.clone(), ClientConfig::new(uri));
+            let (transport, seen) = Transport::new(*address, self.connect, identity, expect)
+                .map_err(|e| {
+                    Failed::Unreachable(ConnectError::internal(format!("calling {address}: {e:#}")))
+                })?;
+            let client = PeerServiceClient::new(
+                transport,
+                ClientConfig::new(format!("http://{address}").parse().map_err(|e| {
+                    Failed::Unreachable(ConnectError::internal(format!("calling {address}: {e}")))
+                })?),
+            );
             let options = CallOptions::default().with_timeout(left);
-            let trace = trace::start(trace::Kind::Peer, name, &format!("http://{address}"));
-            match tokio::time::timeout(left, call(client, options)).await {
+            let trace = trace::start(trace::Kind::Peer, name, &format!("https://{address}"));
+            match timeout(left, call(client, options)).await {
                 Err(_) => {
                     if let Some(trace) = trace {
                         trace.end(trace::Outcome::Failed(NetError::Timeout));
@@ -206,7 +251,15 @@ impl Client {
                         trace.response(status);
                         trace.end(trace::Outcome::Done);
                     }
-                    return done.map_err(classify);
+                    return match done {
+                        Ok(answer) => match seen.get() {
+                            Some(key) => Ok((answer, key)),
+                            None => Err(Failed::Unreachable(ConnectError::unavailable(
+                                "The member's key wasn't seen.",
+                            ))),
+                        },
+                        Err(e) => Err(classify(e)),
+                    };
                 }
             }
         }
@@ -216,10 +269,87 @@ impl Client {
     }
 }
 
+/// One call's connection to a member: a new TCP connection to `address`,
+/// TLS 1.3 with `tls`, then one HTTP/1.1 request on it. Its connect limit
+/// covers the TCP connection only. The key the member showed
+/// is recorded in the [`Seen`] that `tls` was made with.
+#[derive(Clone)]
+pub struct Transport {
+    address: SocketAddr,
+    connect: Duration,
+    tls: Arc<rustls::ClientConfig>,
+}
+
+impl Transport {
+    /// A connection to `address`, presenting `identity`, pinned to `expect`
+    /// or, without it, recording the key the peer shows in the returned
+    /// [`Seen`].
+    pub fn new(
+        address: SocketAddr,
+        connect: Duration,
+        identity: &Identity,
+        expect: Option<KeyHash>,
+    ) -> anyhow::Result<(Self, Seen)> {
+        let (tls, seen) = identity.client_config(expect)?;
+        Ok((
+            Self {
+                address,
+                connect,
+                tls,
+            },
+            seen,
+        ))
+    }
+}
+
+impl ClientTransport for Transport {
+    type ResponseBody = Incoming;
+    type Error = io::Error;
+
+    fn send(
+        &self,
+        request: Request<ClientBody>,
+    ) -> BoxFuture<'static, Result<Response<Incoming>, io::Error>> {
+        let transport = self.clone();
+        Box::pin(async move { transport.exchange(request).await })
+    }
+}
+
+impl Transport {
+    async fn exchange(self, mut request: Request<ClientBody>) -> io::Result<Response<Incoming>> {
+        let limit = |what: &str| io::Error::new(io::ErrorKind::TimedOut, what.to_owned());
+        let tcp = timeout(self.connect, TcpStream::connect(self.address))
+            .await
+            .map_err(|_| limit("connecting timed out"))??;
+        let name = ServerName::from(self.address.ip());
+        // The handshake runs under the call's deadline, as the answer does.
+        let tls = TlsConnector::from(self.tls.clone())
+            .connect(name, tcp)
+            .await?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+            .await
+            .map_err(io::Error::other)?;
+        tokio::spawn(async move {
+            // Ends with the response's body, once `sender` is dropped.
+            let _ = connection.await;
+        });
+        let path = request
+            .uri()
+            .path_and_query()
+            .map_or_else(|| "/".to_owned(), |p| p.as_str().to_owned());
+        *request.uri_mut() = path.parse().map_err(io::Error::other)?;
+        request.headers_mut().insert(
+            HOST,
+            self.address.to_string().parse().map_err(io::Error::other)?,
+        );
+        sender.send_request(request).await.map_err(io::Error::other)
+    }
+}
+
 /// Whether the call got as far as the member: anything but a transport
-/// failure (refused, no route, the connect limit), which the client reports
-/// as `unavailable` with its cause attached. A member's own `unavailable`
-/// arrives without one.
+/// failure (refused, no route, the connect limit, a handshake that doesn't
+/// show the pinned key), which the client reports as `unavailable` with its
+/// cause attached. A member's own `unavailable` arrives without one.
 fn connected(e: &ConnectError) -> bool {
     !(e.code == ErrorCode::Unavailable && e.source_arc().is_some())
 }
@@ -309,6 +439,7 @@ mod tests {
             mac: PEER.into(),
             version: String::new(),
             web_port: 8080,
+            peer_port: Some(9001),
             url: String::new(),
             ipv4: vec![
                 "192.168.1.20".parse().unwrap(),
@@ -321,42 +452,9 @@ mod tests {
         assert_eq!(
             To::heard(&found).addresses,
             [
-                "192.168.1.20:8080".parse::<SocketAddr>().unwrap(),
-                "[fd00::20]:8080".parse().unwrap()
+                "192.168.1.20:9001".parse::<SocketAddr>().unwrap(),
+                "[fd00::20]:9001".parse().unwrap()
             ]
         );
-    }
-
-    #[tokio::test]
-    async fn an_address_that_refuses_the_connection_falls_back_to_the_next() {
-        // Nothing listens on the first port; the second answers with a
-        // refusal, which is the member's own and ends the call.
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let closed_at = closed.local_addr().unwrap();
-        drop(closed);
-        let server = connectrpc::Server::bind("127.0.0.1:0").await.unwrap();
-        let open_at = server.local_addr().unwrap();
-        tokio::spawn(server.serve(connectrpc::Router::new()));
-        let client = Client::new(Duration::from_millis(300));
-        let to = To {
-            addresses: vec![closed_at, open_at],
-        };
-        let failed = client
-            .join(&to, PeerJoinRequest::default(), Duration::from_secs(3))
-            .await
-            .unwrap_err();
-        assert!(
-            matches!(&failed, Failed::Refused(e) if e.code == ErrorCode::Unimplemented),
-            "{failed}"
-        );
-        // Only the closed one, or no address at all: nothing answers.
-        for addresses in [vec![closed_at], Vec::new()] {
-            let to = To { addresses };
-            let failed = client
-                .join(&to, PeerJoinRequest::default(), Duration::from_secs(3))
-                .await
-                .unwrap_err();
-            assert!(matches!(failed, Failed::Unreachable(_)), "{failed}");
-        }
     }
 }

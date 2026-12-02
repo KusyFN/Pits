@@ -26,7 +26,6 @@ use crate::api::{self, DeviceApi};
 use crate::assistant_api::{self, AssistantApi};
 use crate::auth::{self, Auth};
 use crate::config::Web;
-use crate::group::peer::{self, PeerApi};
 use crate::mcp::{self, McpServer};
 use crate::metrics::{self, Counters};
 use crate::people_api::{self, PeopleApi};
@@ -115,12 +114,8 @@ fn normalise(name: &str) -> String {
     name.trim().trim_end_matches('.').to_ascii_lowercase()
 }
 
-/// Where the satellite group's calls between satellites arrive (ADR 0026).
-const PEER_ROUTES: &str = "/pinna.v1.PeerService/";
-
 /// The routes: Connect procedures under `/pinna.v1.DeviceService/`,
-/// `/pinna.v1.AssistantService/`, `/pinna.v1.PeopleService/` and
-/// `/pinna.v1.PeerService/`, `/metrics`
+/// `/pinna.v1.AssistantService/` and `/pinna.v1.PeopleService/`, `/metrics`
 /// (ADR 0020), the virtual Echo Dot's socket in the development VM
 /// (ADR 0014), Pinna's MCP server (ADR 0017), `/auth/login` and
 /// `/auth/logout` (ADR 0029), the dashboard's files for everything else.
@@ -129,7 +124,6 @@ pub fn app(
     api: Arc<DeviceApi>,
     assistant: Arc<AssistantApi>,
     people: Arc<PeopleApi>,
-    peer: Arc<PeerApi>,
     root: &Path,
     hosts: Hosts,
     virt: Option<Arc<VirtualDevice>>,
@@ -156,12 +150,6 @@ pub fn app(
         .route_service(
             auth::layer::PEOPLE_ROUTE,
             people_api::router(people).into_axum_service(),
-        )
-        .route_service(
-            auth::layer::PEER_ROUTE,
-            peer::router(peer)
-                .into_axum_service()
-                .with_limits(peer::limits()),
         )
         .route(mcp::ROUTE, mcp::route(mcp, hosts.clone()))
         .route(
@@ -218,9 +206,7 @@ impl
 async fn connection(State(api): State<Arc<DeviceApi>>, mut req: Request, next: Next) -> Response {
     if let Some(ConnectInfo(c)) = req.extensions().get::<ConnectInfo<Conn>>().copied() {
         req.extensions_mut().insert(connectrpc::PeerAddr(c.peer));
-        if let Some(local) = c.local
-            && !req.uri().path().starts_with(PEER_ROUTES)
-        {
+        if let Some(local) = c.local {
             api.reached(local.ip());
         }
     }
@@ -355,7 +341,6 @@ pub async fn start(
     api: Arc<DeviceApi>,
     assistant: Arc<AssistantApi>,
     people: Arc<PeopleApi>,
-    peer: Arc<PeerApi>,
     cfg: &Web,
     virt: Option<Arc<VirtualDevice>>,
     mcp: Arc<McpServer>,
@@ -387,7 +372,6 @@ pub async fn start(
         api,
         assistant,
         people,
-        peer,
         &cfg.root,
         hosts,
         virt,
@@ -538,8 +522,7 @@ mod tests {
             last_boot: boot::LastBoot::cold(),
             key_from_image: false,
         };
-        let (assistant, people, peer, mcp, auth) =
-            assistant(&dir, status_rx.clone(), in_tx.clone());
+        let (assistant, people, mcp, auth) = assistant(&dir, status_rx.clone(), in_tx.clone());
         let mut api = DeviceApi::new(info, status_rx, in_tx)
             .with_auth(auth.clone())
             .with_timeline(Arc::new(crate::timeline::Timeline::new(mpsc::channel(8).0)));
@@ -552,7 +535,6 @@ mod tests {
                 api,
                 assistant,
                 people,
-                peer,
                 &dir,
                 hosts(),
                 None,
@@ -573,13 +555,7 @@ mod tests {
         dir: &Path,
         status: watch::Receiver<Snapshot>,
         inputs: mpsc::Sender<crate::voice::Input>,
-    ) -> (
-        Arc<AssistantApi>,
-        Arc<PeopleApi>,
-        Arc<PeerApi>,
-        Arc<McpServer>,
-        Arc<Auth>,
-    ) {
+    ) -> (Arc<AssistantApi>, Arc<PeopleApi>, Arc<McpServer>, Arc<Auth>) {
         let service = Service::load(Paths::beside(&dir.join("settings.toml")), status.clone());
         let mcp = McpServer::new(
             service.clone(),
@@ -588,14 +564,6 @@ mod tests {
             crate::tools::ToolKit::new(Counters::default()),
             "0.1.0",
         );
-        let group = crate::group::Group::new(
-            service.clone(),
-            "02:00:00:aa:bb:cc",
-            80,
-            status,
-            watch::channel(crate::satellites::Seen::default()).1,
-            crate::group::Limits::default(),
-        );
         let auth = Auth::new(service.clone(), "02:00:00:aa:bb:cc", inputs.clone());
         (
             Arc::new(AssistantApi::new(service, inputs)),
@@ -603,7 +571,6 @@ mod tests {
                 &crate::people::Paths::beside(&dir.join("settings.toml")),
                 "/nonexistent/speaker.onnx".into(),
             ))),
-            Arc::new(PeerApi::new(Arc::new(group))),
             Arc::new(mcp),
             auth,
         )
@@ -939,36 +906,25 @@ mod tests {
         );
     }
 
+    /// The satellite group's calls go to their own TLS port (ADR 0041): the
+    /// dashboard doesn't answer `PeerService` at all.
     #[tokio::test]
-    async fn other_satellites_reach_the_peer_service_by_ip_address_only() {
+    async fn the_dashboard_serves_no_peer_service() {
         let f = fixture("peer-service", false);
-        let call = |host| {
-            call(
-                host,
-                "PeerService/GetGroup",
-                "application/json",
-                b"{}".to_vec(),
-            )
-        };
-        // This satellite is in no group: the call arrives and is refused.
-        for host in ["192.168.1.5", "[fd00::5]:80"] {
-            let (status, _, body) = send(&f, call(host)).await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{host}: {body}");
-            assert!(body.contains("failed_precondition"), "{body}");
-            assert!(
-                body.contains(crate::group::peer::NOT_IN_THIS_GROUP),
-                "{body}"
-            );
-        }
-        assert_eq!(
-            send(&f, call("evil.example")).await.0,
-            StatusCode::MISDIRECTED_REQUEST
+        let req = call(
+            "192.168.1.5",
+            "PeerService/GetGroup",
+            "application/json",
+            b"{}".to_vec(),
+        );
+        let (status, _, body) = send(&f, req).await;
+        assert_ne!(status, StatusCode::OK, "{body}");
+        assert!(
+            !body.contains(crate::group::peer::NOT_IN_THIS_GROUP),
+            "{body}"
         );
     }
 
-    /// During a Wi-Fi trial (ADR 0008), only the owner opening the dashboard
-    /// on the new network keeps it: a call from another satellite of the
-    /// group doesn't (ADR 0026).
     #[tokio::test]
     async fn a_satellites_call_does_not_keep_a_wifi_trial() {
         use crate::wifi::fake::{Fake, Outcome};
@@ -1016,12 +972,6 @@ mod tests {
             req
         };
         let saved = || fake.log().iter().any(|c| c == "SAVE_CONFIG");
-
-        for procedure in ["PeerService/GetGroup", "PeerService/Join"] {
-            send(&f, at_the_new_address(procedure)).await;
-        }
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        assert!(!saved(), "a satellite's call kept the trial");
 
         send(&f, at_the_new_address("DeviceService/GetStatus")).await;
         for _ in 0..100 {
@@ -1101,7 +1051,7 @@ mod tests {
             key_from_image: false,
         };
         let api = Arc::new(DeviceApi::new(info, rx.clone(), tx.clone()));
-        let (assistant, people, peer, mcp, auth) = assistant(&f.dir, rx, tx.clone());
+        let (assistant, people, mcp, auth) = assistant(&f.dir, rx, tx.clone());
         let cfg = Web {
             listen: String::new(),
             root: f.dir.clone(),
@@ -1113,7 +1063,6 @@ mod tests {
                 api.clone(),
                 assistant.clone(),
                 people.clone(),
-                peer.clone(),
                 &cfg,
                 None,
                 mcp.clone(),
@@ -1130,11 +1079,9 @@ mod tests {
             ..cfg
         };
         assert!(
-            start(
-                api, assistant, people, peer, &cfg, None, mcp, &counters, auth
-            )
-            .await
-            .is_err()
+            start(api, assistant, people, &cfg, None, mcp, &counters, auth)
+                .await
+                .is_err()
         );
     }
 }

@@ -16,6 +16,7 @@ pub struct Config {
     pub update: Update,
     pub sendspin: Sendspin,
     pub arbitration: Arbitration,
+    pub group: GroupListen,
     pub dev: Dev,
 }
 
@@ -166,6 +167,23 @@ impl Default for Arbitration {
         Self {
             port: crate::group::claim::PORT,
             window_ms: crate::group::claim::WINDOW.as_millis() as u64,
+        }
+    }
+}
+
+/// Where the satellite group's calls are served (ADR 0041), for a developer:
+/// a test runs its own pinnad beside one that already holds the port.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GroupListen {
+    /// The TCP port, on every address: 6054 unless a developer moves it.
+    pub peer_port: u16,
+}
+
+impl Default for GroupListen {
+    fn default() -> Self {
+        Self {
+            peer_port: crate::group::serve::PORT,
         }
     }
 }

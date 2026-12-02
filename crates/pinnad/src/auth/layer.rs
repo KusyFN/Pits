@@ -38,7 +38,6 @@ pub const LOGOUT: &str = "/auth/logout";
 pub const DEVICE_ROUTE: &str = "/pinna.v1.DeviceService/{method}";
 pub const ASSISTANT_ROUTE: &str = "/pinna.v1.AssistantService/{method}";
 pub const PEOPLE_ROUTE: &str = "/pinna.v1.PeopleService/{method}";
-pub const PEER_ROUTE: &str = "/pinna.v1.PeerService/{method}";
 pub const METRICS: &str = "/metrics";
 
 const DEVICE_PREFIX: &str = "/pinna.v1.DeviceService/";
@@ -80,7 +79,6 @@ pub struct SessionEnd(pub watch::Receiver<u64>);
 enum Class {
     Public,
     Files,
-    Peer,
     Mcp,
     Metrics,
     Session,
@@ -106,7 +104,6 @@ fn classify(req: &Request) -> Class {
         {
             Class::Public
         }
-        PEER_ROUTE => Class::Peer,
         mcp::ROUTE => Class::Mcp,
         METRICS => Class::Metrics,
         _ => Class::Session,
@@ -124,7 +121,7 @@ pub async fn guard(State(auth): State<Arc<Auth>>, mut req: Request, next: Next) 
     let signed_in = cookie.is_some();
     req.extensions_mut().insert(Session { signed_in, cookie });
     match classify(&req) {
-        Class::Public | Class::Files | Class::Peer => next.run(req).await,
+        Class::Public | Class::Files => next.run(req).await,
         Class::Mcp if !protected || auth.bearer_ok(TokenKind::Agent, req.headers()) => {
             next.run(req).await
         }
@@ -338,7 +335,6 @@ mod tests {
         axum::Router::new()
             .route(DEVICE_ROUTE, post(|| async { "device" }))
             .route(PEOPLE_ROUTE, post(|| async { "people" }))
-            .route(PEER_ROUTE, post(|| async { "peer" }))
             .route(mcp::ROUTE, any(|| async { "mcp" }))
             .route(METRICS, get(|| async { "metrics" }))
             .route("/made-up", get(|| async { "secret" }))
@@ -465,14 +461,6 @@ mod tests {
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
         let body: serde_json::Value = serde_json::from_str(&text(res).await).unwrap();
         assert_eq!(body["code"], "unauthenticated");
-    }
-
-    #[tokio::test]
-    async fn the_group_has_its_own_key() {
-        let mut rig = rig();
-        rig.with_password().await;
-        let res = send(&app(&rig.auth), req("POST", "/pinna.v1.PeerService/Call")).await;
-        assert_eq!(res.status(), StatusCode::OK);
     }
 
     #[tokio::test]

@@ -24,6 +24,7 @@ use super::client::{Client, Failed, To};
 use super::envelope::Rpc;
 use super::model::{self, Member, mac_form, same_mac};
 use super::persisted::Joined;
+use super::tls::{Identity, KeyHash};
 use super::view::CandidateState;
 use crate::satellites::{Found, Seen, mac_digits};
 use crate::settings::Mode;
@@ -44,7 +45,10 @@ const BUSY_THERE: &str =
 const NO_RANDOM: &str = "This satellite couldn't draw a key for the group. Try again.";
 const REMOVE_ITSELF: &str =
     "To take this satellite out of the group, switch Satellite group off here.";
+const UPDATE_THERE: &str = "Update Pinna there. It can't join a group until it runs this version.";
 const STOPPING: &str = "pinnad is shutting down. Try again once it runs.";
+const NO_KEY: &str =
+    "This satellite has no TLS key yet. Switch Satellite group off and on, then try again.";
 
 /// Every time limit of the calls between members, so tests can pass
 /// milliseconds.
@@ -135,6 +139,8 @@ pub struct Group {
     own_mac: String,
     /// This satellite's dashboard port, which every signed call names.
     web_port: u16,
+    /// The port its PeerService listens on (ADR 0041), which every call names.
+    peer_port: u16,
     status: watch::Receiver<Snapshot>,
     satellites: watch::Receiver<Seen>,
     client: Client,
@@ -149,6 +155,7 @@ impl Group {
         service: Arc<Service>,
         own_mac: &str,
         web_port: u16,
+        peer_port: u16,
         status: watch::Receiver<Snapshot>,
         satellites: watch::Receiver<Seen>,
         limits: Limits,
@@ -157,6 +164,7 @@ impl Group {
             service,
             own_mac: mac_form(own_mac),
             web_port,
+            peer_port,
             status,
             satellites,
             client: Client::new(limits.connect),
@@ -178,6 +186,22 @@ impl Group {
         self.limits
     }
 
+    /// This satellite's TLS key (ADR 0041), once the switch has made it.
+    pub fn identity(&self) -> Option<Identity> {
+        self.service.group().tls
+    }
+
+    /// The key a call to the member `mac` of `group` is pinned to: the one
+    /// its entry holds. `None` for an entry without one, which is only ever
+    /// asked for its list.
+    pub fn key_of(group: &Joined, mac: &str) -> Option<KeyHash> {
+        group
+            .members
+            .iter()
+            .find(|m| same_mac(&m.mac, mac))
+            .and_then(|m| m.key_hash)
+    }
+
     /// This satellite's friendly name now.
     pub fn own_name(&self) -> String {
         self.status.borrow().friendly_name.clone()
@@ -192,6 +216,7 @@ impl Group {
     pub fn sender(&self) -> PeerSender {
         PeerSender {
             web_port: self.web_port.into(),
+            peer_port: self.peer_port.into(),
             mode: crate::api::api_mode(self.status.borrow().mode).into(),
             has_password: crate::auth::has_password(&self.service.dashboard()),
             answer_once: self.service.group().answer_once,
@@ -256,7 +281,12 @@ impl Group {
     /// group* on as its last signed call or answer said. The one place that
     /// decides it, so a rule for who can claim is added here only.
     pub fn can_claim(&self, mac: &str) -> bool {
-        let listed = self.seen().by_mac(mac).is_some();
+        // Only a member whose record names its peer port can send a claim: an
+        // older Pinna sends none (ADR 0041).
+        let listed = self
+            .seen()
+            .by_mac(mac)
+            .is_some_and(|found| found.peer_port.is_some());
         listed && self.peer(mac).is_some_and(|peer| peer.answer_once)
     }
 
@@ -341,11 +371,12 @@ impl Group {
         id: &str,
         remote: &[Member],
         heard: &[(String, String)],
+        pins: &[(String, KeyHash)],
     ) -> Result<Merging, Refusal> {
         let before = self.service.group().joined.filter(|j| j.id == id);
         let merging = self
             .service
-            .exchange_members(id, remote, heard, &self.own_mac)
+            .exchange_members(id, remote, heard, pins, &self.own_mac)
             .await?;
         if merging == Merging::Saved
             && let Some(now) = self.service.group().joined.filter(|j| j.id == id)
@@ -390,22 +421,28 @@ impl Group {
         }
     }
 
-    /// The member list of `group` as the member `peer_mac` at `to` has it.
+    /// The member list of `group` as the member `peer_mac` at `to` has it,
+    /// and the key it showed. `expect` pins the connection (ADR 0041); without
+    /// it, the key is learnt from the answer.
     pub async fn get_group(
         &self,
         to: &To,
         group: &Joined,
         peer_mac: &str,
+        expect: Option<KeyHash>,
         deadline: Duration,
-    ) -> Result<Vec<Member>, Failed> {
+    ) -> Result<(Vec<Member>, KeyHash), Failed> {
         let hello = PeerHello {
             sender: MessageField::some(self.sender()),
             ..Default::default()
         };
-        let list: PeerMemberList = self
+        let identity = self.identity_for(peer_mac)?;
+        let (list, key): (PeerMemberList, KeyHash) = self
             .client
             .signed(
                 to,
+                &identity,
+                expect,
                 Rpc::GetGroup,
                 group,
                 &self.own_mac,
@@ -419,7 +456,17 @@ impl Group {
             list.sender.as_option().unwrap_or(&PeerSender::default()),
             None,
         );
-        Ok(list.members.iter().map(from_wire).collect())
+        Ok((list.members.iter().map(from_wire).collect(), key))
+    }
+
+    /// This satellite's TLS key for a call to `peer_mac`. Without one, no
+    /// call can be made.
+    fn identity_for(&self, peer_mac: &str) -> Result<Identity, Failed> {
+        self.identity().ok_or_else(|| {
+            Failed::Unreachable(connectrpc::ConnectError::failed_precondition(format!(
+                "no TLS key to call {peer_mac} with"
+            )))
+        })
     }
 
     /// Hand `group`'s member list to the member `peer_mac` at `to`.
@@ -435,10 +482,13 @@ impl Group {
             members: group.members.iter().map(to_wire).collect(),
             ..Default::default()
         };
-        let hello: PeerHello = self
+        let identity = self.identity_for(peer_mac)?;
+        let (hello, _): (PeerHello, _) = self
             .client
             .signed(
                 to,
+                &identity,
+                Self::key_of(group, peer_mac),
                 Rpc::PutGroup,
                 group,
                 &self.own_mac,
@@ -470,10 +520,13 @@ impl Group {
             text: text.to_owned(),
             ..Default::default()
         };
-        let delivery: PeerDelivery = self
+        let identity = self.identity_for(peer_mac)?;
+        let (delivery, _): (PeerDelivery, _) = self
             .client
             .signed(
                 to,
+                &identity,
+                Self::key_of(group, peer_mac),
                 Rpc::Deliver,
                 group,
                 &self.own_mac,
@@ -511,10 +564,13 @@ impl Group {
             arguments_json: arguments.to_owned(),
             ..Default::default()
         };
-        let result: PeerToolResult = self
+        let identity = self.identity_for(peer_mac)?;
+        let (result, _): (PeerToolResult, _) = self
             .client
             .signed(
                 to,
+                &identity,
+                Self::key_of(group, peer_mac),
                 Rpc::Call,
                 group,
                 &self.own_mac,
@@ -623,6 +679,7 @@ impl Group {
             return Err(Refusal::Precondition(
                 match candidate.state {
                     CandidateState::InAnotherGroup => IN_A_GROUP_THERE,
+                    CandidateState::UpdatePinna => UPDATE_THERE,
                     _ => OFF_THERE,
                 }
                 .into(),
@@ -633,17 +690,22 @@ impl Group {
         }
 
         let own_name = self.own_name();
+        let identity = self
+            .identity()
+            .ok_or_else(|| Refusal::Precondition(NO_KEY.into()))?;
         let own = Member {
             mac: self.own_mac.clone(),
             name: own_name.clone(),
             version: 1,
             removed: false,
+            key_hash: Some(identity.key_hash()),
         };
         let mut added = Member {
             mac: mac_form(&found.mac),
             name: found.friendly_name.trim().to_owned(),
             version: 1,
             removed: false,
+            key_hash: None,
         };
         let (mut group, started) = match saved.joined {
             None => (
@@ -673,11 +735,17 @@ impl Group {
             web_port: self.web_port.into(),
             ..Default::default()
         };
-        let answer = self
+        let (answer, key) = self
             .client
-            .join(&To::heard(&found), request, self.limits.call)
+            .join(&To::heard(&found), &identity, request, self.limits.call)
             .await
             .map_err(|failed| join_refused(&added.name, failed))?;
+        // The key the satellite showed in the handshake is the one its entry
+        // is pinned to (ADR 0041).
+        added.key_hash = Some(key);
+        if let Some(entry) = group.members.iter_mut().find(|m| same_mac(&m.mac, mac)) {
+            entry.key_hash = Some(key);
+        }
         // The satellite's own name for itself, which the search may not
         // have heard yet.
         if let Some(entry) = answer.member.as_option() {
@@ -844,18 +912,20 @@ pub fn to_wire(m: &Member) -> PeerMember {
         name: m.name.clone(),
         version: m.version,
         removed: m.removed,
+        key_hash: m.key_hash.map(|hash| hash.to_vec()).unwrap_or_default(),
         ..Default::default()
     }
 }
 
 /// A member list entry as it arrived. It goes through `model::merge` before
-/// anything reads it.
+/// anything reads it. A key hash that isn't 32 bytes is no key hash.
 pub fn from_wire(m: &PeerMember) -> Member {
     Member {
         mac: m.mac.clone(),
         name: m.name.clone(),
         version: m.version,
         removed: m.removed,
+        key_hash: KeyHash::try_from(m.key_hash.as_slice()).ok(),
     }
 }
 

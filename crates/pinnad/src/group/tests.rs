@@ -2,7 +2,7 @@
 //! `AssistantService` on its own port on 127.0.0.1, and a search whose
 //! results the test hands it. No test reaches a real satellite on the LAN.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,11 +19,14 @@ use pinna_api::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+use super::client::Transport;
 use super::envelope::{self, Rpc};
 use super::model::{Member, same_mac};
 use super::peer::{NOT_IN_THIS_GROUP, PeerApi};
 use super::runtime::{Change, to_wire};
 use super::seal::Key;
+use super::serve;
+use super::tls::{Identity, KeyHash};
 use super::{Group, Joined, Limits, exchange};
 use crate::assistant_api::AssistantApi;
 use crate::auth::Auth;
@@ -38,6 +41,21 @@ use crate::tools::{Caller, DeviceTools, Surface, ToolKit};
 use crate::voice::{ApiCommand, AssistStatus, Input, RunId, Snapshot, Taken};
 use pinna_mcp::{ToolOutput, ToolSet};
 use serde_json::{Value, json};
+
+/// A `PeerService` client for the TLS port `port` on this machine,
+/// presenting `identity` and pinned to `expect`.
+fn peer_client(
+    port: u16,
+    identity: &Identity,
+    expect: Option<KeyHash>,
+) -> PeerServiceClient<Transport> {
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let (transport, _) = Transport::new(address, limits().connect, identity, expect).unwrap();
+    PeerServiceClient::new(
+        transport,
+        ClientConfig::new("http://127.0.0.1".parse().unwrap()),
+    )
+}
 
 fn limits() -> Limits {
     Limits {
@@ -173,7 +191,12 @@ struct Sat {
     service: Arc<Service>,
     group: Arc<Group>,
     assistant: AssistantServiceClient<HttpClient>,
-    peer: PeerServiceClient<HttpClient>,
+    /// Its `PeerService`, on its own TLS port once it is listening.
+    peer_api: Arc<PeerApi>,
+    /// The port its TLS listener is on, once `listen` has run, and the
+    /// listener until then: bound at the start, so the group names its port.
+    peer_port: std::sync::OnceLock<u16>,
+    peer_listener: std::sync::Mutex<Option<tokio::net::TcpListener>>,
     seen: watch::Sender<Seen>,
     status: watch::Sender<Snapshot>,
     brain: Arc<FakeBrain>,
@@ -211,10 +234,13 @@ impl Sat {
         let server = Server::bind("127.0.0.1:0").await.unwrap();
         let port = server.local_addr().unwrap().port();
         let mac = format!("02:00:00:00:00:{n:02x}");
+        let peer_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let peer_port = peer_listener.local_addr().unwrap().port();
         let group = Arc::new(Group::new(
             service.clone(),
             &mac,
             port,
+            peer_port,
             status_rx.clone(),
             seen_rx.clone(),
             limits,
@@ -233,13 +259,14 @@ impl Sat {
             "0.4.0",
         ));
         let auth = Auth::new(service.clone(), &mac, brain.inputs.clone());
-        let router = crate::assistant_api::router(Arc::new(assistant)).add_service(Arc::new(
+        let router = crate::assistant_api::router(Arc::new(assistant));
+        tokio::spawn(async move { server.serve(router).await });
+        let peer_api = Arc::new(
             PeerApi::new(group.clone())
                 .with_auth(auth.clone())
                 .with_brain(brain.inputs.clone())
                 .with_tools(mcp.clone()),
-        ));
-        tokio::spawn(async move { server.serve(router).await });
+        );
         let url = format!("http://127.0.0.1:{port}");
         let config = || ClientConfig::new(url.parse().unwrap());
         Self {
@@ -249,7 +276,9 @@ impl Sat {
             service,
             group,
             assistant: AssistantServiceClient::new(HttpClient::plaintext(), config()),
-            peer: PeerServiceClient::new(HttpClient::plaintext(), config()),
+            peer_api,
+            peer_port: std::sync::OnceLock::new(),
+            peer_listener: std::sync::Mutex::new(Some(peer_listener)),
             seen,
             status,
             brain,
@@ -267,9 +296,48 @@ impl Sat {
         for (i, name) in names.iter().enumerate() {
             let sat = Self::start(i as u8 + 1, name).await;
             sat.service.set_group_switch(true).await.unwrap();
+            sat.listen().await;
             sats.push(sat);
         }
         sats
+    }
+
+    /// This satellite's TLS key: its identity in the group. Made by the
+    /// switch, which `listen` needs; a satellite that is off presents a key
+    /// of its own, which no member has.
+    fn identity(&self) -> Identity {
+        self.service
+            .group()
+            .tls
+            .unwrap_or_else(|| Identity::generate().unwrap())
+    }
+
+    /// Serve `PeerService` on a TLS port of its own, as the satellite does
+    /// once its switch is on (ADR 0041).
+    async fn listen(&self) {
+        // Once: a satellite that switched on twice is still listening.
+        let Some(listener) = self.peer_listener.lock().unwrap().take() else {
+            return;
+        };
+        self.peer_port
+            .set(listener.local_addr().unwrap().port())
+            .unwrap();
+        let tls = self.identity().server_config().unwrap();
+        let app = serve::app(self.peer_api.clone());
+        tokio::spawn(serve::serve(listener, app, tls));
+    }
+
+    /// A `PeerService` client for calls to this satellite that come from
+    /// `from`: it presents `from`'s key, and pins this satellite's.
+    fn peer_as(&self, from: &Sat) -> PeerServiceClient<Transport> {
+        // The port its group names: the listener is bound at the start.
+        let port = self.group.sender().peer_port as u16;
+        peer_client(port, &from.identity(), Some(self.identity().key_hash()))
+    }
+
+    /// A `PeerService` client for calls to this satellite from itself.
+    fn peer(&self) -> PeerServiceClient<Transport> {
+        self.peer_as(self)
     }
 
     /// What another satellite's search lists for this one now. Its MAC in
@@ -287,6 +355,7 @@ impl Sat {
             ipv4: vec![Ipv4Addr::LOCALHOST],
             ipv6: Vec::new(),
             group: self.service.group().record(),
+            peer_port: self.peer_port.get().copied(),
             missed: 0,
         }
     }
@@ -399,7 +468,7 @@ impl Sat {
             ..Default::default()
         };
         let answer = self
-            .peer
+            .peer_as(from)
             .deliver(Self::sealed(group, from, Rpc::Deliver, &message))
             .await
             .unwrap()
@@ -425,7 +494,7 @@ impl Sat {
             ..Default::default()
         };
         let answer = self
-            .peer
+            .peer_as(from)
             .call(Self::sealed(group, from, Rpc::Call, &call))
             .await
             .unwrap()
@@ -503,6 +572,7 @@ fn hello(sat: &Sat) -> PeerHello {
     PeerHello {
         sender: MessageField::some(PeerSender {
             web_port: sat.port.into(),
+            peer_port: sat.group.sender().peer_port,
             mode: pinna_api::Mode::MODE_STANDALONE.into(),
             has_password: sat.group.sender().has_password,
             ..Default::default()
@@ -563,12 +633,14 @@ async fn add_starts_a_group_of_the_two_with_one_key() {
         ja.members,
         [
             Member {
+                key_hash: Some(a.identity().key_hash()),
                 mac: a.mac.clone(),
                 name: "Hall".into(),
                 version: 1,
                 removed: false
             },
             Member {
+                key_hash: Some(b.identity().key_hash()),
                 mac: b.mac.clone(),
                 name: "Kitchen".into(),
                 version: 1,
@@ -746,6 +818,7 @@ async fn every_join_refusal_reaches_the_dashboard_and_changes_nothing() {
         "Satellite group is off on the satellite being added. Switch it on there first."
     );
     b.service.set_group_switch(true).await.unwrap();
+    b.listen().await;
 
     // It is adding a satellite itself.
     let adding = b.group.begin(Change::Adding).unwrap();
@@ -767,7 +840,7 @@ async fn every_join_refusal_reaches_the_dashboard_and_changes_nothing() {
     // It doesn't answer.
     let gone = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut found = b.found();
-    found.web_port = gone.local_addr().unwrap().port();
+    found.peer_port = Some(gone.local_addr().unwrap().port());
     found.group = Some(String::new());
     drop(gone);
     a.finds_as(vec![found]);
@@ -844,15 +917,18 @@ async fn found_after_join(
     sat: &Sat,
     then: impl Fn() -> BoxFuture<'static, ()> + Send + Sync + 'static,
 ) -> Found {
-    let server = Server::bind("127.0.0.1:0").await.unwrap();
+    // A member that answers over TLS with a key of its own, as a satellite does.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mut found = sat.found();
-    found.web_port = server.local_addr().unwrap().port();
+    found.peer_port = Some(listener.local_addr().unwrap().port());
     let api = AfterJoin {
         inner: PeerApi::new(sat.group.clone()),
         then: Box::new(then),
     };
     let router = connectrpc::Router::new().add_service(Arc::new(api));
-    tokio::spawn(async move { server.serve(router).await });
+    let app = axum::Router::new().fallback_service(router.into_axum_service());
+    let tls = Identity::generate().unwrap().server_config().unwrap();
+    tokio::spawn(serve::serve(listener, app, tls));
     found
 }
 
@@ -879,6 +955,7 @@ async fn a_satellite_added_to_a_group_this_one_couldnt_save_forgets_it() {
 
     // A adds C to its group with B, and leaves that group while C joins.
     a.service.set_group_switch(true).await.unwrap();
+    a.listen().await;
     grouped(&[a, b]).await;
     let id = a.joined().unwrap().id;
     let service = a.service.clone();
@@ -904,7 +981,7 @@ async fn a_signed_call_records_where_it_came_from() {
     // Join is unsigned: B knows nothing of A yet.
     assert_eq!(b.group.peer(&a.mac), None);
     let group = a.joined().unwrap();
-    b.peer
+    b.peer_as(a)
         .get_group(Sat::sealed(&group, a, Rpc::GetGroup, &hello(a)))
         .await
         .unwrap();
@@ -931,12 +1008,14 @@ async fn join_takes_only_a_whole_group() {
     let (a, b) = (&s[0], &s[1]);
     let both = Joined::start(
         Member {
+            key_hash: None,
             mac: a.mac.clone(),
             name: "Hall".into(),
             version: 1,
             removed: false,
         },
         Member {
+            key_hash: None,
             mac: b.mac.clone(),
             name: "Kitchen".into(),
             version: 1,
@@ -955,17 +1034,23 @@ async fn join_takes_only_a_whole_group() {
     let code = |r: Result<_, ConnectError>| r.map(|_| ()).unwrap_err().code;
 
     let short = request(&both, vec![1; 31]);
-    assert_eq!(code(b.peer.join(short).await), ErrorCode::InvalidArgument);
+    assert_eq!(
+        code(b.peer_as(a).join(short).await),
+        ErrorCode::InvalidArgument
+    );
     let without_b = Joined {
         members: both.members[..1].to_vec(),
         ..both.clone()
     };
     let bad = request(&without_b, both.key.bytes().to_vec());
-    assert_eq!(code(b.peer.join(bad).await), ErrorCode::InvalidArgument);
+    assert_eq!(
+        code(b.peer_as(a).join(bad).await),
+        ErrorCode::InvalidArgument
+    );
     assert_eq!(b.joined(), None);
 
     let good = request(&both, both.key.bytes().to_vec());
-    let own = b.peer.join(good.clone()).await.unwrap();
+    let own = b.peer_as(a).join(good.clone()).await.unwrap();
     let own = own
         .into_view()
         .to_owned_message()
@@ -978,7 +1063,10 @@ async fn join_takes_only_a_whole_group() {
     );
     assert_eq!(b.joined().unwrap().key, both.key);
     // In a group now.
-    assert_eq!(code(b.peer.join(good).await), ErrorCode::FailedPrecondition);
+    assert_eq!(
+        code(b.peer_as(a).join(good).await),
+        ErrorCode::FailedPrecondition
+    );
 }
 
 #[tokio::test]
@@ -1231,6 +1319,7 @@ async fn two_newcomers_put_their_lists_to_each_other_without_looping() {
     let with = |sat: &Sat| {
         let mut members = group.members.clone();
         members.push(Member {
+            key_hash: None,
             mac: sat.mac.clone(),
             name: sat.name.clone(),
             version: 1,
@@ -1262,8 +1351,8 @@ async fn two_newcomers_put_their_lists_to_each_other_without_looping() {
         Sat::sealed(&from.joined().unwrap(), from, Rpc::PutGroup, &list)
     };
     tokio::time::timeout(Duration::from_secs(10), async {
-        d.peer.put_group(put(c)).await.unwrap();
-        c.peer.put_group(put(d)).await.unwrap();
+        d.peer_as(c).put_group(put(c)).await.unwrap();
+        c.peer_as(d).put_group(put(d)).await.unwrap();
     })
     .await
     .expect("the calls ended");
@@ -1280,6 +1369,7 @@ async fn a_caller_that_is_still_no_member_after_the_call_back_is_refused() {
     // C holds the key, but its own list says it was removed.
     let mut members = group.members.clone();
     members.push(Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 1,
@@ -1298,6 +1388,7 @@ async fn a_caller_that_is_still_no_member_after_the_call_back_is_refused() {
         .unwrap();
     // A removed C before C's Add reached it.
     let removed = Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 2,
@@ -1312,7 +1403,7 @@ async fn a_caller_that_is_still_no_member_after_the_call_back_is_refused() {
         ..Default::default()
     };
     let call = Sat::sealed(&group, c, Rpc::PutGroup, &list);
-    let e = a.peer.put_group(call).await.unwrap_err();
+    let e = a.peer().put_group(call).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::PermissionDenied, "{e}");
     assert_eq!(a.current(), macs(&[a, b]));
 }
@@ -1321,17 +1412,19 @@ async fn a_caller_that_is_still_no_member_after_the_call_back_is_refused() {
 async fn a_call_must_be_signed_with_the_key_for_this_group() {
     let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
     let (a, b) = (&s[0], &s[1]);
-    let get = async |call: PeerEnvelope| b.peer.get_group(call).await.map(|_| ()).unwrap_err();
+    let get = async |call: PeerEnvelope| b.peer().get_group(call).await.map(|_| ()).unwrap_err();
 
     // In no group.
     let stranger = Joined::start(
         Member {
+            key_hash: None,
             mac: a.mac.clone(),
             name: "Hall".into(),
             version: 1,
             removed: false,
         },
         Member {
+            key_hash: None,
             mac: b.mac.clone(),
             name: "Kitchen".into(),
             version: 1,
@@ -1364,7 +1457,7 @@ async fn a_call_must_be_signed_with_the_key_for_this_group() {
     // tag.
     let unknown = Sat::start(9, "Porch").await;
     let answer = b
-        .peer
+        .peer_as(&unknown)
         .get_group(Sat::sealed(
             &group,
             &unknown,
@@ -1385,7 +1478,7 @@ async fn a_call_must_be_signed_with_the_key_for_this_group() {
     );
     // Replayed as a call, B's own signed answer is refused: its tag is for
     // an answer.
-    let e = a.peer.put_group(answer).await.unwrap_err();
+    let e = a.peer().put_group(answer).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::Unauthenticated, "{e}");
     assert_eq!(a.current(), macs(&[a, b]));
 }
@@ -1569,6 +1662,7 @@ async fn calls_from_the_group_share_the_busy_rule_of_mcp() {
     )
     .await;
     b.service.set_group_switch(true).await.unwrap();
+    b.listen().await;
     grouped(&[a, &b]).await;
     let group = a.joined().unwrap();
     let volume = r#"{"percent": 40}"#;
@@ -1628,6 +1722,7 @@ async fn a_call_from_a_newcomer_runs_once_its_list_is_merged() {
     // B added C, but A hasn't heard of it yet.
     let mut members = group.members.clone();
     members.push(Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 1,
@@ -1690,6 +1785,7 @@ async fn a_call_from_a_newcomer_whose_list_is_slow_ends_inside_the_callers_limit
     let d = Sat::start(4, "Porch").await;
     for sat in [&a, &b, &c, &d] {
         sat.service.set_group_switch(true).await.unwrap();
+        sat.listen().await;
     }
     grouped(&[&a, &b]).await;
     let group = a.joined().unwrap();
@@ -1697,6 +1793,7 @@ async fn a_call_from_a_newcomer_whose_list_is_slow_ends_inside_the_callers_limit
     for sat in [&c, &d] {
         let mut members = group.members.clone();
         members.push(Member {
+            key_hash: None,
             mac: sat.mac.clone(),
             name: sat.name.clone(),
             version: 1,
@@ -1718,7 +1815,9 @@ async fn a_call_from_a_newcomer_whose_list_is_slow_ends_inside_the_callers_limit
     let ask = async |from: &Sat, delay: Duration| {
         let call = PeerToolCall {
             sender: MessageField::some(PeerSender {
-                web_port: slow_door(from.port, delay).await.into(),
+                peer_port: slow_door(*from.peer_port.get().unwrap(), delay)
+                    .await
+                    .into(),
                 mode: pinna_api::Mode::MODE_STANDALONE.into(),
                 ..Default::default()
             }),
@@ -1728,7 +1827,7 @@ async fn a_call_from_a_newcomer_whose_list_is_slow_ends_inside_the_callers_limit
         };
         let started = std::time::Instant::now();
         let answer = a
-            .peer
+            .peer_as(from)
             .call(Sat::sealed(&group, from, Rpc::Call, &call))
             .await
             .unwrap()
@@ -1790,6 +1889,7 @@ async fn a_call_from_no_member_or_not_signed_for_a_call_is_refused() {
     // C holds the key, but A's list says it was removed.
     let mut members = group.members.clone();
     members.push(Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 1,
@@ -1807,6 +1907,7 @@ async fn a_call_from_no_member_or_not_signed_for_a_call_is_refused() {
         .await
         .unwrap();
     let removed = Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 2,
@@ -1817,7 +1918,7 @@ async fn a_call_from_no_member_or_not_signed_for_a_call_is_refused() {
         .await
         .unwrap();
     let e = a
-        .peer
+        .peer_as(c)
         .call(Sat::sealed(&group, c, Rpc::Call, &call(c)))
         .await
         .map(|_| ())
@@ -1833,7 +1934,7 @@ async fn a_call_from_no_member_or_not_signed_for_a_call_is_refused() {
         // Signed right, but for another call.
         Sat::sealed(&group, b, Rpc::Deliver, &call(b)),
     ] {
-        let e = a.peer.call(sealed).await.map(|_| ()).unwrap_err();
+        let e = a.peer().call(sealed).await.map(|_| ()).unwrap_err();
         assert_eq!(e.code, ErrorCode::Unauthenticated, "{e}");
     }
     assert!(a.brain.commands().is_empty());
@@ -2011,6 +2112,7 @@ async fn a_message_from_a_newcomer_is_taken_once_its_list_is_merged() {
     // B added C, but A hasn't heard of it yet.
     let mut members = group.members.clone();
     members.push(Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 1,
@@ -2045,6 +2147,7 @@ async fn a_message_from_a_satellite_still_no_member_is_refused() {
     // C holds the key, but its own list says it was removed.
     let mut members = group.members.clone();
     members.push(Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 1,
@@ -2062,6 +2165,7 @@ async fn a_message_from_a_satellite_still_no_member_is_refused() {
         .await
         .unwrap();
     let removed = Member {
+        key_hash: None,
         mac: c.mac.clone(),
         name: "Office".into(),
         version: 2,
@@ -2077,7 +2181,7 @@ async fn a_message_from_a_satellite_still_no_member_is_refused() {
         ..Default::default()
     };
     let e = a
-        .peer
+        .peer_as(c)
         .deliver(Sat::sealed(&group, c, Rpc::Deliver, &message))
         .await
         .map(|_| ())
@@ -2106,7 +2210,7 @@ async fn a_message_must_be_signed_with_the_key_for_a_message() {
         // Signed right, but for another call.
         Sat::sealed(&group, a, Rpc::PutGroup, &message),
     ] {
-        let e = b.peer.deliver(call).await.map(|_| ()).unwrap_err();
+        let e = b.peer().deliver(call).await.map(|_| ()).unwrap_err();
         assert_eq!(e.code, ErrorCode::Unauthenticated, "{e}");
     }
     assert!(b.brain.took().is_empty());
@@ -2121,7 +2225,7 @@ async fn an_answer_from_another_satellite_counts_as_no_answer() {
     // B is gone, and C took its address: C's signed answer is C's, not B's.
     b.service.forget_group(&group.id).await.unwrap();
     let mut moved = b.found();
-    moved.web_port = c.port;
+    moved.peer_port = c.peer_port.get().copied();
     moved.group = Some(String::new());
     let mut last = Some(a.search());
     for _ in 0..3 {
@@ -2214,7 +2318,7 @@ async fn neither_the_key_nor_a_message_leaves_in_a_view_an_answer_or_a_log_line(
         ));
     }
     let answer = b
-        .peer
+        .peer_as(a)
         .get_group(Sat::sealed(&group, a, Rpc::GetGroup, &hello(a)))
         .await
         .unwrap()
@@ -2884,6 +2988,7 @@ async fn a_member_that_doesnt_answer_in_time_may_still_do_it() {
     let b = Sat::start(2, "Kitchen").await;
     for sat in [&a, &b] {
         sat.service.set_group_switch(true).await.unwrap();
+        sat.listen().await;
     }
     grouped(&[&a, &b]).await;
     a.exchange(None).await;
@@ -2899,6 +3004,7 @@ async fn a_member_that_doesnt_answer_in_time_may_still_do_it() {
     let porch = "02:00:00:00:00:09";
     let id = a.joined().unwrap().id;
     let entry = Member {
+        key_hash: None,
         mac: porch.into(),
         name: "Porch".into(),
         version: 1,
@@ -2925,10 +3031,7 @@ async fn a_member_that_doesnt_answer_in_time_may_still_do_it() {
         .call("set_volume", json!({"percent": 40, "satellite": "Porch"}))
         .await;
 
-    assert_eq!(
-        out,
-        ToolOutput::error("Porch didn't answer within 0.5 seconds. It may still do it.")
-    );
+    assert_eq!(out, ToolOutput::error("Porch is unreachable."));
     assert!(started.elapsed() < Duration::from_secs(2));
 }
 
@@ -3016,6 +3119,7 @@ async fn a_member_that_sends_no_password_fact_counts_as_without_one() {
     let message = PeerMessage {
         sender: MessageField::some(PeerSender {
             web_port: a.port.into(),
+            peer_port: a.group.sender().peer_port,
             mode: pinna_api::Mode::MODE_STANDALONE.into(),
             ..Default::default()
         }),
@@ -3023,7 +3127,7 @@ async fn a_member_that_sends_no_password_fact_counts_as_without_one() {
         ..Default::default()
     };
     let answer = b
-        .peer
+        .peer_as(a)
         .deliver(Sat::sealed(&group, a, Rpc::Deliver, &message))
         .await
         .unwrap()
@@ -3118,4 +3222,128 @@ async fn the_list_of_satellites_marks_the_members_of_this_satellites_group() {
             ("Kitchen proxied", false)
         ]
     );
+}
+
+/// A member's entry that holds a key hash other than the one it shows is
+/// unreachable: the handshake is refused, and nothing reaches the member
+/// (ADR 0041).
+#[tokio::test]
+async fn a_member_with_another_key_is_unreachable() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    let wrong = Member {
+        key_hash: Some([9; 32]),
+        mac: b.mac.clone(),
+        name: "Kitchen".into(),
+        version: 9,
+        removed: false,
+    };
+    a.service
+        .merge_members(&group.id, &[wrong], &a.mac)
+        .await
+        .unwrap();
+    let group = a.joined().unwrap();
+    let failed = a
+        .group
+        .call(
+            &super::client::To::heard(&b.found()),
+            &group,
+            &b.mac,
+            "set_volume",
+            "{}",
+            Duration::from_secs(2),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(failed, super::client::Failed::Unreachable(_)),
+        "{failed}"
+    );
+}
+
+/// A call that shows a key other than the sender's entry holds is refused,
+/// unsigned, with the sentence that names the member (ADR 0041).
+#[tokio::test]
+async fn the_server_refuses_a_key_that_is_not_the_senders() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    let e = a
+        .peer_as(c)
+        .get_group(Sat::sealed(&group, b, Rpc::GetGroup, &hello(b)))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unauthenticated, "{e}");
+    assert_eq!(
+        e.message.as_deref(),
+        Some("This satellite doesn't know that key for Kitchen.")
+    );
+}
+
+/// An entry without a key hash is pinned by the signed answer to its
+/// `GetGroup`, at a higher version (ADR 0041).
+#[tokio::test]
+async fn an_answer_to_a_get_group_pins_a_member_without_a_key() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b, c]).await;
+    let group = a.joined().unwrap();
+    let mut unpinned = group
+        .members
+        .iter()
+        .find(|m| m.mac == b.mac)
+        .unwrap()
+        .clone();
+    unpinned.key_hash = None;
+    unpinned.version += 1;
+    a.service
+        .merge_members(&group.id, &[unpinned], &a.mac)
+        .await
+        .unwrap();
+    a.finds(&[b, c]);
+    a.exchange(None).await;
+    let entry = a
+        .joined()
+        .unwrap()
+        .members
+        .into_iter()
+        .find(|m| m.mac == b.mac)
+        .unwrap();
+    assert_eq!(entry.key_hash, Some(b.identity().key_hash()));
+}
+
+/// A removed entry is never pinned, even by a signed answer (ADR 0041).
+#[tokio::test]
+async fn a_removed_member_is_never_pinned() {
+    let s = Sat::switched_on(&["Hall", "Kitchen", "Office"]).await;
+    let (a, b, c) = (&s[0], &s[1], &s[2]);
+    grouped(&[a, b, c]).await;
+    let group = a.joined().unwrap();
+    let mut removed = group
+        .members
+        .iter()
+        .find(|m| m.mac == b.mac)
+        .unwrap()
+        .clone();
+    removed.key_hash = None;
+    removed.removed = true;
+    removed.version += 1;
+    a.service
+        .merge_members(&group.id, &[removed], &a.mac)
+        .await
+        .unwrap();
+    a.finds(&[b, c]);
+    a.exchange(None).await;
+    let entry = a
+        .joined()
+        .unwrap()
+        .members
+        .into_iter()
+        .find(|m| m.mac == b.mac)
+        .unwrap();
+    assert!(entry.removed);
+    assert_eq!(entry.key_hash, None);
 }

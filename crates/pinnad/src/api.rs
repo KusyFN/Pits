@@ -2669,6 +2669,7 @@ mod tests {
             ipv4: vec![std::net::Ipv4Addr::new(192, 168, 1, 20)],
             ipv6: vec![],
             group: Some(String::new()),
+            peer_port: None,
             missed: 0,
         };
         tx.send_replace(satellites::Seen {

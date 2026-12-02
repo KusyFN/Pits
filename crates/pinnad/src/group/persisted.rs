@@ -8,12 +8,15 @@
 //! before it, so a crash between the two writes leaves a key without its
 //! group or an id without its key, and either reads as in no group.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use pinna_assist::config::{GroupConfig, GroupMember};
 use pinna_assist::secrets::Secrets;
 use pinna_http::Secret;
 
 use super::model::{Member, merge};
 use super::seal::{self, Key};
+use super::tls::{Identity, KeyHash};
 
 /// The group's part of the standalone configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +30,9 @@ pub struct Persisted {
     /// The group this satellite is in; `None` in no group, and always while
     /// the switch is off.
     pub joined: Option<Joined>,
+    /// The satellite's own TLS key (ADR 0041). Kept whatever the group is:
+    /// its key hash is what the other members know it by.
+    pub tls: Option<Identity>,
 }
 
 impl Default for Persisted {
@@ -36,6 +42,7 @@ impl Default for Persisted {
             control: true,
             answer_once: true,
             joined: None,
+            tls: None,
         }
     }
 }
@@ -97,11 +104,16 @@ impl Persisted {
             }),
             _ => None,
         };
+        let tls = secrets
+            .tls_key()
+            .and_then(|key| STANDARD.decode(key.expose()).ok())
+            .and_then(|pkcs8| Identity::from_pkcs8(&pkcs8).ok());
         Self {
             on: config.on,
             control: config.control,
             answer_once: config.answer_once,
             joined,
+            tls,
         }
     }
 
@@ -116,6 +128,13 @@ impl Persisted {
         config.on = self.on;
         config.control = self.control;
         config.answer_once = self.answer_once;
+        // Kept as it is when there is none: leaving a group keeps the key.
+        if let Some(tls) = &self.tls {
+            let encoded = STANDARD.encode(tls.pkcs8());
+            if secrets.tls_key().map(Secret::expose) != Some(encoded.as_str()) {
+                secrets.set_tls_key(Secret::new(encoded));
+            }
+        }
         match &self.joined {
             Some(joined) => {
                 config.id.clone_from(&joined.id);
@@ -141,6 +160,7 @@ fn from_file(m: &GroupMember) -> Member {
         name: m.name.clone(),
         version: m.version,
         removed: m.removed,
+        key_hash: m.key_hash.as_deref().and_then(unhex),
     }
 }
 
@@ -150,7 +170,28 @@ fn to_file(m: &Member) -> GroupMember {
         name: m.name.clone(),
         version: m.version,
         removed: m.removed,
+        key_hash: m.key_hash.as_ref().map(hex),
     }
+}
+
+/// A key hash as `standalone.toml` writes it: 64 lowercase hex digits.
+fn hex(hash: &KeyHash) -> String {
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The key hash of 64 hex digits, in any case. `None` for anything else, so
+/// an entry with a damaged hash reads as one without, and is pinned again.
+fn unhex(text: &str) -> Option<KeyHash> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let mut hash = [0u8; 32];
+    for (byte, pair) in hash.iter_mut().zip(bytes.chunks(2)) {
+        let digits = std::str::from_utf8(pair).ok()?;
+        *byte = u8::from_str_radix(digits, 16).ok()?;
+    }
+    Some(hash)
 }
 
 #[cfg(test)]
@@ -163,6 +204,7 @@ mod tests {
 
     fn m(mac: &str, name: &str, version: u64, removed: bool) -> Member {
         Member {
+            key_hash: None,
             mac: mac.into(),
             name: name.into(),
             version,
@@ -191,6 +233,7 @@ mod tests {
     #[test]
     fn a_group_round_trips_through_its_files() {
         let group = Persisted {
+            tls: None,
             on: true,
             control: false,
             answer_once: true,
@@ -218,6 +261,7 @@ mod tests {
     #[test]
     fn a_group_missing_any_part_reads_as_no_group() {
         let on = Persisted {
+            tls: None,
             on: true,
             control: true,
             answer_once: true,
@@ -277,6 +321,7 @@ mod tests {
     #[test]
     fn members_from_disk_are_sorted_and_need_a_mac() {
         let (config, _, secrets) = written(&Persisted {
+            tls: None,
             on: true,
             control: true,
             answer_once: true,
@@ -294,12 +339,14 @@ mod tests {
     #[test]
     fn a_group_that_ended_takes_its_id_members_and_key_along() {
         let (mut config, mut members, mut secrets) = written(&Persisted {
+            tls: None,
             on: true,
             control: true,
             answer_once: true,
             joined: Some(joined()),
         });
         Persisted {
+            tls: None,
             on: true,
             control: true,
             answer_once: true,
@@ -328,6 +375,7 @@ mod tests {
     #[test]
     fn debug_output_never_shows_the_key() {
         let group = Persisted {
+            tls: None,
             on: true,
             control: true,
             answer_once: true,

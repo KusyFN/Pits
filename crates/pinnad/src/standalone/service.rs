@@ -2498,6 +2498,7 @@ mod tests {
         // And the satellite group's key (ADR 0026).
         f.service.set_group_switch(true).await.unwrap();
         let own = crate::group::model::Member {
+            key_hash: None,
             mac: "02:00:00:00:00:01".into(),
             name: "Hall".into(),
             version: 1,

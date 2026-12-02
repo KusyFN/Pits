@@ -257,6 +257,9 @@ pub struct DeviceConfig {
     /// group, otherwise the group's id. The id may be public: it only tells
     /// groups apart, and grants nothing without the group's key.
     pub group: Option<String>,
+    /// The port the satellite group's calls are served on (ADR 0041), named
+    /// in the record beside `group` while the switch is on.
+    pub peer_port: Option<u16>,
 }
 
 /// The encryption key is not base64 of exactly 32 bytes.
@@ -306,6 +309,7 @@ impl DeviceConfig {
             webserver_port: 0,
             dashboard_url: None,
             group: None,
+            peer_port: None,
         }
     }
 
@@ -348,6 +352,9 @@ pub fn mdns_txt(cfg: &DeviceConfig) -> Vec<(String, String)> {
     // there whenever the switch is.
     if let Some(group) = &cfg.group {
         txt.push(("group", group.clone()));
+        if let Some(port) = cfg.peer_port {
+            txt.push(("peer_port", port.to_string()));
+        }
     }
     txt.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
@@ -662,6 +669,12 @@ mod tests {
         assert!(
             mdns_txt(&cfg).contains(&("group".into(), "0123456789abcdef0123456789abcdef".into()))
         );
+        // The port of the group's calls comes with the switch (ADR 0041).
+        assert!(!mdns_txt(&cfg).iter().any(|(k, _)| k == "peer_port"));
+        cfg.peer_port = Some(6054);
+        assert!(mdns_txt(&cfg).contains(&("peer_port".into(), "6054".into())));
+        cfg.group = None;
+        assert!(!mdns_txt(&cfg).iter().any(|(k, _)| k == "peer_port"));
     }
 
     #[test]

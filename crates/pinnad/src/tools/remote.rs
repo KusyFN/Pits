@@ -157,12 +157,14 @@ mod tests {
             service,
             "02:00:00:00:00:01",
             80,
+            crate::group::serve::PORT,
             status,
             seen,
             Limits::default(),
         );
         // Named while the group was there.
         let kitchen = Member {
+            key_hash: None,
             mac: "02:00:00:00:00:02".into(),
             name: "Kitchen".into(),
             version: 1,

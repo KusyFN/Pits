@@ -41,11 +41,14 @@ pub(super) enum Op {
     PlayStation,
     ListStations,
     SearchRadio,
+    /// The brain's service searches, not pinnad (ADR 0017).
+    WebSearch,
 }
 
 /// Runs a device tool: what it did, or why not.
 pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<String, String> {
     match op {
+        Op::WebSearch => Err(super::NOT_A_CALL.into()),
         Op::Time => {
             let zone = tools.status.borrow().settings.time_zone.clone();
             let (time, zone) =

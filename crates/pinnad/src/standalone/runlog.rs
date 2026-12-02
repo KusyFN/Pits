@@ -28,6 +28,7 @@ struct Seen {
     audio: f32,
     tokens: (u64, u64),
     characters: u64,
+    searches: u64,
     guards: Vec<Guard>,
     failed: Option<String>,
     finished: bool,
@@ -84,6 +85,11 @@ impl RunLog {
         }
         if seen.characters > 0 {
             parts.push(format!("{} characters spoken", seen.characters));
+        }
+        match seen.searches {
+            0 => {}
+            1 => parts.push("1 web search".into()),
+            n => parts.push(format!("{n} web searches")),
         }
         if seen.guards.contains(&Guard::Ack) {
             parts.push("the acknowledgment played".into());
@@ -145,6 +151,7 @@ impl Observer for RunLog {
                 seen.tokens.1 += output;
             }
             Spend::Characters(n) => seen.characters += n,
+            Spend::Searches(n) => seen.searches += n,
         }
     }
 
@@ -233,12 +240,13 @@ mod tests {
         log.stage(Slot::Tts, 0.41);
         log.stage(Slot::Tts, 0.3);
         log.spent(PresetId::OpenAi, Spend::Characters(62));
+        log.spent(PresetId::OpenAi, Spend::Searches(2));
         log.finished();
         assert_eq!(
             log.line(),
             "request 7: speech-to-text 0.6 s (2.5 s of audio), brain 1.4 s to its first words, \
              2 rounds with words, text-to-speech 0.4 s for the first sentence, 260 tokens in, 21 out, \
-             62 characters spoken; \
+             62 characters spoken, 2 web searches; \
              answered"
         );
     }

@@ -281,6 +281,11 @@ pub struct Preset {
     /// A fixed model name, when the client is an agent (OpenClaw).
     pub model: Option<&'static str>,
     pub behaviour: Behaviour,
+    /// Its brain's service can search the web on the endpoint pinnad uses
+    /// (ADR 0017). Anthropic only: Gemini's terms require a screen,
+    /// OpenRouter searches with a service the owner didn't pick, and OpenAI
+    /// searches only with separate models there.
+    pub web_search: bool,
 }
 
 const fn model() -> Behaviour {
@@ -317,6 +322,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::OpenRouter,
@@ -330,6 +336,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::Anthropic,
@@ -343,6 +350,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: true,
     },
     Preset {
         id: PresetId::Gemini,
@@ -356,6 +364,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::Groq,
@@ -369,6 +378,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::Mistral,
@@ -382,6 +392,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::ElevenLabs,
@@ -395,6 +406,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::Ollama,
@@ -408,6 +420,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::LmStudio,
@@ -421,6 +434,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
     Preset {
         id: PresetId::Hermes,
@@ -434,6 +448,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: agent(HistoryPolicy::Bytes(HistoryPolicy::BYTES_MAX), false),
+        web_search: false,
     },
     Preset {
         id: PresetId::OpenClaw,
@@ -447,6 +462,7 @@ static PRESETS: &[Preset] = &[
         },
         model: Some("openclaw/default"),
         behaviour: agent(HistoryPolicy::NewTurnOnly, true),
+        web_search: false,
     },
     Preset {
         id: PresetId::Custom,
@@ -460,6 +476,7 @@ static PRESETS: &[Preset] = &[
         },
         model: None,
         behaviour: model(),
+        web_search: false,
     },
 ];
 

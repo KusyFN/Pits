@@ -37,6 +37,8 @@ pub struct Context {
     /// The person recognized for this request (ADR 0038); `None` names
     /// nobody.
     pub speaker: Option<String>,
+    /// The brain may search the web (ADR 0017).
+    pub web_search: bool,
 }
 
 /// Another satellite of the group, as the brain hears of it.
@@ -84,6 +86,12 @@ pub fn system(owner: Option<&str>, extra: Option<&str>, ctx: &Context) -> String
     out
 }
 
+/// A spoken reply can't show links, and Anthropic asks that what its search
+/// found names its source (ADR 0017). In the context, so an owner's own
+/// prompt keeps it.
+pub const NAME_THE_SOURCE: &str = "When you answer from a web search, name the source in a few \
+words, such as the site or the publisher.";
+
 /// The context lines. `None` fields are left out.
 fn context_block(ctx: &Context) -> String {
     let mut lines: Vec<String> = Vec::new();
@@ -130,6 +138,9 @@ fn context_block(ctx: &Context) -> String {
             members.join(", ")
         ));
     }
+    if ctx.web_search {
+        lines.push(NAME_THE_SOURCE.to_owned());
+    }
     lines.join("\n")
 }
 
@@ -146,6 +157,7 @@ mod tests {
             satellite: "Kitchen Dot".into(),
             group: Vec::new(),
             speaker: None,
+            web_search: false,
         }
     }
 
@@ -183,6 +195,7 @@ mod tests {
             satellite: "Dot".into(),
             group: Vec::new(),
             speaker: None,
+            web_search: false,
         };
         let prompt = system(None, None, &ctx);
         assert!(prompt.contains("Local time: 14:03 (UTC)."));
@@ -266,5 +279,16 @@ mod tests {
             "{prompt}"
         );
         assert!(!system(None, None, &full()).contains("The speaker"));
+    }
+
+    #[test]
+    fn web_search_asks_for_the_source_even_with_the_owners_prompt() {
+        let ctx = Context {
+            web_search: true,
+            ..full()
+        };
+        let prompt = system(Some("Be a pirate."), None, &ctx);
+        assert!(prompt.ends_with(NAME_THE_SOURCE), "{prompt}");
+        assert!(!system(None, None, &full()).contains(NAME_THE_SOURCE));
     }
 }

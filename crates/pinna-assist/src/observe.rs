@@ -8,8 +8,13 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Spend {
     AudioSeconds(f32),
-    Tokens { input: u64, output: u64 },
+    Tokens {
+        input: u64,
+        output: u64,
+    },
     Characters(u64),
+    /// Web searches the brain's service ran (ADR 0017).
+    Searches(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

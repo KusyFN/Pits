@@ -247,6 +247,12 @@ pub fn request_failure(error: &ProviderError) -> String {
             may need Thinking set, such as None, under Services, Brain, Advanced."
                 .to_owned()
         }
+        // An Anthropic organization can switch web search off (ADR 0017).
+        (Slot::Chat, Reason::Http(400)) if preset(error.preset).web_search => {
+            "The service refused the request (400). Check the model's name. If Search the web is \
+            on under Assistant, Tools, the model or the account may not allow web search."
+                .to_owned()
+        }
         _ => refusal(error),
     }
 }
@@ -674,7 +680,10 @@ mod tests {
         let openai = ProviderError::new(Slot::Chat, PresetId::OpenAi, Reason::Http(400));
         assert!(request_failure(&openai).contains("Thinking"));
         let anthropic = ProviderError::new(Slot::Chat, PresetId::Anthropic, Reason::Http(400));
-        assert_eq!(request_failure(&anthropic), refusal(&anthropic));
+        assert!(!request_failure(&anthropic).contains("Thinking"));
+        assert!(request_failure(&anthropic).contains("Search the web"));
+        let gemini = ProviderError::new(Slot::Chat, PresetId::Gemini, Reason::Http(400));
+        assert_eq!(request_failure(&gemini), refusal(&gemini));
         // A 404 after a passed check is the request, not the address.
         let no_tools = ProviderError::new(Slot::Chat, PresetId::OpenRouter, Reason::Http(404));
         assert!(request_failure(&no_tools).contains("supports tool calls"));

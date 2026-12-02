@@ -35,6 +35,9 @@ pub(crate) struct ReplyRequest<'a> {
     pub sink: &'a ReplySink,
     pub ack: Option<&'a Path>,
     pub observer: &'a dyn Observer,
+    /// The owner switched web search on and the brain's service searches
+    /// (ADR 0017). Only a tool loop asks for it.
+    pub web_search: bool,
 }
 
 #[derive(Debug)]
@@ -180,6 +183,7 @@ pub(crate) async fn reply(
             } else {
                 None
             },
+            web_search: tool_loop && request.web_search,
         };
         let started = Instant::now();
         let start = async {
@@ -301,6 +305,12 @@ pub(crate) async fn reply(
             Step::Fail(reason) => {
                 return Err(ProviderError::new(Slot::Chat, request.chat_preset, reason));
             }
+            Step::Continue => {
+                tracing::info!(
+                    "the brain's service paused its turn in round {round}; asking it to go on"
+                );
+                round = round.saturating_add(1);
+            }
             Step::CallTools(calls) => {
                 let mut results = Vec::with_capacity(calls.len());
                 for (i, call) in calls.into_iter().enumerate() {
@@ -340,6 +350,7 @@ fn history_messages(history: &[Turn]) -> Vec<Message> {
             text: turn.assistant.clone(),
             calls: Vec::new(),
             signature: None,
+            content: None,
         });
     }
     messages
@@ -351,6 +362,9 @@ fn queue_out<'a>(driver: &Driver<'a>, synthesis: &mut FuturesOrdered<Synthesis<'
         Out::Usage { input, output } => driver
             .observer
             .spent(driver.chat_preset, Spend::Tokens { input, output }),
+        Out::Searches(count) => driver
+            .observer
+            .spent(driver.chat_preset, Spend::Searches(count)),
     }
 }
 
@@ -380,6 +394,7 @@ pub(crate) mod test_util {
         pub calls_allowed: bool,
         pub max_tokens: u32,
         pub user: Option<String>,
+        pub web_search: bool,
     }
 
     enum Round {
@@ -446,6 +461,7 @@ pub(crate) mod test_util {
                 calls_allowed: req.calls_allowed,
                 max_tokens: req.max_tokens,
                 user: req.user.map(str::to_owned),
+                web_search: req.web_search,
             });
             let round = lock(&self.rounds).pop_front().expect("scripted chat round");
             Box::pin(async move {
@@ -630,6 +646,7 @@ mod tests {
             sink,
             ack: None,
             observer,
+            web_search: false,
         }
     }
 
@@ -862,6 +879,94 @@ mod tests {
         let requests = chat.requests();
         assert_eq!((requests[0].tools, requests[0].calls_allowed), (1, true));
         assert_eq!((requests[1].tools, requests[1].calls_allowed), (1, false));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_paused_search_asks_again_with_the_round_unchanged() {
+        let paused = json!([
+            {"type": "text", "text": "Let me look. "},
+            {"type": "server_tool_use", "id": "srvtoolu-1", "name": "web_search", "input": {}},
+        ]);
+        let chat = ScriptedChat::new([
+            vec![
+                ChatDelta::Text("Let me look. ".into()),
+                ChatDelta::Content(paused.clone()),
+                ChatDelta::Paused,
+                ChatDelta::Searches(1),
+                ChatDelta::End,
+            ],
+            vec![ChatDelta::Text("It closes at six.".into()), ChatDelta::End],
+        ]);
+        let tts = ScriptedTts::default();
+        let behaviour = behaviour(RunLimits::MODEL, Delegation::ToolLoop);
+        let (sink, mut source) = reply_channel(2);
+        let events = TestEvents::default();
+        let observer = TestObserver::default();
+        let run = reply(
+            ReplyRequest {
+                web_search: true,
+                ..request(
+                    "When does the bakery close?",
+                    &chat,
+                    &tts,
+                    &SlowTool,
+                    &behaviour,
+                    &sink,
+                    &observer,
+                )
+            },
+            &events,
+        );
+        let (outcome, _) = tokio::join!(run, receive(&mut source, 2));
+        let outcome = outcome.unwrap();
+        assert_eq!(
+            outcome.turn.unwrap().assistant,
+            "Let me look. It closes at six."
+        );
+        let requests = chat.requests();
+        assert!(requests.iter().all(|r| r.web_search && r.calls_allowed));
+        assert_eq!(
+            requests[1].messages,
+            [
+                Message::User("When does the bakery close?".into()),
+                Message::Assistant {
+                    text: "Let me look. ".into(),
+                    calls: Vec::new(),
+                    signature: None,
+                    content: Some(paused),
+                },
+            ]
+        );
+        assert!(
+            observer
+                .spends
+                .lock()
+                .unwrap()
+                .contains(&(PresetId::OpenAi, Spend::Searches(1))),
+            "searches are counted"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_is_never_asked_to_search() {
+        let chat = ScriptedChat::new([vec![ChatDelta::Text("Hi.".into()), ChatDelta::End]]);
+        let tts = ScriptedTts::default();
+        let behaviour = behaviour(RunLimits::AGENT, Delegation::HandOff);
+        let (sink, mut source) = reply_channel(2);
+        let events = TestEvents::default();
+        let observer = TestObserver::default();
+        let run = reply(
+            ReplyRequest {
+                web_search: true,
+                ..request(
+                    "Hello", &chat, &tts, &SlowTool, &behaviour, &sink, &observer,
+                )
+            },
+            &events,
+        );
+        let (outcome, _) = tokio::join!(run, receive(&mut source, 1));
+        outcome.unwrap();
+        assert!(!chat.requests()[0].web_search);
     }
 
     #[tokio::test(start_paused = true)]

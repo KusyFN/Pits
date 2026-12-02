@@ -78,6 +78,7 @@ impl GeminiChat {
                     text,
                     calls,
                     signature,
+                    ..
                 } => {
                     flush_function_responses(&mut contents, &mut function_responses);
                     let mut parts = Vec::new();
@@ -373,6 +374,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -413,6 +415,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -453,6 +456,7 @@ mod tests {
                 text: "I will check.".into(),
                 calls,
                 signature: Some("sig-1".into()),
+                content: None,
             },
             Message::ToolResult {
                 call_id: "call-1".into(),
@@ -489,6 +493,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: Some("ignored-by-gemini"),
+                web_search: false,
             },
         )
         .await;
@@ -553,6 +558,7 @@ mod tests {
             calls_allowed: false,
             max_tokens: 10,
             user: None,
+            web_search: false,
         };
         let body = adapter(&server, "gemini-test").request_json(&last);
         assert_eq!(

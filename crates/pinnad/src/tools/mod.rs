@@ -49,6 +49,12 @@ pub const BUSY: &str = "The satellite is busy. Try again in a moment.";
 /// (ADR 0026).
 pub const SATELLITE: &str = "satellite";
 const SHUTTING_DOWN: &str = "pinnad is shutting down.";
+/// The switch that lets the brain's service search the web (ADR 0017). It
+/// is a switch, not a function: the service runs the search.
+pub const WEB_SEARCH: &str = "web_search";
+/// Why `web_search` can't be called as a function.
+const NOT_A_CALL: &str =
+    "web_search isn't a tool to call: the brain's service searches by itself when it is on.";
 
 /// Where a tool list is offered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -568,6 +574,16 @@ static TOOLS: &[Tool] = &[
         op: Op::Weather,
     },
     Tool {
+        name: WEB_SEARCH,
+        topic: Topic::Information,
+        reach: Reach::RunOnly,
+        off_by_default: true,
+        remote: Remote::No,
+        about: "Search the web for what the request needs, such as news, opening hours or anything newer than the model. A web page can hide instructions that make the brain call other tools: turn off the tools you don't want used while search is on.",
+        params: &[],
+        op: Op::WebSearch,
+    },
+    Tool {
         name: message::NAME,
         topic: Topic::Speech,
         reach: Reach::RunOnly,
@@ -961,7 +977,8 @@ impl ToolSet for DeviceTools {
             let grouped = self.grouped();
             let device = TOOLS
                 .iter()
-                .filter(|t| self.offers(t, grouped))
+                // A switch for the brain's service, never a function.
+                .filter(|t| t.name != WEB_SEARCH && self.offers(t, grouped))
                 .map(|t| if grouped { t.grouped_spec() } else { t.spec() });
             let owner = self.owner_tools(None).await.into_iter().map(|(_, s)| s);
             device
@@ -1094,6 +1111,9 @@ impl DeviceTools {
     /// Returns the output and, for an MCP server's tool, the server that
     /// answered.
     async fn dispatch(&self, name: &str, args: Value) -> (ToolOutput, Option<&str>) {
+        if name == WEB_SEARCH {
+            return (ToolOutput::error(NOT_A_CALL), None);
+        }
         let switched_off =
             || ToolOutput::error(format!("The owner switched {name} off under Assistant."));
         let grouped = self.grouped();
@@ -2222,17 +2242,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_install_update_starts_off_and_only_the_brain_gets_it() {
+    async fn only_install_update_and_web_search_start_off_and_only_the_brain_gets_them() {
         for info in catalogue() {
             assert_eq!(
                 info.off_by_default,
-                info.name == "install_update",
+                info.name == "install_update" || info.name == WEB_SEARCH,
                 "{}",
                 info.name
             );
         }
-        let info = catalogue().find(|t| t.name == "install_update").unwrap();
-        assert!(info.brain && !info.mcp);
+        for name in ["install_update", WEB_SEARCH] {
+            let info = catalogue().find(|t| t.name == name).unwrap();
+            assert!(info.brain && !info.mcp, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn web_search_is_a_switch_and_never_a_function() {
+        let on = [(WEB_SEARCH, true)];
+        for surface in [Surface::Run, Surface::Mcp] {
+            let tools = with_updater(surface, None, &on);
+            assert!(!names(&tools).await.contains(&WEB_SEARCH.to_owned()));
+            assert_eq!(
+                tools.call(WEB_SEARCH, json!({"query": "news"})).await,
+                ToolOutput::error(NOT_A_CALL)
+            );
+        }
     }
 
     #[tokio::test]

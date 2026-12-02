@@ -76,6 +76,8 @@ pub struct RunRequest {
     pub observer: Arc<dyn Observer>,
     /// Takes who spoke into account for spoken runs; typed runs never call it.
     pub personalize: Option<Arc<dyn Personalize>>,
+    /// Ask the brain's service to search the web (ADR 0017).
+    pub web_search: bool,
 }
 
 /// Execute one request as a single future. Dropping it drops every in-flight
@@ -94,6 +96,7 @@ pub async fn run(req: RunRequest, events: &dyn RunEvents) {
         ack,
         observer,
         personalize,
+        web_search,
     } = req;
     let mut system = system;
     let mut history = history;
@@ -178,6 +181,7 @@ pub async fn run(req: RunRequest, events: &dyn RunEvents) {
             sink: &sink,
             ack: ack.as_deref(),
             observer: observer.as_ref(),
+            web_search,
         },
         events,
     )
@@ -312,6 +316,7 @@ mod tests {
             ack: None,
             observer,
             personalize: None,
+            web_search: false,
         }
     }
 

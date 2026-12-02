@@ -17,13 +17,22 @@ use crate::{
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     Sentence(String),
-    Usage { input: u64, output: u64 },
+    Usage {
+        input: u64,
+        output: u64,
+    },
+    /// Web searches the service ran.
+    Searches(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     CallTools(Vec<ToolCall>),
-    Done { reply: String },
+    /// The service paused its own loop: ask again with the round as it is.
+    Continue,
+    Done {
+        reply: String,
+    },
     Fail(Reason),
 }
 
@@ -38,6 +47,11 @@ pub struct Harness {
     calls: Vec<ToolCall>,
     /// The provider token for this round's calls (Gemini).
     signature: Option<String>,
+    /// The round as the provider sent it, to send back unchanged
+    /// (Anthropic's web search blocks).
+    content: Option<Value>,
+    /// The service paused its own loop this round.
+    paused: bool,
     reply: String,
     pending: Vec<Out>,
 }
@@ -54,6 +68,8 @@ impl Harness {
             round_text: String::new(),
             calls: Vec::new(),
             signature: None,
+            content: None,
+            paused: false,
             reply: String::new(),
             pending: Vec::new(),
         }
@@ -80,7 +96,10 @@ impl Harness {
                     self.signature = Some(signature);
                 }
             }
+            ChatDelta::Content(content) => self.content = Some(content),
+            ChatDelta::Paused => self.paused = true,
             ChatDelta::Usage { input, output } => out.push(Out::Usage { input, output }),
+            ChatDelta::Searches(count) => out.push(Out::Searches(count)),
             ChatDelta::End => self.flush(&mut out),
         }
         out
@@ -94,23 +113,32 @@ impl Harness {
 
         let calls = std::mem::take(&mut self.calls);
         let signature = self.signature.take();
-        if !self.round_text.is_empty() || !calls.is_empty() {
+        let content = self.content.take();
+        let paused = std::mem::take(&mut self.paused);
+        if !self.round_text.is_empty() || !calls.is_empty() || content.is_some() {
             self.messages.push(Message::Assistant {
                 text: std::mem::take(&mut self.round_text),
                 calls: calls.clone(),
                 signature,
+                content,
             });
         } else {
             self.round_text.clear();
         }
 
-        if calls.is_empty() || !self.tools_offered {
+        // A paused round resumes as the next one, and counts like one.
+        let resume = paused && calls.is_empty();
+        if (calls.is_empty() && !resume) || !self.tools_offered {
             return Step::Done {
                 reply: self.reply.clone(),
             };
         }
         if self.round >= self.limits.rounds {
             return Step::Fail(Reason::Protocol);
+        }
+        if resume {
+            self.round = self.round.saturating_add(1);
+            return Step::Continue;
         }
 
         let mut valid = Vec::new();
@@ -358,5 +386,42 @@ mod tests {
             &harness.messages()[1],
             Message::Assistant { calls, .. } if calls.is_empty()
         ));
+    }
+
+    #[test]
+    fn a_paused_round_continues_and_counts_toward_the_rounds() {
+        let mut limits = RunLimits::MODEL;
+        limits.rounds = 2;
+        let mut harness = Harness::new("News?".into(), &limits, true);
+        let content = json!([{"type": "server_tool_use", "id": "s", "name": "web_search"}]);
+        harness.on_delta(ChatDelta::Content(content.clone()));
+        assert_eq!(harness.on_delta(ChatDelta::Searches(1)), [Out::Searches(1)]);
+        harness.on_delta(ChatDelta::Paused);
+        harness.on_delta(ChatDelta::End);
+        assert_eq!(harness.on_stream_end(), Step::Continue);
+        // A round with no words still goes back: it holds the search.
+        assert_eq!(
+            harness.messages().last(),
+            Some(&Message::Assistant {
+                text: String::new(),
+                calls: Vec::new(),
+                signature: None,
+                content: Some(content),
+            })
+        );
+
+        // The second round is the last: pausing again ends the request.
+        harness.on_delta(ChatDelta::Paused);
+        harness.on_delta(ChatDelta::End);
+        assert_eq!(harness.on_stream_end(), Step::Fail(Reason::Protocol));
+    }
+
+    #[test]
+    fn calls_in_a_paused_round_run_first() {
+        let mut harness = Harness::new("Weather?".into(), &RunLimits::MODEL, true);
+        harness.on_delta(call("one", json!({})));
+        harness.on_delta(ChatDelta::Paused);
+        harness.on_delta(ChatDelta::End);
+        assert!(matches!(harness.on_stream_end(), Step::CallTools(_)));
     }
 }

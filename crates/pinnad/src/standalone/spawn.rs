@@ -126,6 +126,7 @@ impl ProdSpawner {
             ack: live.ack.clone(),
             observer: log,
             personalize,
+            web_search: live.web_search(),
         })
     }
 }
@@ -187,6 +188,7 @@ fn system_prompt(
             satellite: device.name.clone(),
             group,
             speaker,
+            web_search: live.web_search(),
         },
     )
 }
@@ -789,6 +791,7 @@ mod tests {
                 text: "Done.".into(),
                 calls: Vec::new(),
                 signature: None,
+                content: None,
             }
         );
         assert_eq!(last[22], Message::User("Question 12?".into()));
@@ -1012,5 +1015,47 @@ mod tests {
         assert!(!system.contains("Be formal."), "{system}");
         assert!(!system.contains("The speaker"), "{system}");
         assert!(sat.last_speaker.is_empty());
+    }
+
+    #[test]
+    fn web_search_needs_the_switch_and_a_brain_that_searches_in_a_tool_loop() {
+        let live = |brain: PresetId, on: Option<bool>| AssistLive {
+            pipeline: Some(Arc::new(pipeline(
+                Heard::Text("Hi"),
+                FakeChat::answering("Hi."),
+                brain,
+            ))),
+            switches: on
+                .map(|on| [(crate::tools::WEB_SEARCH.to_owned(), on)].into())
+                .unwrap_or_default(),
+            ..AssistLive::empty()
+        };
+        assert!(live(PresetId::Anthropic, Some(true)).web_search());
+        // It starts off.
+        assert!(!live(PresetId::Anthropic, None).web_search());
+        assert!(!live(PresetId::Anthropic, Some(false)).web_search());
+        // A service that can't search on our endpoint, and an agent.
+        assert!(!live(PresetId::OpenAi, Some(true)).web_search());
+        assert!(!live(PresetId::Gemini, Some(true)).web_search());
+        assert!(!live(PresetId::Hermes, Some(true)).web_search());
+        assert!(!AssistLive::empty().web_search());
+
+        let device = DeviceFacts {
+            name: "Kitchen".into(),
+            time_zone: None,
+            device_id: "d".into(),
+        };
+        let prompt = |live: &AssistLive| {
+            system_prompt(
+                live,
+                &device,
+                Vec::new(),
+                SystemTime::UNIX_EPOCH,
+                None,
+                None,
+            )
+        };
+        assert!(prompt(&live(PresetId::Anthropic, Some(true))).contains(prompt::NAME_THE_SOURCE));
+        assert!(!prompt(&live(PresetId::OpenAi, Some(true))).contains(prompt::NAME_THE_SOURCE));
     }
 }

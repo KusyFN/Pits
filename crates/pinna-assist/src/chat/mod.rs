@@ -14,6 +14,7 @@ use futures_util::{FutureExt as _, StreamExt, stream};
 use pinna_http::{SseDecoder, SseEvent, reqwest};
 use pinna_mcp::{ToolCall, ToolSpec};
 use reqwest::Response;
+use serde_json::Value;
 
 use crate::{
     error::{ProviderError, Reason, Slot},
@@ -58,10 +59,19 @@ pub enum ChatDelta {
     /// An opaque token the provider wants back with the round's calls
     /// (Gemini's `thoughtSignature`).
     Signature(String),
+    /// The round's assistant content as the provider sent it, when it holds
+    /// blocks that must go back unchanged (Anthropic's web search blocks).
+    /// Comes once, before [`ChatDelta::End`].
+    Content(Value),
+    /// The service paused its own loop (Anthropic's `pause_turn`): the round
+    /// goes back unchanged, with nothing after it, to resume.
+    Paused,
     Usage {
         input: u64,
         output: u64,
     },
+    /// Web searches the service ran for this round.
+    Searches(u64),
     End,
 }
 
@@ -74,6 +84,10 @@ pub enum Message {
         /// What [`ChatDelta::Signature`] carried for these calls; sent back
         /// unchanged by the adapter that asked for it.
         signature: Option<String>,
+        /// What [`ChatDelta::Content`] carried for this round. The adapter
+        /// that sent it sends it back in place of `text` and `calls`; the
+        /// others build the turn from those.
+        content: Option<Value>,
     },
     ToolResult {
         call_id: String,
@@ -93,6 +107,9 @@ pub struct ChatRequest<'a> {
     pub calls_allowed: bool,
     pub max_tokens: u32,
     pub user: Option<&'a str>,
+    /// Ask the service to search the web when the model needs it (ADR 0017).
+    /// Only an adapter whose service searches reads it.
+    pub web_search: bool,
 }
 
 pub trait Chat: Send + Sync {

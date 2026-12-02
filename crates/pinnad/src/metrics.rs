@@ -269,6 +269,7 @@ pub struct StandaloneCounters {
     audio: Family<Preset, Counter<f64, AtomicU64>>,
     tokens: Family<Tokens, Counter>,
     characters: Family<Preset, Counter>,
+    searches: Family<Preset, Counter>,
     guards: Family<GuardKind, Counter>,
 }
 
@@ -280,6 +281,7 @@ impl Default for StandaloneCounters {
             audio: Family::default(),
             tokens: Family::default(),
             characters: Family::default(),
+            searches: Family::default(),
             guards: Family::default(),
         }
     }
@@ -334,6 +336,9 @@ impl Observer for StandaloneCounters {
             }
             Spend::Characters(n) => {
                 self.characters.get_or_create(&Preset { preset }).inc_by(n);
+            }
+            Spend::Searches(n) => {
+                self.searches.get_or_create(&Preset { preset }).inc_by(n);
             }
         }
     }
@@ -456,6 +461,11 @@ pub fn registry(
         "pinna_standalone_characters",
         "Characters sent to text-to-speech, by preset",
         s.characters.clone(),
+    );
+    r.register(
+        "pinna_standalone_web_searches",
+        "Web searches the brain's service ran, as it reported them, by preset",
+        s.searches.clone(),
     );
     r.register(
         "pinna_standalone_guards",
@@ -1702,6 +1712,8 @@ Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
             },
         );
         o.spent(PresetId::ElevenLabs, Spend::Characters(42));
+        o.spent(PresetId::Anthropic, Spend::Searches(1));
+        o.spent(PresetId::Anthropic, Spend::Searches(2));
         for g in [
             Guard::NoSpeech,
             Guard::Invented,
@@ -1767,6 +1779,10 @@ Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
         has(
             &t,
             "pinna_standalone_characters_total{preset=\"elevenlabs\"} 42",
+        );
+        has(
+            &t,
+            "pinna_standalone_web_searches_total{preset=\"anthropic\"} 3",
         );
         for guard in [
             "no_speech",

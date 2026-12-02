@@ -357,6 +357,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -407,6 +408,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -455,6 +457,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -492,6 +495,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -524,6 +528,7 @@ mod tests {
                 text: "I will check.".into(),
                 calls: vec![call],
                 signature: None,
+                content: None,
             },
             Message::ToolResult {
                 call_id: "call-1".into(),
@@ -546,6 +551,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: Some("pinna-device"),
+                web_search: false,
             },
         )
         .await;
@@ -595,6 +601,7 @@ mod tests {
                 calls_allowed: true,
                 max_tokens: 500,
                 user: None,
+                web_search: false,
             },
         )
         .await;
@@ -619,6 +626,7 @@ mod tests {
             calls_allowed: false,
             max_tokens: 10,
             user: None,
+            web_search: false,
         };
         let body = adapter(&server).request_json(&last);
         assert_eq!(body["tool_choice"], json!("none"));
@@ -649,6 +657,7 @@ mod tests {
             calls_allowed: true,
             max_tokens: 10,
             user: None,
+            web_search: false,
         };
         assert!(
             adapter(&server)

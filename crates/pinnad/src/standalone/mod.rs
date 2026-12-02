@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use pinna_assist::config::{Place, Station};
 use pinna_assist::pipeline::{Pipeline, Speech};
-use pinna_assist::presets::{Behaviour, PresetId, Slots, preset};
+use pinna_assist::presets::{Behaviour, Delegation, PresetId, Slots, preset};
 use pinna_http::Secret;
 use pinna_mcp::McpCredential;
 use pinna_mcp::client::{McpClient, McpToolSet};
@@ -75,6 +75,18 @@ impl AssistLive {
         self.pipeline
             .as_ref()
             .map_or(preset(PresetId::Custom).behaviour, |p| p.behaviour)
+    }
+
+    /// The owner turned web search on, and the brain's service searches
+    /// for a tool loop (ADR 0017). The switch starts off.
+    pub fn web_search(&self) -> bool {
+        self.switches
+            .get(crate::tools::WEB_SEARCH)
+            .copied()
+            .unwrap_or(false)
+            && self.pipeline.as_ref().is_some_and(|p| {
+                p.behaviour.delegation == Delegation::ToolLoop && preset(p.presets.chat).web_search
+            })
     }
 }
 

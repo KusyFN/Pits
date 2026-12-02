@@ -6,7 +6,9 @@ ADR 0021 (finding the other satellites). Amends ADR 0005 (a second kind of
 caller on the dashboard's listener), ADR 0017 (a key that leaves the device,
 and the tools), ADR 0020 (metrics) and ADR 0024 (more changes that rewrite
 the mDNS record). Amended 2026-11-27: a member in Home Assistant mode takes
-messages and runs the group's control calls, except timers.
+messages and runs the group's control calls, except timers. Amended
+2026-12-02: `PeerService` runs over mutual TLS on its own port, and `Join`
+no longer sends the key in the clear (ADR 0041).
 
 Not built yet (2026-11-19): the wake word arbitration of "One answer to the
 wake word". Only its measurement is built: the capture loop logs each wake
@@ -128,10 +130,11 @@ group.
   others; the member list keeps the last one heard. A rename can still make
   two members share a name: a tool call naming them is refused, and the
   result names both by host name.
-- **Add sends the key unencrypted** (amends ADR 0017, whose keys never leave
-  the device), over the dashboard's listener, as plain HTTP on the LAN.
-  Anyone who can read the LAN's traffic can read it. They can already read
-  the keys an owner types into the dashboard.
+- **Add sends the key over TLS** (amends ADR 0017, whose keys never leave
+  the device), to the key the newcomer showed in the handshake
+  ([ADR 0041](0041-mutual-tls-between-satellites.md)).
+  Amended 2026-12-02: Add sent the key unencrypted, as plain HTTP on the
+  dashboard's listener.
 - **Two Adds at once.** A satellite with an Add of its own under way refuses
   a `Join`. Two satellites that add each other at the same moment both fail,
   and each dashboard says to try again.
@@ -150,8 +153,9 @@ group.
     MAC the receiver doesn't know makes it fetch and merge the caller's list
     first, and refuse only if the caller is still not a member. The search
     may not list a newcomer for a minute, so every call names the caller's
-    web port, and the receiver calls back at the address the call came
-    from. `GetGroup`
+    web port and, since ADR 0041, its peer port, and the receiver calls back
+    at the address the call came from, pinning the key that call came
+    with. `GetGroup`
     needs only a valid tag, and a merge never starts another merge, so two
     newcomers calling each other don't loop.
   - A refused call never makes a satellite forget: a member that was
@@ -177,18 +181,20 @@ group.
 
 ### Calls between members
 
-- **`PeerService` on the dashboard's listener** (amends ADR 0005): Connect RPC
-  from `proto/pinna/v1/peer.proto`, beside `DeviceService` and
-  `AssistantService`. Its callers are satellites, not browsers. The Host
-  allowlist applies; members call each other by IP address.
+- **`PeerService` on its own listener, over mutual TLS** (ADR 0041): Connect
+  RPC from `proto/pinna/v1/peer.proto`. Its callers are satellites, not
+  browsers. Members call each other by IP address, and know each other by
+  the key hash in the member list. Amended 2026-12-02: it was plain HTTP on
+  the dashboard's listener, beside `DeviceService` and `AssistantService`,
+  behind the Host allowlist (amending ADR 0005).
 - **Its calls:** `Join` (the group id, key and member list), `GetGroup` (the
   signed list), `PutGroup` (list entries), `Deliver` (a message) and `Call` (a
   device tool).
 - **Every call and answer except `Join` is signed.** A Connect handler never
   sees the bytes that were sent, so each call and answer is an envelope: the
   group id, the sender's MAC, the inner message encoded as protobuf bytes,
-  and a tag. The inner message starts with the sender's facts, its web port
-  and mode (`PeerSender` in `proto/pinna/v1/peer.proto`), so they are signed
+  and a tag. The inner message starts with the sender's facts, its web port,
+  peer port (ADR 0041) and mode (`PeerSender` in `proto/pinna/v1/peer.proto`), so they are signed
   too. The tag is an HMAC-SHA256 under the group key over a fixed context,
   `pinna-group-v1`, a purpose, the group id, the MAC and those bytes, joined
   by zero bytes. The purpose is the method and `call` or `answer`, such as
@@ -205,7 +211,8 @@ group.
   (ADR 0008), only the owner opening the dashboard keeps the new network;
   a call to `PeerService` doesn't count.
 - **Members call each other at the addresses the search heard**: the first
-  IPv4 address, then the first IPv6 address, 1 s each to connect. A member
+  IPv4 address, then the first IPv6 address, 1 s each to connect, on the
+  `peer_port` of its record (ADR 0041). A member
   the search no longer lists (two missed searches with its dashboard not
   answering, or ten missed searches, ADR 0021) is unreachable and isn't
   called.

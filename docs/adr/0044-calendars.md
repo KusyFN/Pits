@@ -56,7 +56,8 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
     Only calendars whose server says they take events
     (`supported-calendar-component-set`) are listed, empty ones included;
     reminder lists are left out.
-    It tries the address, then `/.well-known/caldav` on its host (RFC 6764),
+    It tries the address and `/.well-known/caldav` on its host (RFC 6764),
+    the well-known address first when the address is only a host,
     and follows the principal to the calendar home, on another host if the
     server says so (iCloud does). DNS SRV records aren't looked up: the owner
     enters the server's address. It also reads the account's own addresses
@@ -139,9 +140,10 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
   `minutes` (5 to 1,440; 60 when left out; ignored for a whole-day event) and
   `calendar` (a name).
 - **Without `calendar`,** an event goes to the person's own calendar when
-  they have exactly one that takes events; otherwise to the only calendar for
-  everyone that does; otherwise the tool refuses and names the choices, so
-  the brain asks.
+  they have exactly one that takes events; when they have none, or no person
+  is recognized, to the only calendar for everyone that does; otherwise the
+  tool refuses and names the choices, so the brain asks. A person with two
+  calendars of their own is asked, not sent to the household's.
 - **CalDAV calendars only.** A subscription is read-only; a calendar whose
   server refuses the write (a calendar shared read-only) says so.
 - **The event** is a plain `VEVENT`: a new `UID`, `DTSTAMP`, the start and
@@ -170,7 +172,7 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
   - Neither `add_event` nor `remove_added_event` counts as another tool for
     the note tools, and the note tools don't count for them: none of them
     returns anyone else's text.
-- **The result reads the event back** ("Added to Anna: Dentist, Thursday 4
+- **The result reads the event back** ("Added to Anna: Dentist, Friday 4
   December 2026, 15:00 to 16:00."), and the tool's description tells the
   brain to say it, so a misheard day or time is heard at once.
 
@@ -183,7 +185,10 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
   it can be left out. Otherwise it refuses and names them.
 - **It deletes with `If-Match`** and the `ETag` the write returned, so an
   event someone changed since is kept: "Dentist was changed since it was
-  added. Remove it in the calendar app."
+  added. Remove it in the calendar app." A server that returns no `ETag` for
+  the new event gets the delete without one: within the 15 minutes, a change
+  by someone else is unlikely, and asking for the event again to compare it
+  isn't worth the code.
 - **It takes the same order rule as `add_event`**, `calendar_events`
   excepted. It needs no words rule: it removes only what was added on a
   person's words.
@@ -209,7 +214,8 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
   `standalone.toml`: an account's id, kind, host, user name, own addresses
   and revision; a calendar's id, account, address (a CalDAV calendar's, as
   discovery found it), the server's name, the owner's name, whether it is
-  on, its person and whether it takes events.
+  on, its person and whether the account can write to it. Discovery lists
+  only calendars that take events.
 - **The address and password are secrets** (ADR 0017), in `secrets.toml`. An
   address can carry a token (a subscription's always does), so an account is
   shown by its host only, as an MCP server is. A password belongs to the
@@ -217,19 +223,21 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
 - **Plain `http://` is allowed** for a server on the home network, and the
   dashboard warns that the password crosses the network unencrypted.
 - Removing a person unlinks their calendars; they become calendars for
-  everyone, off. A factory reset removes the accounts with the rest of
+  everyone, off. Until then, and should the unlinking fail, a calendar whose
+  person isn't there is no request's. A factory reset removes the accounts with the rest of
   `/var/lib/pinna` (ADR 0010).
 
 ### On the dashboard
 
 - **Assistant, Tools, Calendars:** the accounts, each with its host, its
   problem when the last check failed, and its calendars: a switch, the name,
-  the person, and "Read-only" for a subscription. Add, change, refresh and
+  the person, and "Read-only" for a subscription or a calendar the account
+  can't write to. Add, change, refresh and
   remove an account; removing asks first.
 - **RPCs in `AssistantService`:** `SetCalendarAccount` (add or change, which
   finds the calendars again), `DeleteCalendarAccount` and `SetCalendar` (a
   calendar's switch, name and person). Edits carry revisions, as MCP servers'
-  do. `Assistant.calendars` lists the accounts.
+  do. `Assistant.calendar_accounts` lists the accounts.
 - **The page says** that the brain gets the events of the calendars that are
   on when a request asks, that event text from invitations is anyone's, and
   what to enter for iCloud (`https://caldav.icloud.com`, the Apple Account's
@@ -246,9 +254,10 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
   outcome and the time. Never an event's text, a calendar's address or a
   user name.
 - A calendar that fails is logged with its id and the reason
-  ("calendar cal-2: the server answered 401").
-- `add_event`'s refusals are counted with the notes', by reason, in a metric
-  of their own: `pinna_calendar_refused_total{reason}` (`order`, `words`,
+  ("calendar cal-2: the server answered 500", or for a 401 "the server
+  refused the user name or password").
+- `add_event`'s refusals, and `remove_added_event`'s by the order rule, are
+  counted like the notes', by reason, in a metric of their own: `pinna_calendar_refused_total{reason}` (`order`, `words`,
   `which`, `read_only`, `time_zone`, `twice`).
 
 ### Libraries: our own, on `jiff` and `roxmltree`
@@ -313,10 +322,11 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
     Windows zone names), the query and its limits, whose calendars a request
     sees, the default calendar for `add_event`, the guard and its exception,
     invitations not answered, the event `add_event` writes, and undoing it;
-  - the discovery and query against recorded answers of iCloud, Fastmail and
-    Nextcloud;
-  - `just e2e` for a spoken request that reads a calendar, one that adds an
-    event and one that removes it again, against a local CalDAV server;
+  - the discovery and query against a fake server that answers the way
+    iCloud does (the well-known redirect, a calendar home on another host, a
+    reminder list and a read-only calendar);
+  - `just e2e` for a spoken request in which the brain reads a calendar, adds
+    an event and removes it again, against a local CalDAV server;
   - `just web-check` for the dashboard.
 - Open after building: a run against the owner's iCloud and Fastmail
   accounts, on the Echo Dot (2nd gen).

@@ -94,7 +94,10 @@ notes, without depending on the language:
   Once the brain has had another tool's result, `save_note` and `forget_note`
   refuse: "Notes change only on what the person says, before other tools
   answer. Ask them to say it again." This is the rule that keeps a tool's
-  text out.
+  text out. A web search the brain's service runs on its own side comes
+  back inside the brain's answer, with no round in between: its results
+  count from the answer they came in, so a call in that answer is refused
+  too.
 - **A note uses only words the person said in this request.** Each word of the
   note must be a word of the request's text, the transcript or the typed
   question, ignoring case and punctuation. In scripts written without spaces
@@ -231,11 +234,6 @@ the person hears it read back and can say "No, the blue pot" or "Forget that".
   the Echo Dot (2nd gen), check that it saves only when asked, reads back,
   and doesn't bring notes up unasked. The refusal counts show whether the
   word rule gets in the way.
-- **Tools the service runs itself.** The order rule sees only the tools
-  pinnad runs. A search the model's service runs on its own side returns its
-  text inside one answer, with no round in between. Such a search, once
-  built, has to count as another tool's result for the notes, from the answer
-  it came in.
 
 ## Alternatives not taken
 

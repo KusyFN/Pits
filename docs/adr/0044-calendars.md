@@ -291,6 +291,7 @@ ADR 0042 (the guard that `add_event` shares with the note tools).
   | libdav alone | +1.31 MB | +0.67 MB |
   | a client of our own on reqwest and roxmltree, alone | +79 KB | +51 KB |
   | `pinna-calendar` whole: client, reader, writer, expansion, zone table | +248 KB | +150 KB |
+  | the feature as built: the crate, the three tools, the accounts, the RPCs | +579 KB | +318 KB |
 
   libdav brings its own HTTP stack and a DNS resolver (`domain`) for SRV
   discovery; calcard, icalendar and rrule bring chrono with a compiled-in time

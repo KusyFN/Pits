@@ -25,8 +25,10 @@ use pinna_api::{
 
 use crate::api::{caller, session_cookie};
 use crate::assistant_api::refused;
+use crate::group::Group;
+use crate::group::model::{Member, same_mac};
 use crate::people::enroll::{Enroller, Event, Failure};
-use crate::people::notes::{MAX_NOTE, MAX_NOTES, Note, NoteEdit, Source};
+use crate::people::notes::{EVERYONE, MAX_NOTE, MAX_NOTES, Note, NoteEdit, Source};
 use crate::people::recognizer::State;
 use crate::people::voiceprints::Voice;
 use crate::people::{
@@ -36,6 +38,7 @@ use crate::people::{
 pub struct PeopleApi {
     people: Arc<People>,
     enroller: Option<Arc<Enroller>>,
+    group: Option<Arc<Group>>,
 }
 
 impl PeopleApi {
@@ -43,12 +46,20 @@ impl PeopleApi {
         Self {
             people,
             enroller: None,
+            group: None,
         }
     }
 
     /// Answer `Enroll` with `enroller`.
     pub fn with_enroller(mut self, enroller: Arc<Enroller>) -> Self {
         self.enroller = Some(enroller);
+        self
+    }
+
+    /// Name the satellites the notes for everyone were saved on, in `group`
+    /// (ADR 0043).
+    pub fn with_group(mut self, group: Arc<Group>) -> Self {
+        self.group = Some(group);
         self
     }
 }
@@ -83,7 +94,7 @@ fn everyone_else(e: EveryoneElse) -> MessageField<EveryoneElseView, Inline<Every
     })
 }
 
-fn note(n: Note) -> NoteMessage {
+fn note(n: Note, satellite: String, saved_elsewhere: bool) -> NoteMessage {
     NoteMessage {
         id: n.id,
         list: n.list,
@@ -94,8 +105,43 @@ fn note(n: Note) -> NoteMessage {
             Source::Dashboard => NoteSource::NOTE_SOURCE_DASHBOARD,
         }),
         revision: n.revision,
+        satellite,
+        saved_elsewhere,
         ..Default::default()
     }
+}
+
+/// Whether another satellite of the group saved `n`, while this one shares
+/// notes (`shared`): changing it here replaces it on every satellite with a
+/// note saved here (ADR 0043).
+fn saved_elsewhere(shared: bool, n: &Note) -> bool {
+    shared && n.list == EVERYONE && !n.origin.is_empty()
+}
+
+/// The name of the satellite a note for everyone was saved on (ADR 0043): the
+/// member entry with its MAC, this satellite's own entry for a note saved
+/// here, or the MAC itself when no member has it or its name is empty.
+fn satellite_name(origin: &str, own_mac: &str, members: &[Member]) -> String {
+    let mac = if origin.is_empty() { own_mac } else { origin };
+    members
+        .iter()
+        .find(|m| same_mac(&m.mac, mac) && !m.name.is_empty())
+        .map_or_else(|| mac.to_owned(), |m| m.name.clone())
+}
+
+/// The satellite a note was saved on, for a note for everyone while the
+/// satellite shares notes (ADR 0043). Empty otherwise.
+fn satellite_of(group: Option<&Group>, n: &Note) -> String {
+    let Some(group) = group.filter(|_| n.list == EVERYONE) else {
+        return String::new();
+    };
+    let members = group
+        .service()
+        .group()
+        .joined
+        .map(|joined| joined.members)
+        .unwrap_or_default();
+    satellite_name(&n.origin, group.own_mac(), &members)
 }
 
 fn recognition(state: State) -> Recognition {
@@ -263,8 +309,19 @@ impl PeopleService for PeopleApi {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, GetNotesRequest>,
     ) -> ServiceResult<GetNotesResponse> {
+        let group = self.group.as_deref().filter(|group| group.shares_notes());
         Response::ok(GetNotesResponse {
-            notes: self.people.notes().into_iter().map(note).collect(),
+            notes: self
+                .people
+                .notes()
+                .into_iter()
+                .map(|n| {
+                    let satellite = satellite_of(group, &n);
+                    let elsewhere = saved_elsewhere(group.is_some(), &n);
+                    note(n, satellite, elsewhere)
+                })
+                .collect(),
+            shared_in_group: group.is_some(),
             ..Default::default()
         })
     }
@@ -284,8 +341,11 @@ impl PeopleService for PeopleApi {
                 source: Source::Dashboard,
             })
             .map_err(refused)?;
+        let group = self.group.as_deref().filter(|group| group.shares_notes());
+        let satellite = satellite_of(group, &saved);
+        let elsewhere = saved_elsewhere(group.is_some(), &saved);
         Response::ok(SetNoteResponse {
-            note: MessageField::some(note(saved)),
+            note: MessageField::some(note(saved, satellite, elsewhere)),
             ..Default::default()
         })
     }
@@ -311,6 +371,60 @@ mod tests {
     use crate::people::voiceprints::synthetic;
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn only_a_shared_note_another_satellite_saved_is_saved_elsewhere() {
+        let note = |list: &str, origin: &str| Note {
+            id: "n1".into(),
+            list: list.into(),
+            text: "the key is in the blue pot".into(),
+            saved_unix_ms: 0,
+            source: Source::Voice,
+            revision: 1,
+            origin: origin.into(),
+            number: 7,
+        };
+        assert!(saved_elsewhere(true, &note(EVERYONE, "02:00:00:aa:aa:aa")));
+        assert!(!saved_elsewhere(true, &note(EVERYONE, "")), "saved here");
+        assert!(
+            !saved_elsewhere(false, &note(EVERYONE, "02:00:00:aa:aa:aa")),
+            "not sharing"
+        );
+        assert!(!saved_elsewhere(true, &note("p1", "")), "a person's note");
+    }
+
+    #[test]
+    fn a_note_is_named_for_the_satellite_it_was_saved_on() {
+        let member = |mac: &str, name: &str| Member {
+            mac: mac.into(),
+            name: name.into(),
+            version: 1,
+            removed: false,
+            key_hash: None,
+        };
+        let members = [
+            member("02:00:00:aa:aa:aa", "Kitchen"),
+            member("02:00:00:bb:bb:bb", "Hall"),
+        ];
+        // A note saved here names this satellite's own entry.
+        assert_eq!(satellite_name("", "02:00:00:bb:bb:bb", &members), "Hall");
+        assert_eq!(
+            satellite_name("02:00:00:AA:AA:AA", "02:00:00:bb:bb:bb", &members),
+            "Kitchen"
+        );
+        // A satellite that no member lists is named by its MAC.
+        assert_eq!(
+            satellite_name("02:00:00:cc:cc:cc", "02:00:00:bb:bb:bb", &members),
+            "02:00:00:cc:cc:cc"
+        );
+        // So is a member without a name, so that a shared note always says
+        // where it was saved.
+        let unnamed = [member("02:00:00:dd:dd:dd", "")];
+        assert_eq!(
+            satellite_name("02:00:00:dd:dd:dd", "02:00:00:bb:bb:bb", &unnamed),
+            "02:00:00:dd:dd:dd"
+        );
+    }
 
     struct Rig {
         client: PeopleServiceClient<HttpClient>,

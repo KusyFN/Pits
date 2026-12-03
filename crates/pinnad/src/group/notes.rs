@@ -7,10 +7,6 @@
 //! `Shared` is the pure rule: the merge, the duplicates, the digest and the
 //! wire form. It does no I/O. `NotesStore` is what the satellite keeps it in,
 //! and `group::peer` and `group::exchange` carry it between members.
-// The store that merges local changes, removes notes and drops the others'
-// is wired in later (ADR 0043); until then only the tests use these.
-#![allow(dead_code)]
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
@@ -18,6 +14,7 @@ use futures::future::BoxFuture;
 use pinna_api::{NoteSource, PeerNote, PeerNoteRemovals, PeerNotes, PeerSender};
 use sha2::{Digest, Sha256};
 
+#[cfg(test)]
 use super::model::same_mac;
 
 /// The longest text of a note, in characters.
@@ -140,6 +137,7 @@ impl Shared {
     }
 
     /// Removes a note for the group. Returns whether a note was held.
+    #[cfg(test)]
     pub fn remove(&mut self, key: &Key) -> bool {
         self.removed.insert(key.clone());
         self.notes.remove(key).is_some()
@@ -148,6 +146,7 @@ impl Shared {
     /// Drops the notes that other satellites saved, when this satellite
     /// leaves the group. Their removals stay, and they are not removed for
     /// the group. Returns the keys dropped.
+    #[cfg(test)]
     pub fn drop_foreign(&mut self, own: &str) -> Vec<Key> {
         let foreign: Vec<Key> = self
             .notes
@@ -282,8 +281,9 @@ impl Shared {
     }
 }
 
-/// The notes for everyone as the satellite keeps them. The store is written
-/// in part C; the group uses it through this trait only.
+/// The notes for everyone as the satellite keeps them. The people module
+/// keeps them (`people::notes::GroupNotes`); the group uses them through this
+/// trait only.
 pub trait NotesStore: Send + Sync {
     /// The notes for everyone and the removals, as the group shares them.
     fn shared(&self) -> Shared;

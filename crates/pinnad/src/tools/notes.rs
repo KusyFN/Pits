@@ -165,10 +165,16 @@ fn unknown(id: &str) -> String {
 }
 
 /// Where a note is kept, as a sentence names it: `Anna's notes` or `the
-/// notes for everyone`.
-fn whose(list: &str, person: Option<&(String, String)>) -> String {
+/// notes for everyone`, which says it is shared when the satellite shares
+/// notes in its group (ADR 0043).
+fn whose(list: &str, person: Option<&(String, String)>, shared: bool) -> String {
     if list == EVERYONE {
-        return "the notes for everyone".into();
+        return if shared {
+            "the notes for everyone, shared with the satellite group"
+        } else {
+            "the notes for everyone"
+        }
+        .into();
     }
     let name = person.map_or("Someone", |(_, name)| name.as_str());
     format!("{name}'s notes")
@@ -210,6 +216,7 @@ pub(super) fn save(tools: &DeviceTools, args: &Args) -> Result<String, String> {
         return Err(refused(tools, "words", WORDS.into()));
     }
     let me = person.as_ref().map(|(id, _)| id.as_str());
+    let shared = tools.kit.group().is_some_and(|group| group.shares_notes());
     if let Some(id) = args
         .text("replaces")
         .map(str::trim)
@@ -218,7 +225,7 @@ pub(super) fn save(tools: &DeviceTools, args: &Args) -> Result<String, String> {
         let Some(old) = people.visible_notes(me).into_iter().find(|n| n.id == id) else {
             return Err(refused(tools, "unknown_note", unknown(id)));
         };
-        let whose = whose(&old.list, person.as_ref());
+        let whose = whose(&old.list, person.as_ref(), shared);
         people
             .set_note(NoteEdit {
                 id: Some(old.id.clone()),
@@ -234,14 +241,14 @@ pub(super) fn save(tools: &DeviceTools, args: &Args) -> Result<String, String> {
         (Some((id, _)), for_) if for_ != Some("everyone") => id.clone(),
         _ => EVERYONE.to_owned(),
     };
-    let whose = whose(&list, person.as_ref());
     if people.notes_in(&list).len() >= MAX_NOTES {
         let sentence = format!(
             "{} are full: {MAX_NOTES} notes. Offer to replace or forget one of them.",
-            capital(&whose)
+            capital(&whose(&list, person.as_ref(), false))
         );
         return Err(refused(tools, "full", sentence));
     }
+    let whose = whose(&list, person.as_ref(), shared);
     let note = people
         .set_note(NoteEdit {
             id: None,
@@ -269,7 +276,7 @@ pub(super) fn forget(tools: &DeviceTools, args: &Args) -> Result<String, String>
     people
         .delete_note(&old.id)
         .map_err(|r| r.sentence().to_owned())?;
-    let whose = whose(&old.list, person.as_ref());
+    let whose = whose(&old.list, person.as_ref(), false);
     Ok(format!(
         "Removed from {whose} ({}): {}",
         old.id,

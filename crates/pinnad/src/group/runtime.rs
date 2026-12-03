@@ -187,8 +187,6 @@ impl Group {
     }
 
     /// Sets the store of the notes for everyone (ADR 0043).
-    // Nothing sets it until the store is wired in (ADR 0043).
-    #[allow(dead_code)]
     pub fn set_notes(&self, store: Arc<dyn NotesStore>) {
         if self.notes.set(store).is_err() {
             tracing::warn!("satellite group: the notes store was set already");
@@ -198,6 +196,13 @@ impl Group {
     /// The store of the notes for everyone, once one is set.
     pub fn notes(&self) -> Option<Arc<dyn NotesStore>> {
         self.notes.get().cloned()
+    }
+
+    /// Whether this satellite is in a group and shares the notes for everyone
+    /// (ADR 0043).
+    pub fn shares_notes(&self) -> bool {
+        let group = self.service.group();
+        group.joined.is_some() && group.share_notes
     }
 
     pub fn own_mac(&self) -> &str {
@@ -747,8 +752,6 @@ impl Group {
     /// that is listed, reachable and shares notes (ADR 0043). It doesn't
     /// wait: a member that misses it takes the notes at its next exchange.
     /// Nothing a member sent is pushed back, so the push doesn't echo.
-    // Nothing calls it until the store is wired in (ADR 0043).
-    #[allow(dead_code)]
     pub fn notes_changed(self: &Arc<Self>, changes: Shared) {
         if changes.notes.is_empty() && changes.removed.is_empty() {
             return;

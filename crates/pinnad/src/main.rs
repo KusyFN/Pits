@@ -1206,6 +1206,14 @@ async fn main() -> Result<()> {
         group::Limits::default(),
     ));
     tokio::spawn(group::exchange::run(group.clone()));
+    // The notes for everyone are shared with the group (ADR 0043): the group
+    // merges into the people's store, and a change here is pushed at once.
+    group.set_notes(Arc::new(people::notes::GroupNotes::new(
+        people.clone(),
+        &dc_mac,
+    )));
+    let pushed = group.clone();
+    people.on_shared_change(&dc_mac, move |changes| pushed.notes_changed(changes));
     // The wake word claims (ADR 0026): their socket runs while the satellite is in a group.
     let claims = group::claims::start(
         group.clone(),
@@ -1316,9 +1324,13 @@ async fn main() -> Result<()> {
             .with_group(group.clone()),
     );
     let people_api = Arc::new(
-        people_api::PeopleApi::new(people.clone()).with_enroller(Arc::new(
-            people::enroll::Enroller::new(people.clone(), recorder, auth.clone()),
-        )),
+        people_api::PeopleApi::new(people.clone())
+            .with_enroller(Arc::new(people::enroll::Enroller::new(
+                people.clone(),
+                recorder,
+                auth.clone(),
+            )))
+            .with_group(group.clone()),
     );
     // The tools' HTTP clients, counters and updater, shared by every run and /mcp call.
     let tool_kit = tools::ToolKit::new(shared.counters.clone())

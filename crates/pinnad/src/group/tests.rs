@@ -3789,3 +3789,108 @@ async fn equal_digests_answer_with_no_notes() {
         vec![&key(&a.mac, 3), &key(&b.mac, 4)]
     );
 }
+
+/// `sat`'s notes for everyone, kept in a People over `dir` with the group's
+/// store and push wired as the satellite wires them (ADR 0043). Turns the
+/// switch on.
+async fn with_people(sat: &Sat, dir: &tempfile::TempDir) -> Arc<crate::people::People> {
+    let people = crate::people::People::open(
+        &crate::people::Paths::beside(&dir.path().join("settings.toml")),
+        "/nonexistent/speaker.onnx".into(),
+    );
+    sat.group
+        .set_notes(Arc::new(crate::people::notes::GroupNotes::new(
+            people.clone(),
+            &sat.mac,
+        )));
+    let group = sat.group.clone();
+    people.on_shared_change(&sat.mac, move |changes| group.notes_changed(changes));
+    sat.group.set_share_notes(true).await.unwrap();
+    people
+}
+
+#[tokio::test]
+async fn a_note_for_everyone_saved_on_one_member_is_kept_by_the_others_under_their_own_ids() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let people_a = with_people(a, &dir_a).await;
+    let people_b = with_people(b, &dir_b).await;
+    // A learns from B's answer that it shares notes.
+    all_find(&[a, b]);
+    a.exchange(None).await;
+    assert!(a.group.peer(&b.mac).unwrap().share_notes);
+
+    people_a
+        .set_note(crate::people::notes::NoteEdit {
+            id: None,
+            revision: None,
+            list: crate::people::notes::EVERYONE.into(),
+            text: "the key is in the blue pot".into(),
+            source: crate::people::notes::Source::Voice,
+        })
+        .unwrap();
+    arrives(|| people_b.notes().len() == 1).await;
+    let got = people_b.notes().remove(0);
+    let number = people_a.notes()[0].number;
+    assert_eq!(
+        (
+            got.id.as_str(),
+            got.origin.as_str(),
+            got.number,
+            got.text.as_str()
+        ),
+        ("n1", a.mac.as_str(), number, "the key is in the blue pot")
+    );
+
+    // B removes the note, and the removal reaches A.
+    people_b.delete_note(&got.id).unwrap();
+    arrives(|| people_a.notes().is_empty()).await;
+    assert!(
+        people_a
+            .shared_notes(&a.mac)
+            .removed
+            .contains(&key(&a.mac, number))
+    );
+}
+
+#[tokio::test]
+async fn save_note_says_that_the_note_for_everyone_is_shared_with_the_group() {
+    let s = Sat::switched_on(&["Hall", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let people = with_people(a, &dir).await;
+    let heard = Arc::new(crate::tools::notes::RunNotes::default());
+    let tools = DeviceTools::new(
+        &ToolKit::new(crate::metrics::Counters::default())
+            .with_group(a.group.clone())
+            .with_people(people.clone()),
+        mpsc::channel(64).0,
+        a.status.subscribe(),
+        Arc::new(AssistLive::empty()),
+        Surface::Run,
+        Caller::Run(RunId(1)),
+    )
+    .with_notes(heard.clone());
+    heard.hear(None, "The key is in the blue pot");
+    let saved = tools
+        .call("save_note", json!({"text": "The key is in the blue pot"}))
+        .await;
+    assert_eq!(
+        saved.text,
+        "Saved to the notes for everyone, shared with the satellite group (n1): The key is in the blue pot."
+    );
+    heard.hear(None, "The key is in the green pot");
+    let replaced = tools
+        .call(
+            "save_note",
+            json!({"text": "The key is in the green pot", "replaces": "n1"}),
+        )
+        .await;
+    assert_eq!(
+        replaced.text,
+        "Replaced n1 in the notes for everyone, shared with the satellite group: The key is in the green pot."
+    );
+}

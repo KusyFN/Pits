@@ -4,19 +4,33 @@
 //! voice ([`crate::tools::notes`]); the People page changes them on the
 //! dashboard. A note whose list names nobody on the list is never shown and
 //! never put in a prompt.
+//!
+//! The notes for everyone are also shared with the satellite group (ADR
+//! 0043): each has a number in the group, and the removals are kept in the
+//! file. [`GroupNotes`] is the group's store of them, and the group merges
+//! into it and pushes its changes through [`People::on_shared_change`].
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 use super::{Inner, People, Person, changed, invalid};
 use crate::clock;
+use crate::group::model::mac_form;
+use crate::group::notes::{Changes, Key, NotesStore, Shared, SharedNote, Source as SharedSource};
 use crate::standalone::service::Refusal;
+use crate::store::Store;
 
 pub const MAX_NOTES: usize = 25;
 pub const MAX_NOTE: usize = 200;
 /// The list of the notes for everyone.
 pub const EVERYONE: &str = "everyone";
+
+/// A note's number in the group is below this.
+const NUMBER_LIMIT: u64 = 1 << 48;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -38,6 +52,31 @@ pub struct Note {
     pub source: Source,
     /// Goes up with every change; an edit names the revision it was made on.
     pub revision: u64,
+    /// The MAC of the satellite that saved a note for everyone which another
+    /// satellite of the group saved (ADR 0043). Empty when it was saved here,
+    /// and for a person's note.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
+    /// The note's number in the group, drawn at random below 2^48 by the
+    /// satellite that saved it (ADR 0043). 0 for a person's note.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub number: u64,
+}
+
+fn is_zero(number: &u64) -> bool {
+    *number == 0
+}
+
+/// The group's removals of the notes for everyone that one origin saved
+/// (ADR 0043). A removal is kept for as long as the notes are, so a removed
+/// note never comes back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Removed {
+    /// The MAC of the satellite that saved the notes; empty for this one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
+    /// Sorted and unique.
+    pub numbers: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -47,6 +86,36 @@ pub struct NotesFile {
     /// reused after its note was removed.
     next_id: u64,
     notes: Vec<Note>,
+    /// One entry per origin, sorted by origin.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    removed: Vec<Removed>,
+}
+
+impl NotesFile {
+    /// Records that the group removed the note for everyone with `origin` and
+    /// `number`. An empty origin is this satellite.
+    fn record_removal(&mut self, origin: &str, number: u64) {
+        let mut by_origin: BTreeMap<String, Vec<u64>> = self
+            .removed
+            .drain(..)
+            .map(|r| (r.origin, r.numbers))
+            .collect();
+        let numbers = by_origin.entry(origin.to_owned()).or_default();
+        if let Err(at) = numbers.binary_search(&number) {
+            numbers.insert(at, number);
+        }
+        self.removed = by_origin
+            .into_iter()
+            .map(|(origin, numbers)| Removed { origin, numbers })
+            .collect();
+    }
+}
+
+/// Where a change of the notes for everyone goes (ADR 0043): this
+/// satellite's MAC, and what the group pushes with.
+pub(super) struct Pusher {
+    own: String,
+    changed: Box<dyn Fn(Shared) + Send + Sync>,
 }
 
 /// A note to add or change.
@@ -77,7 +146,8 @@ pub fn prompt(
     switches: Switches,
     zone: Option<&str>,
 ) -> Option<String> {
-    let person_notes = person.map_or(&[][..], |(_, notes)| notes);
+    let person_notes = newest(person.map_or(&[][..], |(_, notes)| notes));
+    let everyone = newest(everyone);
     let tools = switches.save || switches.forget;
     if !tools && person_notes.is_empty() && everyone.is_empty() {
         return None;
@@ -99,13 +169,19 @@ pub fn prompt(
     if tools {
         out.push_str(" In the same reply, say what you saved or removed, and in whose notes.");
     }
-    if let Some((name, notes)) = person {
+    if let Some((name, _)) = person {
         out.push_str(&format!("\n\nNotes {name} asked to keep:"));
-        push_lines(&mut out, notes, zone);
+        push_lines(&mut out, person_notes, zone);
     }
     out.push_str("\n\nNotes for everyone:");
     push_lines(&mut out, everyone, zone);
     Some(out)
+}
+
+/// The newest [`MAX_NOTES`] of a list, which arrives oldest first: a merge
+/// can pass the limit (ADR 0043).
+fn newest(notes: &[Note]) -> &[Note] {
+    &notes[notes.len().saturating_sub(MAX_NOTES)..]
 }
 
 fn push_lines(out: &mut String, notes: &[Note], zone: Option<&str>) {
@@ -157,6 +233,131 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+impl NotesFile {
+    /// A note's number in the group (ADR 0043): one this satellite holds no
+    /// note under and hasn't removed. It is random, not counted, so that
+    /// after a factory reset, which forgets both, a number the group still
+    /// knows comes up again only by chance. It isn't secret.
+    fn draw_number(&self) -> u64 {
+        loop {
+            let number = fastrand::u64(1..NUMBER_LIMIT);
+            let held = self
+                .notes
+                .iter()
+                .any(|n| n.origin.is_empty() && n.number == number);
+            let removed = self
+                .removed
+                .iter()
+                .any(|r| r.origin.is_empty() && r.numbers.binary_search(&number).is_ok());
+            if !held && !removed {
+                return number;
+            }
+        }
+    }
+}
+
+/// Gives each note for everyone that has no number one. A note saved before
+/// the group shared notes belongs to this satellite (ADR 0043). Saved only
+/// when a number was given.
+pub(super) fn number_old_notes(store: &Store<NotesFile>, mut file: NotesFile) -> NotesFile {
+    let mut given = false;
+    for at in 0..file.notes.len() {
+        let note = &file.notes[at];
+        if note.list == EVERYONE && note.number == 0 {
+            file.notes[at].number = file.draw_number();
+            given = true;
+        }
+    }
+    if given {
+        store.save(&file);
+    }
+    file
+}
+
+fn shared_source(source: Source) -> SharedSource {
+    match source {
+        Source::Voice => SharedSource::Voice,
+        Source::Dashboard => SharedSource::Dashboard,
+    }
+}
+
+fn local_source(source: SharedSource) -> Source {
+    match source {
+        SharedSource::Voice => Source::Voice,
+        SharedSource::Dashboard => Source::Dashboard,
+    }
+}
+
+/// The origin of a key, with this satellite's MAC for an empty origin.
+fn origin_of(origin: &str, own: &str) -> String {
+    if origin.is_empty() {
+        own.to_owned()
+    } else {
+        origin.to_owned()
+    }
+}
+
+/// The notes for everyone in `file` as the group shares them, keyed with
+/// `own`, this satellite's MAC in lowercase colon form (ADR 0043).
+fn to_shared(file: &NotesFile, own: &str) -> Shared {
+    let mut shared = Shared::default();
+    for note in file
+        .notes
+        .iter()
+        .filter(|n| n.list == EVERYONE && n.number != 0)
+    {
+        shared.notes.insert(
+            Key {
+                origin: origin_of(&note.origin, own),
+                id: note.number,
+            },
+            SharedNote {
+                text: note.text.clone(),
+                saved_unix_ms: note.saved_unix_ms,
+                source: shared_source(note.source),
+                revision: note.revision,
+            },
+        );
+    }
+    for removed in &file.removed {
+        for id in &removed.numbers {
+            shared.removed.insert(Key {
+                origin: origin_of(&removed.origin, own),
+                id: *id,
+            });
+        }
+    }
+    shared
+}
+
+/// The removals of `shared` as the file keeps them: this satellite's under
+/// an empty origin.
+fn removals(shared: &Shared, own: &str) -> Vec<Removed> {
+    let mut by_origin: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    for key in &shared.removed {
+        let origin = if key.origin == own {
+            String::new()
+        } else {
+            key.origin.clone()
+        };
+        by_origin.entry(origin).or_default().push(key.id);
+    }
+    by_origin
+        .into_iter()
+        .map(|(origin, numbers)| Removed { origin, numbers })
+        .collect()
+}
+
+/// Whether `note` for everyone is the one with `key`.
+fn holds(note: &Note, key: &Key, own: &str) -> bool {
+    note.list == EVERYONE && note.number == key.id && origin_of(&note.origin, own) == key.origin
+}
+
+/// A refusal as the group reports it: its sentence.
+fn refusal(refused: Refusal) -> anyhow::Error {
+    anyhow::anyhow!("{}", refused.sentence())
+}
+
 impl People {
     /// Every note whose list is on the list now, oldest first. Reads no file.
     pub fn notes(&self) -> Vec<Note> {
@@ -191,6 +392,14 @@ impl People {
 
     /// Add a note, or change its text or list. Returns the note as saved.
     pub fn set_note(&self, edit: NoteEdit) -> Result<Note, Refusal> {
+        let (saved, touched) = self.change_note(edit)?;
+        self.push_change(touched);
+        Ok(saved)
+    }
+
+    /// Saves the change and returns the note with the group identities it
+    /// touched, as (origin, number) with an empty origin for this satellite.
+    fn change_note(&self, edit: NoteEdit) -> Result<(Note, Vec<(String, u64)>), Refusal> {
         let text = edit.text.trim().to_owned();
         check_text(&text)?;
         let list = edit.list;
@@ -201,6 +410,7 @@ impl People {
             ));
         }
         let mut next = inner.notes.clone();
+        let mut touched = Vec::new();
         let saved = match &edit.id {
             None => {
                 if count_in(&next.notes, &list) >= MAX_NOTES {
@@ -211,6 +421,11 @@ impl People {
                 }
                 let id = format!("n{}", next.next_id.max(1));
                 next.next_id = next.next_id.max(1) + 1;
+                let number = if list == EVERYONE {
+                    next.draw_number()
+                } else {
+                    0
+                };
                 let note = Note {
                     id,
                     list,
@@ -218,7 +433,12 @@ impl People {
                     saved_unix_ms: now_ms(),
                     source: edit.source,
                     revision: 1,
+                    origin: String::new(),
+                    number,
                 };
+                if note.list == EVERYONE {
+                    touched.push((String::new(), number));
+                }
                 next.notes.push(note.clone());
                 note
             }
@@ -235,7 +455,7 @@ impl People {
                     return Err(changed("this note"));
                 }
                 if current.text == text && current.list == list {
-                    return Ok(current);
+                    return Ok((current, touched));
                 }
                 if current.list != list && count_in(&next.notes, &list) >= MAX_NOTES {
                     return Err(invalid(format!(
@@ -243,27 +463,171 @@ impl People {
                         list_name(&inner.value.people, &list)
                     )));
                 }
+                // A note for everyone keeps its number only while this satellite
+                // saved it. Another satellite's note, or one that leaves the
+                // group, is removed from the group under its old number (ADR 0043).
+                let was_shared = current.list == EVERYONE && current.number != 0;
+                let is_shared = list == EVERYONE;
+                if was_shared && (!is_shared || !current.origin.is_empty()) {
+                    next.record_removal(&current.origin, current.number);
+                    touched.push((current.origin.clone(), current.number));
+                }
+                let keeps = was_shared && is_shared && current.origin.is_empty();
+                let number = if !is_shared {
+                    0
+                } else if keeps {
+                    current.number
+                } else {
+                    next.draw_number()
+                };
                 let note = &mut next.notes[at];
+                note.number = number;
+                note.origin = String::new();
                 note.list = list;
                 note.text = text;
                 note.saved_unix_ms = now_ms();
                 note.source = edit.source;
                 note.revision += 1;
+                if is_shared {
+                    touched.push((String::new(), note.number));
+                }
                 note.clone()
             }
         };
         Self::save_notes(&mut inner, next)?;
-        Ok(saved)
+        Ok((saved, touched))
     }
 
     /// Remove a note. An id that isn't there is already gone.
     pub fn delete_note(&self, id: &str) -> Result<(), Refusal> {
         let mut inner = self.inner();
-        if !inner.notes.notes.iter().any(|n| n.id == id) {
+        let Some(note) = inner.notes.notes.iter().find(|n| n.id == id).cloned() else {
+            return Ok(());
+        };
+        let mut next = inner.notes.clone();
+        next.notes.retain(|n| n.id != id);
+        let mut touched = Vec::new();
+        if note.list == EVERYONE && note.number != 0 {
+            next.record_removal(&note.origin, note.number);
+            touched.push((note.origin.clone(), note.number));
+        }
+        Self::save_notes(&mut inner, next)?;
+        drop(inner);
+        self.push_change(touched);
+        Ok(())
+    }
+
+    /// Sets where a change of the notes for everyone goes (ADR 0043): `changed`
+    /// gets the part of the notes that changed. Set once, before the notes
+    /// change; `own_mac` is this satellite's MAC.
+    pub fn on_shared_change(
+        &self,
+        own_mac: &str,
+        changed: impl Fn(Shared) + Send + Sync + 'static,
+    ) {
+        let pusher = Pusher {
+            own: mac_form(own_mac),
+            changed: Box::new(changed),
+        };
+        if self.shared_change.set(pusher).is_err() {
+            tracing::warn!("the notes for everyone were given a group hook already");
+        }
+    }
+
+    /// Hands the group the keys a change touched. Called once the lock is
+    /// released, and never for a person's note.
+    fn push_change(&self, touched: Vec<(String, u64)>) {
+        let Some(pusher) = self.shared_change.get() else {
+            return;
+        };
+        if touched.is_empty() {
+            return;
+        }
+        let keys: Vec<Key> = touched
+            .into_iter()
+            .map(|(origin, id)| Key {
+                origin: origin_of(&origin, &pusher.own),
+                id,
+            })
+            .collect();
+        (pusher.changed)(self.shared_notes(&pusher.own).only(&keys));
+    }
+
+    /// The notes for everyone that have a number, and the removals, as the
+    /// group shares them (ADR 0043). Reads no file.
+    pub fn shared_notes(&self, own_mac: &str) -> Shared {
+        to_shared(&self.inner().notes, &mac_form(own_mac))
+    }
+
+    /// Merges the notes and removals another member sent (ADR 0043). Saves
+    /// only when something changed, and returns what did.
+    pub fn merge_shared(&self, own_mac: &str, remote: &Shared) -> Result<Changes, Refusal> {
+        let own = mac_form(own_mac);
+        let mut inner = self.inner();
+        let mut local = to_shared(&inner.notes, &own);
+        let changes = local.merge(remote);
+        if changes.is_empty() {
+            return Ok(changes);
+        }
+        let mut next = inner.notes.clone();
+        for key in &changes.removed {
+            next.notes.retain(|n| !holds(n, key, &own));
+        }
+        // A key the merge settled as a duplicate is no longer in `local`:
+        // its removal is in `changes.removed`, so it's skipped here.
+        for key in &changes.added {
+            let Some(shared) = local.notes.get(key) else {
+                continue;
+            };
+            let id = format!("n{}", next.next_id.max(1));
+            next.next_id = next.next_id.max(1) + 1;
+            next.notes.push(Note {
+                id,
+                list: EVERYONE.into(),
+                text: shared.text.clone(),
+                saved_unix_ms: shared.saved_unix_ms,
+                source: local_source(shared.source),
+                revision: shared.revision,
+                origin: if key.origin == own {
+                    String::new()
+                } else {
+                    key.origin.clone()
+                },
+                number: key.id,
+            });
+        }
+        for key in &changes.changed {
+            let Some(shared) = local.notes.get(key) else {
+                continue;
+            };
+            if let Some(note) = next.notes.iter_mut().find(|n| holds(n, key, &own)) {
+                note.text = shared.text.clone();
+                note.saved_unix_ms = shared.saved_unix_ms;
+                note.source = local_source(shared.source);
+                note.revision = shared.revision;
+            }
+        }
+        next.removed = removals(&local, &own);
+        Self::save_notes(&mut inner, next)?;
+        Ok(changes)
+    }
+
+    /// Drops the notes for everyone that other satellites saved, when this
+    /// satellite leaves the group or stops sharing (ADR 0043). Their removals
+    /// stay. Saves only when a note was dropped.
+    pub fn drop_foreign_notes(&self) -> Result<(), Refusal> {
+        let mut inner = self.inner();
+        if !inner
+            .notes
+            .notes
+            .iter()
+            .any(|n| n.list == EVERYONE && !n.origin.is_empty())
+        {
             return Ok(());
         }
         let mut next = inner.notes.clone();
-        next.notes.retain(|n| n.id != id);
+        next.notes
+            .retain(|n| n.list != EVERYONE || n.origin.is_empty());
         Self::save_notes(&mut inner, next)
     }
 
@@ -288,10 +652,45 @@ impl People {
     }
 }
 
+/// The notes for everyone as the satellite group keeps them: the group merges
+/// into them and removes from them through this store (ADR 0043).
+pub struct GroupNotes {
+    people: Arc<People>,
+    own_mac: String,
+}
+
+impl GroupNotes {
+    pub fn new(people: Arc<People>, own_mac: &str) -> Self {
+        Self {
+            people,
+            own_mac: mac_form(own_mac),
+        }
+    }
+}
+
+impl NotesStore for GroupNotes {
+    fn shared(&self) -> Shared {
+        self.people.shared_notes(&self.own_mac)
+    }
+
+    fn merge(&self, remote: Shared) -> BoxFuture<'_, anyhow::Result<Changes>> {
+        Box::pin(async move {
+            self.people
+                .merge_shared(&self.own_mac, &remote)
+                .map_err(refusal)
+        })
+    }
+
+    fn drop_foreign(&self) -> BoxFuture<'_, anyhow::Result<()>> {
+        Box::pin(async move { self.people.drop_foreign_notes().map_err(refusal) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use super::*;
     use crate::people::{Paths, PersonEdit};
@@ -538,6 +937,8 @@ mod tests {
             saved_unix_ms: 1_794_924_180_000,
             source: Source::Voice,
             revision: 1,
+            origin: String::new(),
+            number: 0,
         }
     }
 
@@ -608,5 +1009,315 @@ mod tests {
         // 14:03 UTC is 23:03 in Tokyo, still the same day.
         let text = prompt(None, &saved, BOTH, Some("Asia/Tokyo")).unwrap();
         assert!(text.contains("(2026-11-17): late"), "{text}");
+    }
+
+    const OWN: &str = "02:00:00:aa:aa:aa";
+    const OTHER: &str = "02:00:00:bb:bb:bb";
+
+    fn key(origin: &str, id: u64) -> Key {
+        Key {
+            origin: origin.into(),
+            id,
+        }
+    }
+
+    /// What another satellite of the group sent: one note, or one removal.
+    fn received(origin: &str, id: u64, text: &str, revision: u64) -> Shared {
+        Shared {
+            notes: BTreeMap::from([(
+                key(origin, id),
+                SharedNote {
+                    text: text.into(),
+                    saved_unix_ms: 1_000,
+                    source: SharedSource::Voice,
+                    revision,
+                },
+            )]),
+            removed: BTreeSet::new(),
+        }
+    }
+
+    fn removed(origin: &str, id: u64) -> Shared {
+        Shared {
+            notes: BTreeMap::new(),
+            removed: BTreeSet::from([key(origin, id)]),
+        }
+    }
+
+    #[test]
+    fn a_note_for_everyone_from_before_gets_a_number_and_stays_this_satellites() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("notes.toml"),
+            "next_id = 2\n\n[[notes]]\nid = \"n1\"\nlist = \"everyone\"\ntext = \"the bins\"\n\
+             saved_unix_ms = 1\nsource = \"voice\"\nrevision = 1\n",
+        )
+        .unwrap();
+        let people = Rig::open(dir.path());
+        let kept = people.notes().remove(0);
+        assert!(kept.number != 0 && kept.number < NUMBER_LIMIT, "{kept:?}");
+        assert_eq!(kept.origin, "");
+        let again = Rig::open(dir.path());
+        assert_eq!(again.notes()[0].number, kept.number, "the number is saved");
+        assert_eq!(
+            again.shared_notes(OWN).notes.keys().collect::<Vec<_>>(),
+            vec![&key(OWN, kept.number)]
+        );
+    }
+
+    #[test]
+    fn a_number_is_below_two_to_the_48_and_a_persons_note_has_none() {
+        let rig = Rig::new();
+        let anna = rig.person("Anna");
+        for n in 0..10 {
+            let note = rig.add(EVERYONE, &format!("fact {n}")).unwrap();
+            assert!(note.number != 0 && note.number < NUMBER_LIMIT, "{note:?}");
+        }
+        assert_eq!(rig.add(&anna, "my key").unwrap().number, 0);
+        let text = std::fs::read_to_string(rig.dir.path().join("notes.toml")).unwrap();
+        assert_eq!(text.matches("number = ").count(), 10, "{text}");
+    }
+
+    #[test]
+    fn editing_a_note_another_satellite_saved_makes_it_this_satellites_and_records_a_removal() {
+        let rig = Rig::new();
+        rig.people
+            .merge_shared(OWN, &received(OTHER, 7, "the key is in the blue pot", 1))
+            .unwrap();
+        let held = rig.people.notes().remove(0);
+        let edited = rig
+            .edit(&held.id, None, EVERYONE, "the key is in the green pot")
+            .unwrap();
+        assert_eq!(
+            (edited.id.as_str(), edited.origin.as_str(), edited.revision),
+            ("n1", "", 2)
+        );
+        assert!(edited.number != 0 && edited.number != 7, "{edited:?}");
+        let shared = rig.people.shared_notes(OWN);
+        assert_eq!(shared.removed, BTreeSet::from([key(OTHER, 7)]));
+        assert_eq!(
+            shared.notes.keys().collect::<Vec<_>>(),
+            vec![&key(OWN, edited.number)]
+        );
+    }
+
+    #[test]
+    fn moving_a_note_from_everyone_to_a_person_records_a_removal() {
+        let rig = Rig::new();
+        let anna = rig.person("Anna");
+        let note = rig.add(EVERYONE, "the bins go out on Tuesday").unwrap();
+        let moved = rig
+            .edit(&note.id, None, &anna, "the bins go out on Tuesday")
+            .unwrap();
+        assert_eq!((moved.origin.as_str(), moved.number), ("", 0));
+        let shared = rig.people.shared_notes(OWN);
+        assert!(shared.notes.is_empty());
+        assert_eq!(shared.removed, BTreeSet::from([key(OWN, note.number)]));
+    }
+
+    #[test]
+    fn moving_a_persons_note_to_everyone_draws_a_number() {
+        let rig = Rig::new();
+        let anna = rig.person("Anna");
+        let mine = rig.add(&anna, "my key is in the blue pot").unwrap();
+        let shared = rig
+            .edit(&mine.id, None, EVERYONE, "my key is in the blue pot")
+            .unwrap();
+        assert!(
+            shared.number != 0 && shared.number < NUMBER_LIMIT,
+            "{shared:?}"
+        );
+        assert_eq!(
+            rig.people
+                .shared_notes(OWN)
+                .notes
+                .keys()
+                .collect::<Vec<_>>(),
+            vec![&key(OWN, shared.number)]
+        );
+    }
+
+    #[test]
+    fn deleting_a_note_for_everyone_records_a_removal() {
+        let rig = Rig::new();
+        let note = rig.add(EVERYONE, "the bins go out on Tuesday").unwrap();
+        rig.people.delete_note(&note.id).unwrap();
+        let shared = rig.people.shared_notes(OWN);
+        assert!(shared.notes.is_empty());
+        assert_eq!(shared.removed, BTreeSet::from([key(OWN, note.number)]));
+    }
+
+    #[test]
+    fn a_received_note_is_added_under_a_local_id_with_its_origin() {
+        let rig = Rig::new();
+        rig.add(EVERYONE, "the spare key is in the blue pot")
+            .unwrap();
+        let changes = rig
+            .people
+            .merge_shared(OWN, &received(OTHER, 7, "the bins go out on Tuesday", 1))
+            .unwrap();
+        assert_eq!(changes.added, vec![key(OTHER, 7)]);
+        let got = rig.people.notes();
+        let received = got.iter().find(|n| n.number == 7).unwrap();
+        assert_eq!(
+            (
+                received.id.as_str(),
+                received.origin.as_str(),
+                received.list.as_str()
+            ),
+            ("n2", OTHER, EVERYONE)
+        );
+    }
+
+    #[test]
+    fn a_higher_revision_changes_the_text_and_keeps_the_local_id() {
+        let rig = Rig::new();
+        rig.people
+            .merge_shared(OWN, &received(OTHER, 7, "the bins", 1))
+            .unwrap();
+        let changes = rig
+            .people
+            .merge_shared(OWN, &received(OTHER, 7, "the bins on Thursday", 2))
+            .unwrap();
+        assert_eq!(changes.changed, vec![key(OTHER, 7)]);
+        let note = rig.people.notes().remove(0);
+        assert_eq!(
+            (note.id.as_str(), note.text.as_str(), note.revision),
+            ("n1", "the bins on Thursday", 2)
+        );
+    }
+
+    #[test]
+    fn a_removal_drops_the_note_and_is_saved_even_when_the_note_was_never_held() {
+        let rig = Rig::new();
+        rig.people
+            .merge_shared(OWN, &received(OTHER, 7, "the bins", 1))
+            .unwrap();
+        let changes = rig.people.merge_shared(OWN, &removed(OTHER, 7)).unwrap();
+        assert_eq!(changes.removed, vec![key(OTHER, 7)]);
+        assert!(rig.people.notes().is_empty());
+        let changes = rig.people.merge_shared(OWN, &removed(OTHER, 9)).unwrap();
+        assert_eq!(changes.removed, vec![key(OTHER, 9)]);
+        let again = Rig::open(rig.dir.path());
+        let shared = again.shared_notes(OWN);
+        assert_eq!(
+            shared.removed,
+            BTreeSet::from([key(OTHER, 7), key(OTHER, 9)])
+        );
+    }
+
+    #[test]
+    fn a_merge_that_changes_nothing_doesnt_write_the_file() {
+        let rig = Rig::new();
+        rig.people
+            .merge_shared(OWN, &received(OTHER, 7, "the bins", 1))
+            .unwrap();
+        let path = rig.dir.path().join("notes.toml");
+        std::fs::remove_file(&path).unwrap();
+        let changes = rig
+            .people
+            .merge_shared(OWN, &received(OTHER, 7, "the bins", 1))
+            .unwrap();
+        assert!(changes.is_empty());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_received_note_whose_origin_is_this_satellite_is_stored_as_its_own() {
+        let rig = Rig::new();
+        rig.people
+            .merge_shared(OWN, &received(OWN, 3, "the key", 1))
+            .unwrap();
+        let note = rig.people.notes().remove(0);
+        assert_eq!((note.origin.as_str(), note.number), ("", 3));
+        let text = std::fs::read_to_string(rig.dir.path().join("notes.toml")).unwrap();
+        assert!(!text.contains("origin"), "{text}");
+    }
+
+    #[test]
+    fn dropping_the_foreign_notes_keeps_this_satellites_notes_and_the_removals() {
+        let rig = Rig::new();
+        rig.add(EVERYONE, "mine").unwrap();
+        let mine = rig.people.notes().remove(0);
+        rig.people
+            .merge_shared(OWN, &received(OTHER, 7, "theirs", 1))
+            .unwrap();
+        rig.people.merge_shared(OWN, &removed(OTHER, 9)).unwrap();
+        rig.people.drop_foreign_notes().unwrap();
+        let shared = rig.people.shared_notes(OWN);
+        assert_eq!(
+            shared.notes.keys().collect::<Vec<_>>(),
+            vec![&key(OWN, mine.number)]
+        );
+        assert_eq!(shared.removed, BTreeSet::from([key(OTHER, 9)]));
+    }
+
+    #[test]
+    fn the_hook_gets_exactly_the_changed_keys_and_not_a_persons_note() {
+        let rig = Rig::new();
+        let anna = rig.person("Anna");
+        let pushed = Arc::new(Mutex::new(Vec::new()));
+        let sink = pushed.clone();
+        rig.people
+            .on_shared_change(OWN, move |changed| sink.lock().unwrap().push(changed));
+        let note = rig.add(EVERYONE, "the bins go out on Tuesday").unwrap();
+        let mine = rig.add(&anna, "my key").unwrap();
+        rig.edit(&note.id, None, EVERYONE, "the bins go out on Thursday")
+            .unwrap();
+        rig.people.delete_note(&note.id).unwrap();
+        rig.people.delete_note(&mine.id).unwrap();
+        let pushed = pushed.lock().unwrap();
+        assert_eq!(pushed.len(), 3, "only the everyone changes are pushed");
+        for change in &pushed[..2] {
+            assert_eq!(
+                change.notes.keys().collect::<Vec<_>>(),
+                vec![&key(OWN, note.number)]
+            );
+            assert!(change.removed.is_empty());
+        }
+        assert!(pushed[2].notes.is_empty());
+        assert_eq!(pushed[2].removed, BTreeSet::from([key(OWN, note.number)]));
+    }
+
+    #[test]
+    fn the_prompt_carries_the_newest_twenty_five_notes_of_a_list() {
+        let saved: Vec<Note> = (0..30)
+            .map(|n| note(&format!("n{}", n + 1), EVERYONE, &format!("fact {n:02}")))
+            .collect();
+        let text = prompt(None, &saved, BOTH, None).unwrap();
+        assert_eq!(text.matches("\n- ").count(), MAX_NOTES, "{text}");
+        assert!(!text.contains("fact 04"), "{text}");
+        assert!(text.contains("fact 29"), "{text}");
+    }
+
+    #[test]
+    fn a_number_this_satellite_holds_or_removed_is_not_drawn_again() {
+        // The same seed draws the same number first.
+        fastrand::seed(7);
+        let first = fastrand::u64(1..NUMBER_LIMIT);
+        let mut file = NotesFile::default();
+        file.notes.push(Note {
+            id: "n1".into(),
+            list: EVERYONE.into(),
+            text: "the key is in the blue pot".into(),
+            saved_unix_ms: 0,
+            source: Source::Voice,
+            revision: 1,
+            origin: String::new(),
+            number: first,
+        });
+        fastrand::seed(7);
+        assert_ne!(file.draw_number(), first, "held");
+
+        file.notes.clear();
+        file.record_removal("", first);
+        fastrand::seed(7);
+        assert_ne!(file.draw_number(), first, "removed");
+
+        // Another satellite's number is its own.
+        file.removed.clear();
+        file.record_removal("02:00:00:aa:aa:aa", first);
+        fastrand::seed(7);
+        assert_eq!(file.draw_number(), first);
     }
 }

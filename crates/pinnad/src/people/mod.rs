@@ -24,12 +24,12 @@ pub use self::speaker::{Outcome, Run};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use pinna_speaker::{Voiceprint, close};
 use serde::{Deserialize, Serialize};
 
-use self::notes::NotesFile;
+use self::notes::{NotesFile, Pusher};
 use self::recognizer::{Recognizer, State};
 use self::voiceprints::{Stored, Voice};
 use crate::standalone::service::Refusal;
@@ -136,6 +136,9 @@ pub struct People {
     /// What was last logged for each voiceprint file that can't be read, so
     /// each reason is logged once.
     unreadable: Mutex<HashMap<String, String>>,
+    /// Where changes of the notes for everyone are pushed (ADR 0043), set
+    /// once by the satellite group.
+    shared_change: OnceLock<Pusher>,
 }
 
 fn changed(name: &str) -> Refusal {
@@ -163,6 +166,7 @@ impl People {
     pub fn open(paths: &Paths, speaker_model: PathBuf) -> Arc<Self> {
         let (store, value, _) = Store::load(&paths.people, FILE_MODE, File::default());
         let (notes_store, notes, _) = Store::load(&paths.notes, FILE_MODE, NotesFile::default());
+        let notes = self::notes::number_old_notes(&notes_store, notes);
         let people = Arc::new(Self {
             inner: Mutex::new(Inner {
                 store,
@@ -173,6 +177,7 @@ impl People {
             voiceprints: paths.voiceprints.clone(),
             recognizer: Recognizer::new(speaker_model),
             unreadable: Mutex::new(HashMap::new()),
+            shared_change: OnceLock::new(),
         });
         people.sync_recognizer();
         people

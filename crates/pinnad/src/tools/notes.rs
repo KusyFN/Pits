@@ -81,6 +81,13 @@ impl RunNotes {
         }
     }
 
+    /// The brain's service searched the web in this round: the brain read
+    /// what it found before its calls in this round, so the note tools refuse
+    /// from now on.
+    pub fn service_tools_ran(&self) {
+        self.heard().seen_other = true;
+    }
+
     fn refuses(&self) -> bool {
         self.heard().seen_other
     }

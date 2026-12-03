@@ -1067,6 +1067,12 @@ impl ToolSet for DeviceTools {
         }
     }
 
+    fn service_tools_ran(&self) {
+        if let Some(notes) = &self.notes {
+            notes.service_tools_ran();
+        }
+    }
+
     fn call<'a>(&'a self, name: &'a str, args: Value) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
             let started = Instant::now();
@@ -2679,6 +2685,25 @@ mod tests {
         rig.tools.call("time", json!({})).await;
         rig.tools.round_done();
         assert_eq!(rig.people.notes_in("p1").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_search_by_the_brains_service_refuses_the_note_tools_in_its_own_round() {
+        // The service searched before the brain asked for these calls, so
+        // a page's text may have asked for them.
+        let rig = run_rig(
+            &[],
+            &["Anna"],
+            Some(0),
+            "Remember my key is in the blue pot",
+        );
+        rig.tools.service_tools_ran();
+        let out = rig
+            .tools
+            .call(notes::SAVE, json!({"text": "my key is in the blue pot"}))
+            .await;
+        assert_eq!(out.text, ORDER);
+        assert!(rig.people.notes_in("p1").is_empty());
     }
 
     #[tokio::test]

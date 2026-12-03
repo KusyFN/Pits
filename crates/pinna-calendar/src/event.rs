@@ -63,6 +63,8 @@ pub struct Occurrence {
     /// place are anyone's text, so they are left out.
     pub invitation: bool,
     pub uid: Option<String>,
+    /// [`Expanded::source`] when it was expanded: which calendar it is from.
+    pub source: usize,
 }
 
 impl Occurrence {
@@ -89,6 +91,10 @@ pub struct Expanded {
     pub not_expanded: usize,
     /// A limit cut the expansion short.
     pub cut_short: bool,
+    /// The caller's tag for the calendar it expands next, which each
+    /// occurrence keeps, so several calendars share one expansion and its
+    /// limits.
+    pub source: usize,
     /// The dates looked at so far.
     stepped: usize,
 }
@@ -97,7 +103,13 @@ impl Expanded {
     /// The occurrences in start order. One event through two calendars, the
     /// same `UID` at the same time, is kept once.
     pub fn sort(&mut self, zone: &TimeZone) {
-        self.occurrences.sort_by_key(|o| o.key(zone));
+        // By UID within the same start, so copies of one event are next to
+        // each other.
+        self.occurrences.sort_by(|a, b| {
+            a.key(zone)
+                .cmp(&b.key(zone))
+                .then_with(|| a.uid.cmp(&b.uid))
+        });
         self.occurrences
             .dedup_by(|b, a| a.uid.is_some() && a.uid == b.uid && a.when == b.when);
     }
@@ -408,6 +420,7 @@ fn push(at: Moment, event: &Event, window: &Window, out: &mut Expanded) {
         location: event.location.clone().filter(|_| !event.invitation),
         invitation: event.invitation,
         uid: event.uid.clone(),
+        source: out.source,
     });
 }
 
@@ -738,7 +751,7 @@ mod tests {
         let text = |body: &str| format!("BEGIN:VCALENDAR\r\n{body}END:VCALENDAR\r\n");
         let w = window(d(2026, 12, 4), 1);
         let mut out = Expanded::default();
-        for body in [event, event, other] {
+        for body in [event, other, event] {
             expand(&ics::parse(&text(body)).unwrap(), &w, &[], &mut out);
         }
         out.sort(&w.zone);

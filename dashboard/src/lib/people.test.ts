@@ -19,6 +19,7 @@ import {
   NOTE_SOURCE,
   noteDate,
   noteFullReason,
+  noteReplaceWarning,
   noteSourceLine,
   RECOGNITION,
   recognitionLine,
@@ -99,6 +100,29 @@ test("a full list says so, with its reason, and has room below its limit", () =>
   assert.equal(noteFullReason(24, 25, "Anna's notes"), null);
   assert.equal(noteFullReason(25, 25, "Anna's notes"), "Anna's notes are full: at most 25. Remove one to add another.");
   assert.equal(noteFullReason(0, 0, "The notes for everyone"), null, "limits not read yet");
+});
+
+test("changing a note another satellite saved warns that it is replaced", () => {
+  assert.equal(
+    noteReplaceWarning({ savedElsewhere: true, satellite: "Kitchen" }),
+    "Kitchen saved this note. Saving replaces it on every satellite with a note saved on this one.",
+  );
+  assert.equal(
+    noteReplaceWarning({ savedElsewhere: true, satellite: "" }),
+    "Another satellite saved this note. Saving replaces it on every satellite with a note saved on this one.",
+  );
+  assert.equal(noteReplaceWarning({ savedElsewhere: false, satellite: "Kitchen" }), null);
+});
+
+test("a list over its limit says how many are over and how many to remove", () => {
+  assert.equal(
+    noteFullReason(27, 25, "The notes for everyone", true),
+    "The notes for everyone have 27 notes, 2 over the limit of 25, after the satellite group shared them. The brain reads the 25 newest. Remove 3 to add another.",
+  );
+  assert.equal(
+    noteFullReason(26, 25, "Anna's notes"),
+    "Anna's notes have 26 notes, 1 over the limit of 25. The brain reads the 25 newest. Remove 2 to add another.",
+  );
 });
 
 test("the counter counts code points against the limit", () => {

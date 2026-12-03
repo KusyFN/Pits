@@ -213,6 +213,13 @@
 
   <Group title="Notes for everyone">
     {#snippet aside()}{#if everyoneNotes}{everyoneNotes}{/if}{/snippet}
+    {#if people.sharedInGroup}
+      <div class="pn-row">
+        <div class="pn-row-text">
+          <span class="pn-row-hint">Shared with the satellite group.</span>
+        </div>
+      </div>
+    {/if}
     <NoteList list="everyone" label="The notes for everyone" />
   </Group>
 {:else if people.error}

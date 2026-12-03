@@ -10,7 +10,7 @@
   import { device } from "../../lib/device.svelte.ts";
   import Icon from "../../lib/Icon.svelte";
   import InstructionsField from "../../lib/InstructionsField.svelte";
-  import { noteDate, noteFullReason, noteSourceLine } from "../../lib/people.ts";
+  import { noteDate, noteFullReason, noteReplaceWarning, noteSourceLine } from "../../lib/people.ts";
   import { CHANGED_ELSEWHERE, people } from "../../lib/people.svelte.ts";
   import { toasts } from "../../lib/toast.svelte.ts";
 
@@ -28,7 +28,7 @@
   const maxNotes = $derived(people.view?.limits?.maxNotes ?? 0);
   const maxNote = $derived(people.view?.limits?.maxNote ?? 0);
   const mine = $derived((people.notes ?? []).filter((n) => n.list === list));
-  const full = $derived(noteFullReason(mine.length, maxNotes, label));
+  const full = $derived(noteFullReason(mine.length, maxNotes, label, people.sharedInGroup && list === "everyone"));
 
   // "new", a note's id, or nothing. A note removed meanwhile closes its form.
   let editing = $state<string | null>(null);
@@ -129,6 +129,7 @@
 {:else}
   {#each mine as note (note.id)}
     {#if editing === note.id}
+      {@const replaces = noteReplaceWarning(note)}
       <div class="pn-row is-stack">
         <form
           class="form"
@@ -148,6 +149,7 @@
             disabled={!live}
             oninput={() => (error = null)}
           />
+          {#if replaces}<p class="pn-row-hint is-caution">{replaces}</p>{/if}
           <div class="actions">
             <button class="pn-btn pn-btn-primary" type="submit" disabled={!live || people.busy || !text.trim() || tooLong}>Save</button>
             <button class="pn-btn" type="button" disabled={people.busy} onclick={() => closeForm(note.id)}>Cancel</button>
@@ -158,7 +160,7 @@
       <div class="pn-row">
         <div class="pn-row-text">
           <span class="pn-row-label note-text">{note.text}</span>
-          <span class="pn-row-hint">{noteDate(note.savedUnixMs)}, {noteSourceLine(note.source)}</span>
+          <span class="pn-row-hint">{noteDate(note.savedUnixMs)}, {noteSourceLine(note.source)}{note.satellite ? `. Saved on ${note.satellite}` : ""}</span>
           {#if error?.id === note.id}<span class="pn-field-error" role="alert"><Icon name="alert" />{error.text}</span>{/if}
         </div>
         <button
@@ -248,7 +250,11 @@
   }}
 >
   <p>{removing?.text}</p>
-  <p>The satellite forgets it. To keep it again, add it here or say it again.</p>
+  {#if people.sharedInGroup && list === "everyone"}
+    <p>Every satellite in the group forgets it. To keep it again, add it here or say it again.</p>
+  {:else}
+    <p>The satellite forgets it. To keep it again, add it here or say it again.</p>
+  {/if}
 </Confirm>
 
 <style>

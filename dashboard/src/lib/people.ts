@@ -3,7 +3,7 @@
 // Pure, so `node --test` covers it; the generated enums can't be loaded
 // there, so their values are copied here.
 import type { Status } from "../gen/pinna/v1/device_pb.ts";
-import type { Person, Recognition } from "../gen/pinna/v1/people_pb.ts";
+import type { Note, Person, Recognition } from "../gen/pinna/v1/people_pb.ts";
 import { chars } from "./assistant.ts";
 import { recordingKind } from "./view.ts";
 
@@ -32,15 +32,28 @@ export function noteSourceLine(source: number): string {
   return source === NOTE_SOURCE.dashboard ? "On the dashboard" : "By voice";
 }
 
+/** What saving a change does to a note another satellite of the group saved (ADR 0043): it
+ *  replaces it on every satellite. null for any other note. */
+export function noteReplaceWarning(note: Pick<Note, "savedElsewhere" | "satellite">): string | null {
+  if (!note.savedElsewhere) return null;
+  const who = note.satellite || "Another satellite";
+  return `${who} saved this note. Saving replaces it on every satellite with a note saved on this one.`;
+}
+
 /** A note's date in the browser's time zone, for example "Dec 2, 2026". */
 export function noteDate(savedUnixMs: bigint): string {
   return new Date(Number(savedUnixMs)).toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" });
 }
 
 /** Why Add a note is disabled for the list `label` names ("The notes for everyone", "Anna's notes");
- *  null while there is room. */
-export function noteFullReason(count: number, max: number, label: string): string | null {
-  return max > 0 && count >= max ? `${label} are full: at most ${max}. Remove one to add another.` : null;
+ *  null while there is room. Over the limit, a satellite group that shared the list can have filled
+ *  it while apart (ADR 0043): `shared` says so, and the brain reads only the newest. */
+export function noteFullReason(count: number, max: number, label: string, shared = false): string | null {
+  if (max <= 0 || count < max) return null;
+  if (count === max) return `${label} are full: at most ${max}. Remove one to add another.`;
+  const over = count - max;
+  const why = shared ? ", after the satellite group shared them" : "";
+  return `${label} have ${count} notes, ${over} over the limit of ${max}${why}. The brain reads the ${max} newest. Remove ${over + 1} to add another.`;
 }
 
 /** The state of a person's voiceprint, in words. */

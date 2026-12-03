@@ -22,6 +22,8 @@ class People {
   notes = $state.raw<Note[] | null>(null);
   /** Why the notes couldn't be read, while they can't. The people stay listed. */
   notesError = $state<string | null>(null);
+  /** Whether the notes for everyone are shared with the satellite group (ADR 0043). */
+  sharedInGroup = $state(false);
   busy = $state(false);
   /** An enrollment waits for a press or listens: the forms and rows stay as they are until it ends. */
   enrolling = $state(false);
@@ -34,10 +36,13 @@ class People {
       this.error = errorSentence(e);
     }
     try {
-      this.notes = (await client.getNotes({})).notes;
+      const notes = await client.getNotes({});
+      this.notes = notes.notes;
+      this.sharedInGroup = notes.sharedInGroup;
       this.notesError = null;
     } catch (e) {
       this.notesError = errorSentence(e);
+      this.sharedInGroup = false;
     }
   }
 

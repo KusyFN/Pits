@@ -889,7 +889,7 @@ const people: Partial<ServiceImpl<typeof PeopleService>> = {
     notes = notes.filter((n) => n.list !== req.id);
     return {};
   },
-  getNotes: () => ({ $typeName: "pinna.v1.GetNotesResponse", notes }),
+  getNotes: () => ({ $typeName: "pinna.v1.GetNotesResponse", notes, sharedInGroup: false }),
   setNote: (req) => {
     const text = req.text.trim();
     if (!text) throw new ConnectError("Enter a note.", Code.InvalidArgument);

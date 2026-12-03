@@ -1701,7 +1701,6 @@ mod tests {
         CancelForGroup,
         CancelRequest,
         TimerFinish,
-        MediaAnnounce,
     }
 
     async fn stop(device: &mut TestDevice, path: StopPath) {
@@ -1753,17 +1752,6 @@ mod tests {
                     .await;
                 assert!(device.brain.ringing.is_some());
             }
-            StopPath::MediaAnnounce => {
-                device
-                    .brain
-                    .handle(Input::Ha(HaCommand::MediaPlayer {
-                        command: None,
-                        volume: None,
-                        media_url: Some("http://ha.test/announce.mp3".into()),
-                        announcement: true,
-                    }))
-                    .await;
-            }
         }
     }
 
@@ -1776,7 +1764,6 @@ mod tests {
             StopPath::CancelForGroup,
             StopPath::CancelRequest,
             StopPath::TimerFinish,
-            StopPath::MediaAnnounce,
             StopPath::Wake,
         ] {
             let mut device = TestDevice::ready();
@@ -1805,6 +1792,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_media_announcement_waits_for_the_request_to_end() {
+        let mut device = TestDevice::ready();
+        let mut run = device.request().await;
+
+        device
+            .brain
+            .handle(Input::Ha(HaCommand::MediaPlayer {
+                command: None,
+                volume: None,
+                media_url: Some("http://ha.test/announce.mp3".into()),
+                announcement: true,
+            }))
+            .await;
+        assert!(device.brain.local.run.is_some());
+        assert!(!mic_closed(&mut run));
+        assert!(device.brain.playback.is_none());
+
+        stop(&mut device, StopPath::Action).await;
+        assert!(matches!(
+            device.brain.playback,
+            Some((_, PlaybackKind::MediaAnnounce, _))
+        ));
     }
 
     fn turn(user: &str, assistant: &str) -> Turn {

@@ -822,7 +822,13 @@ pub struct Brain {
     update_restart_tried: Option<Instant>,
     /// Messages from the satellite group: held, and the one playing.
     messages: messages::Messages,
+    /// Media player announcements that arrived while a request ran. They
+    /// play, in turn, once it ends.
+    held_announcements: Vec<String>,
 }
+
+/// Held announcements kept at most. Another one drops the oldest.
+const MAX_HELD_ANNOUNCEMENTS: usize = 5;
 
 /// A restart after an update that didn't happen is tried again after this.
 const UPDATE_RESTART_RETRY: Duration = Duration::from_secs(60);
@@ -980,6 +986,7 @@ impl Brain {
             pending_mode: None,
             encrypted: opts.encrypted,
             messages: messages::Messages::default(),
+            held_announcements: Vec::new(),
             opts,
         }
     }
@@ -1275,6 +1282,7 @@ impl Brain {
                 }
             }
         }
+        self.tend_announcements();
         self.tend_messages(Instant::now());
     }
 
@@ -3419,13 +3427,28 @@ impl Brain {
         let media = self.speaker.as_ref().map(|s| s.media());
         if let Some(url) = media_url.filter(|u| !u.is_empty()) {
             if announcement {
-                // Announcements play on the voice lane, which ducks the music.
-                if self.phase != Phase::Idle {
-                    crate::timeline::event(crate::timeline::EventKind::Interrupted, "announcement");
-                    self.abort_run(true).await;
+                if self.request_running() {
+                    // The owner's request goes first: an automation that
+                    // announces as listening starts would otherwise end every
+                    // request. Home Assistant's own announce action cancels
+                    // the run itself; this is only the media player's.
+                    tracing::info!("announcement held until the request ends");
+                    if self.held_announcements.len() == MAX_HELD_ANNOUNCEMENTS {
+                        self.held_announcements.remove(0);
+                    }
+                    self.held_announcements.push(url);
+                } else {
+                    // Announcements play on the voice lane, which ducks the music.
+                    if self.phase != Phase::Idle {
+                        crate::timeline::event(
+                            crate::timeline::EventKind::Interrupted,
+                            "announcement",
+                        );
+                        self.abort_run(true).await;
+                    }
+                    self.play_urls(vec![url], PlaybackKind::MediaAnnounce);
+                    self.update_media_state();
                 }
-                self.play_urls(vec![url], PlaybackKind::MediaAnnounce);
-                self.update_media_state();
             } else if let Some(media) = media.clone() {
                 tokio::spawn(async move {
                     if let Err(e) = media.play_url(&url).await {
@@ -3452,6 +3475,7 @@ impl Brain {
                 if let Some(m) = &media {
                     m.stop();
                 }
+                self.held_announcements.clear();
                 if matches!(self.playback, Some((_, PlaybackKind::MediaAnnounce, _))) {
                     self.stop_playback();
                 }
@@ -3722,6 +3746,38 @@ impl Brain {
         if let Some(s) = &self.speaker {
             s.warm();
         }
+    }
+
+    /// A request runs, its follow-up included, or a wake word waits for the
+    /// group's claims to start one. An Assist announcement is not a request.
+    fn request_running(&self) -> bool {
+        self.local.run.is_some()
+            || self.pending.is_some()
+            || (self.phase != Phase::Idle
+                && !matches!(self.playback, Some((_, PlaybackKind::Announce { .. }, _))))
+    }
+
+    /// After every input and tick: play the held announcements once the
+    /// request is over, its reply and cues included.
+    fn tend_announcements(&mut self) {
+        if self.held_announcements.is_empty()
+            || self.phase != Phase::Idle
+            || self.request_running()
+            || matches!(
+                self.playback,
+                Some((
+                    _,
+                    PlaybackKind::Tts | PlaybackKind::Reply | PlaybackKind::Cue,
+                    _
+                ))
+            )
+        {
+            return;
+        }
+        let urls = std::mem::take(&mut self.held_announcements);
+        tracing::info!("playing {} held announcement(s)", urls.len());
+        self.play_urls(urls, PlaybackKind::MediaAnnounce);
+        self.update_media_state();
     }
 
     /// A reply is fetching or playing.
@@ -4121,6 +4177,7 @@ impl Brain {
         {
             self.led_test = None;
         }
+        self.tend_announcements();
         self.tend_messages(now);
         self.track_talker();
     }

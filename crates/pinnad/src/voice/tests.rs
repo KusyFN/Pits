@@ -666,6 +666,60 @@ async fn announcement_reports_completion() {
     assert_eq!(d.brain.phase, Phase::Idle);
 }
 
+fn media_announcement(url: &str) -> HaCommand {
+    HaCommand::MediaPlayer {
+        command: None,
+        volume: None,
+        media_url: Some(url.into()),
+        announcement: true,
+    }
+}
+
+/// An automation that announces as listening starts, a sound of its own
+/// for the wake sound, ended every request (discussion #3).
+#[tokio::test]
+async fn a_media_announcement_waits_for_the_request_and_plays_after_the_reply() {
+    let mut d = Device::new();
+    d.listen().await;
+    d.ha(media_announcement("http://ha.test/chime.wav")).await;
+    assert!(matches!(d.brain.phase, Phase::Listening(_)));
+    assert!(d.brain.shared.streaming.load(Ordering::SeqCst));
+    d.expect(&[]);
+
+    let token = d.reply().await;
+    d.voice(VoiceEventType::RunEnd, &[]).await;
+    assert!(matches!(d.brain.playback, Some((_, PlaybackKind::Tts, _))));
+    d.brain
+        .handle(Input::PlaybackDone { token, ok: true })
+        .await;
+    d.expect(&[
+        DeviceEvent::AnnounceFinished { success: true },
+        voice_event("finished"),
+    ]);
+    assert!(matches!(
+        d.brain.playback,
+        Some((_, PlaybackKind::MediaAnnounce, _))
+    ));
+    assert!(d.brain.held_announcements.is_empty());
+}
+
+#[tokio::test]
+async fn media_stop_drops_the_held_announcements() {
+    let mut d = Device::new();
+    d.listen().await;
+    d.ha(media_announcement("http://ha.test/doorbell.mp3"))
+        .await;
+    d.ha(HaCommand::MediaPlayer {
+        command: Some(MediaPlayerCommand::Stop),
+        volume: None,
+        media_url: None,
+        announcement: false,
+    })
+    .await;
+    assert!(d.brain.held_announcements.is_empty());
+    assert!(matches!(d.brain.phase, Phase::Listening(_)));
+}
+
 #[tokio::test]
 async fn connected_client_owns_the_wake_word_selection() {
     let mut d = Device::new();

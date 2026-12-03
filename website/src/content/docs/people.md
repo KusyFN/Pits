@@ -188,6 +188,10 @@ There are two kinds of notes:
 
 You don't need to enroll anyone to use the notes for everyone.
 
+With **Share notes in the group** on, the notes for everyone are also shared
+with the other satellites of a [satellite group](/docs/satellite-groups/) that
+have it on. See [Share the notes for everyone](/docs/satellite-groups/#share-the-notes-for-everyone).
+
 ### What to know about notes
 
 - **The satellite keeps a note only when someone asks.** It doesn't take
@@ -204,16 +208,26 @@ You don't need to enroll anyone to use the notes for everyone.
   it can't save or remove notes in that request. If the brain says it couldn't save a note,
   ask again in a new request, with nothing else in it.
 - **Each list holds 25 notes**, each at most 200 characters. When a list is
-  full, the brain offers to replace or forget a note.
+  full, the brain offers to replace or forget a note. Shared notes for
+  everyone can go over 25. The brain then reads the 25 newest, and the
+  dashboard says how many notes to remove before you can add one.
 - **Notes work with a model as the brain.** An agent, such as Hermes or
   OpenClaw, keeps its own memory and gets no notes. In Home Assistant mode,
   the satellite doesn't use notes.
-- **Notes belong to one satellite.** Another satellite, even in the same
-  [satellite group](/docs/satellite-groups/), doesn't know them.
+- **A person's notes stay on their satellite.** Another satellite, even in the
+  same [satellite group](/docs/satellite-groups/), doesn't know them.
+- **A shared note keeps the text of the satellite it was saved on.** Changing
+  it on another satellite replaces it: the old note is removed from every
+  satellite, and your text becomes a new note saved on the satellite you
+  used. Removing a shared note removes it from every satellite.
 
 ### See and change the notes
 
-Each note shows its date and whether it came by voice or from the dashboard.
+Each note shows its date, whether it came by voice or from the dashboard, and,
+for a shared note, the satellite it was saved on: its name, or its MAC address
+once it has left the group. While the satellite shares
+its notes in a group, **Notes for everyone** says **Shared with the satellite
+group.**
 The satellite doesn't need to be in standalone mode to change notes.
 
 1. Open **Voice & sound > People**.
@@ -222,7 +236,11 @@ The satellite doesn't need to be in standalone mode to change notes.
    to **Notes**. The list of people shows how many notes each person has.
 3. To add a note, select **Add**, write the note, and select **Add**. To change
    one, select **Change** next to it, edit it, and select **Save**. To remove
-   one, select **Remove…** next to it, then **Remove**.
+   one, select **Remove…** next to it, then **Remove**. Saving a note that
+   another satellite saved replaces it on every satellite with a new note
+   saved on this one. The form says so before you save.
+4. If the notes for everyone are over 25, the page says how many to remove
+   before you can add a note.
 
 To stop the brain from keeping new notes, select **Assistant**, then
 **Tools**. Under **Pinna's tools**, select **Notes**, then turn off **Save
@@ -301,8 +319,11 @@ On the satellite, in its own storage:
 - the people's names and extra instructions, with those of **Everyone else**;
 - one voiceprint for each person: a list of numbers that describes the voice.
   No audio is stored;
-- the notes for everyone, and each person's notes. The satellite writes them
-  only when a note is saved, changed or removed.
+- the notes for everyone, and each person's notes. For shared notes, it also
+  keeps the satellite each note was saved on, and which notes were removed,
+  so that a removed note doesn't come back. The satellite writes the notes
+  only when they change: a note is saved, changed or removed, here or, for a
+  shared note, on another satellite.
 
 A factory reset deletes all of it. Removing a person deletes their voiceprint
 and their notes.

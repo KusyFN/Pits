@@ -265,6 +265,48 @@ satellites must be in one group; see
 - Your MCP clients can't act on another satellite: Pinna's MCP server offers
   this satellite's tools only.
 
+## Share the notes for everyone
+
+The notes for everyone can be the same on every satellite of a group. Sharing
+is off by default. Turn it on for each satellite that should share them:
+
+1. Open the satellite's dashboard and select **Assistant > Satellite group**.
+   **Satellite group** must be on, with the satellite in a group.
+2. Under **From the group**, turn on **Share notes in the group**.
+
+Under **Members**, each satellite that shares says **Shares notes**. While this
+satellite shares, one that doesn't says **Doesn't share notes**: turn the
+switch on there too. A satellite says it once it has answered this one, within
+a minute.
+
+Turning it on combines the notes for everyone of the satellites that have it
+on. The same text saved on two satellites is kept once.
+
+- A note that one satellite saves reaches the others at once while they are on
+  and on the network. A satellite that was off gets it within a minute after it
+  comes back.
+- A person's notes stay on the satellite they were saved on.
+- A note keeps the text that the satellite it was saved on gave it. Changing it
+  on another satellite, by voice or on the dashboard, replaces it: the old note
+  is removed from every satellite, and your text becomes a new note saved on
+  the satellite you used.
+- Removing a note removes it from every satellite. A removed note doesn't come
+  back.
+- The list can hold more than 25 notes, when two satellites filled it while
+  they were apart or when sharing combines them. The brain reads the 25 newest.
+  You can't add a note until enough are removed.
+- When the brain saves a note for everyone, it can tell you that the note is
+  shared with the satellite group.
+
+Turn **Share notes in the group** off, leave the group, or be removed from it,
+and the satellite keeps only the notes saved on it. The notes from the other
+satellites are removed from it, and come back if it shares again. The other
+satellites keep the notes saved on it until someone removes them. If the others
+leave and the group ends, the last satellite keeps every note.
+
+To see and change the notes, see
+[Keep notes by voice](/docs/people/#keep-notes-by-voice).
+
 ## What's next
 
 - [Choose what the brain may do](/docs/standalone/#choose-what-the-brain-may-do):

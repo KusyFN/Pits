@@ -31,6 +31,8 @@ pub enum Kind {
     Tool,
     Media,
     Peer,
+    /// A calendar's server (ADR 0044): its address can carry a token.
+    Calendar,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -448,7 +450,7 @@ pub fn redact(kind: Kind, url: &Url) -> String {
     let path = url.path();
     match kind {
         Kind::Provider | Kind::Tool | Kind::Peer => out.push_str(path),
-        Kind::Media | Kind::Mcp => {
+        Kind::Media | Kind::Mcp | Kind::Calendar => {
             if !path.is_empty() && path != "/" {
                 out.push_str("/\u{2026}");
             }
@@ -664,6 +666,7 @@ mod tests {
             (Kind::Peer, &plain, "https://example.com:8443/v1/chat?…"),
             (Kind::Media, &plain, "https://example.com:8443/…?…"),
             (Kind::Mcp, &plain, "https://example.com:8443/…?…"),
+            (Kind::Calendar, &plain, "https://example.com:8443/…?…"),
             (Kind::Media, &token, "http://example.com/…"),
             (Kind::Mcp, &none, "http://example.com"),
             (Kind::Mcp, &root, "http://example.com"),

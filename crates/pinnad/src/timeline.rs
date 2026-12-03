@@ -362,7 +362,7 @@ impl Record {
         let kind = match self.kind {
             Kind::Provider => TimelineRequestKind::TIMELINE_REQUEST_KIND_PROVIDER,
             Kind::Mcp => TimelineRequestKind::TIMELINE_REQUEST_KIND_MCP,
-            Kind::Tool => TimelineRequestKind::TIMELINE_REQUEST_KIND_TOOL,
+            Kind::Tool | Kind::Calendar => TimelineRequestKind::TIMELINE_REQUEST_KIND_TOOL,
             Kind::Media => TimelineRequestKind::TIMELINE_REQUEST_KIND_MEDIA,
             Kind::Peer => TimelineRequestKind::TIMELINE_REQUEST_KIND_GROUP,
         };

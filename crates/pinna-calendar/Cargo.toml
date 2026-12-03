@@ -1,0 +1,19 @@
+[package]
+name = "pinna-calendar"
+description = "Calendars for standalone mode: CalDAV, iCalendar and repeating events"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
+pinna-http = { path = "../pinna-http" }
+roxmltree = { version = "0.21", default-features = false, features = ["std"] }
+thiserror.workspace = true
+
+[dev-dependencies]
+axum = "0.8"
+# The tests' time zones don't depend on the machine's database.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+tokio.workspace = true

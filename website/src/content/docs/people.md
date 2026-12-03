@@ -200,8 +200,8 @@ You don't need to enroll anyone to use the notes for everyone.
 - **A note uses only words the person said in that request,** as the
   satellite heard them. The brain can't add words that nobody said.
 - **Text from a tool can't change notes.** Once the brain has received
-  another tool's result in a request, such as the weather, it can't save or
-  remove notes in that request. If the brain says it couldn't save a note,
+  another tool's result in a request, such as the weather or a web search,
+  it can't save or remove notes in that request. If the brain says it couldn't save a note,
   ask again in a new request, with nothing else in it.
 - **Each list holds 25 notes**, each at most 200 characters. When a list is
   full, the brain offers to replace or forget a note.

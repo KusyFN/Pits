@@ -228,6 +228,14 @@ pub(crate) async fn reply(
                     .stage(Slot::Chat, started.elapsed().as_secs_f64());
                 events.emit(RunEvent::Progress).await;
             }
+            // The service's own search, and Anthropic's blocks of one, come
+            // before the round ends, so the tools hear of it before they run
+            // the round's calls.
+            if matches!(delta, ChatDelta::Searches(n) if n > 0)
+                || matches!(delta, ChatDelta::Content(_))
+            {
+                request.tools.service_tools_ran();
+            }
             let end = matches!(delta, ChatDelta::End);
             for out in harness.on_delta(delta) {
                 queue_out(&driver, &mut synthesis, out);
@@ -895,6 +903,53 @@ mod tests {
         let (outcome, _) = tokio::join!(run, receive(&mut source, 1));
         outcome.unwrap();
         assert_eq!(tools.done.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_tools_hear_of_a_search_by_the_service_before_its_rounds_calls() {
+        use serde_json::Value;
+        #[derive(Default)]
+        struct Log(std::sync::Mutex<Vec<String>>);
+        impl ToolSet for Log {
+            fn specs(&self) -> BoxFuture<'_, Vec<pinna_mcp::ToolSpec>> {
+                Box::pin(async { Vec::new() })
+            }
+            fn call<'a>(&'a self, name: &'a str, _: Value) -> BoxFuture<'a, ToolOutput> {
+                self.0.lock().unwrap().push(name.to_owned());
+                Box::pin(async { ToolOutput::ok("done") })
+            }
+            fn service_tools_ran(&self) {
+                self.0.lock().unwrap().push("searched".into());
+            }
+        }
+        let call = |name: &str| {
+            ChatDelta::Call(ToolCall {
+                id: name.into(),
+                name: name.into(),
+                args: json!({}),
+            })
+        };
+        let chat = ScriptedChat::new([
+            vec![call("time"), ChatDelta::End],
+            // OpenRouter reports its search in the round's usage, after the calls.
+            vec![call("save_note"), ChatDelta::Searches(1), ChatDelta::End],
+            vec![ChatDelta::Text("Done.".into()), ChatDelta::End],
+        ]);
+        let tts = ScriptedTts::default();
+        let tools = Log::default();
+        let behaviour = behaviour(RunLimits::MODEL, Delegation::ToolLoop);
+        let (sink, mut source) = reply_channel(2);
+        let events = TestEvents::default();
+        let observer = TestObserver::default();
+        let run = reply(
+            request(
+                "Question", &chat, &tts, &tools, &behaviour, &sink, &observer,
+            ),
+            &events,
+        );
+        let (outcome, _) = tokio::join!(run, receive(&mut source, 1));
+        outcome.unwrap();
+        assert_eq!(*tools.0.lock().unwrap(), ["time", "searched", "save_note"]);
     }
 
     #[tokio::test(start_paused = true)]

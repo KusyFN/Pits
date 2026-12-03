@@ -61,6 +61,11 @@ pub trait ToolSet: Send + Sync {
     /// asks for more. A set that must know what the model has seen (ADR 0042)
     /// overrides it.
     fn round_done(&self) {}
+    /// Called when the model's service ran tools of its own in a round, such
+    /// as a web search: the model read their results before the calls it
+    /// makes in that round. A set that must know what the model has seen
+    /// (ADR 0042) overrides it.
+    fn service_tools_ran(&self) {}
 }
 
 /// The longest tool name every provider accepts.

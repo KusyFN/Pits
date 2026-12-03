@@ -224,9 +224,10 @@ The satellite doesn't need to be in standalone mode to change notes.
    one, select **Change** next to it, edit it, and select **Save**. To remove
    one, select **Remove…** next to it, then **Remove**.
 
-To stop the brain from keeping new notes, turn off **Save note** under
-**Assistant > Tools**. To stop it from removing notes, turn off **Forget
-note**. Notes that are already kept stay in the prompt until you remove them.
+To stop the brain from keeping new notes, select **Assistant**, then
+**Tools**. Under **Pinna's tools**, select **Notes**, then turn off **Save
+note**. To stop it from removing notes, turn off **Forget note** there. Notes
+that are already kept stay in the prompt until you remove them.
 
 ## Use Last speaker in Home Assistant
 

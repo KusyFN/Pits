@@ -3077,6 +3077,7 @@ What one of the satellite's own tools is about.
 | `TOOL_TOPIC_INFORMATION` | The time, the weather and the satellite's status. |
 | `TOOL_TOPIC_SPEECH` | Speaking, messages to other satellites, and stopping a request. |
 | `TOOL_TOPIC_SYSTEM` | The assistant mode and updates. |
+| `TOOL_TOPIC_NOTES` | Saving and forgetting the notes kept for people and for everyone. |
 
 ### UpdateChannel
 

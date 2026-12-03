@@ -95,6 +95,8 @@ pub enum Topic {
     Speech,
     /// The assistant mode and updates.
     System,
+    /// Saving and forgetting notes (ADR 0042).
+    Notes,
 }
 
 /// The surfaces that offer a tool.
@@ -553,7 +555,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: notes::SAVE,
-        topic: Topic::Information,
+        topic: Topic::Notes,
         reach: Reach::RunOnly,
         off_by_default: false,
         remote: Remote::No,
@@ -582,7 +584,7 @@ static TOOLS: &[Tool] = &[
     },
     Tool {
         name: notes::FORGET,
-        topic: Topic::Information,
+        topic: Topic::Notes,
         reach: Reach::RunOnly,
         off_by_default: false,
         remote: Remote::No,

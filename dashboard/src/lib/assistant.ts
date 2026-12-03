@@ -435,6 +435,7 @@ const TOPICS: readonly { topic: number; title: string }[] = [
   { topic: 3, title: "Timers" },
   { topic: 4, title: "Time, weather and status" },
   { topic: 5, title: "Speech and messages" },
+  { topic: 7, title: "Notes" },
   { topic: 6, title: "Mode and updates" },
 ];
 

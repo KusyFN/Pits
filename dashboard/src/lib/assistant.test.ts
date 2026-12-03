@@ -405,6 +405,7 @@ test("the brain's tools are Pinna's it takes and the on servers' that are on", (
 test("Pinna's tools are listed by topic in the page's order, an unknown topic last", () => {
   const tools = [
     { name: "install_update", topic: 6 },
+    { name: "save_note", topic: 7 },
     { name: "set_volume", topic: 1 },
     { name: "from_a_newer_satellite", topic: 99 },
     { name: "change_volume", topic: 1 },
@@ -413,6 +414,7 @@ test("Pinna's tools are listed by topic in the page's order, an unknown topic la
     toolTopics(tools).map((t) => [t.title, t.tools.map((x) => x.name)]),
     [
       ["Volume, ring and microphone", ["set_volume", "change_volume"]],
+      ["Notes", ["save_note"]],
       ["Mode and updates", ["install_update"]],
       ["Other", ["from_a_newer_satellite"]],
     ],

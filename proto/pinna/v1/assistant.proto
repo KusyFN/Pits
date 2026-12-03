@@ -500,6 +500,8 @@ enum ToolTopic {
   TOOL_TOPIC_SPEECH = 5;
   // The assistant mode and updates.
   TOOL_TOPIC_SYSTEM = 6;
+  // Saving and forgetting the notes kept for people and for everyone.
+  TOOL_TOPIC_NOTES = 7;
 }
 
 message GetAssistantRequest {}

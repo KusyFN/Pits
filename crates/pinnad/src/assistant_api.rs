@@ -369,6 +369,7 @@ fn tool_topic(t: tools::Topic) -> pinna_api::ToolTopic {
         tools::Topic::Information => T::TOOL_TOPIC_INFORMATION,
         tools::Topic::Speech => T::TOOL_TOPIC_SPEECH,
         tools::Topic::System => T::TOOL_TOPIC_SYSTEM,
+        tools::Topic::Notes => T::TOOL_TOPIC_NOTES,
     }
 }
 

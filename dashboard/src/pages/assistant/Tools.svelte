@@ -129,7 +129,8 @@
   /** The account being read again, while it is. */
   let refreshing = $state<string | null>(null);
   let accountError = $state<string | null>(null);
-  let calendarError = $state<string | null>(null);
+  /** Why a calendar's change was refused, shown under that calendar. */
+  let calendarError = $state<{ id: string; text: string } | null>(null);
   /** The account Remove asked about; it goes once the dialog confirms. */
   let removingAccount = $state<CalendarAccount | null>(null);
   let removeAccountOpen = $state(false);
@@ -149,13 +150,16 @@
     accountError = await assistant.deleteCalendarAccount(acc.id, acc.revision);
   }
   async function editCalendar(cal: Calendar, change: { name?: string; enabled?: boolean; person?: string }, done: string) {
-    calendarError = await assistant.setCalendar(
+    const text = await assistant.setCalendar(
       { id: cal.id, revision: cal.revision, name: cal.name, enabled: cal.enabled, person: cal.person, ...change },
       done,
     );
+    calendarError = text ? { id: cal.id, text } : null;
+    return !text;
   }
-  /** Saved when the field loses focus or Enter is pressed; a name another calendar has is refused here first. */
-  function rename(cal: Calendar, input: HTMLInputElement) {
+  /** Saved when the field loses focus or Enter is pressed; a name another calendar has is refused here first. A
+   *  refused name goes back to the saved one, and the error under the calendar says why. */
+  async function rename(cal: Calendar, input: HTMLInputElement) {
     const name = input.value.trim();
     if (name === cal.name) return;
     const others = accounts
@@ -163,8 +167,9 @@
       .filter((c) => c.id !== cal.id)
       .map((c) => c.name);
     const problem = calendarNameProblem(name, others);
-    if (problem) calendarError = problem;
-    else void editCalendar(cal, { name }, "Renamed");
+    const saved = problem ? false : await editCalendar(cal, { name }, "Renamed");
+    if (problem) calendarError = { id: cal.id, text: `${problem} The name stays ${cal.name}.` };
+    if (!saved) input.value = cal.name;
   }
 
   const address = $derived(s ? mcpAddress(location, network.ipv4 ?? undefined, s.name) : "");
@@ -220,7 +225,8 @@
   {#snippet calendarsFoot()}
     The brain reads the calendars you turn on when a request asks for them, and adds events to the ones it can write to.
     A calendar the satellite finds starts off. A calendar for one person is read only when the satellite recognizes
-    them. Invitations you haven't answered show only their time.
+    them. Event text is written by whoever adds an event or sends an invitation: the brain reads it as information, not
+    instructions. Invitations you haven't answered show only their time.
   {/snippet}
   <Group title="Calendars" foot={agentBrain ? undefined : calendarsFoot}>
     {#if agentBrain}
@@ -288,9 +294,11 @@
                 autocomplete="off"
                 maxlength={CALENDAR_NAME_MAX}
                 aria-label="Name of the calendar {cal.serverName}"
+                aria-invalid={calendarError?.id === cal.id || undefined}
+                aria-describedby={calendarError?.id === cal.id ? `cal-${cal.id}-error` : undefined}
                 value={cal.name}
                 disabled={!live}
-                onchange={(e) => rename(cal, e.currentTarget)}
+                onchange={(e) => void rename(cal, e.currentTarget)}
                 onkeydown={(e) => {
                   if (e.key === "Enter") e.currentTarget.blur();
                 }}
@@ -325,17 +333,19 @@
               ></button>
             </div>
           </div>
+          {#if calendarError?.id === cal.id}
+            <div class="pn-row">
+              <span id="cal-{cal.id}-error" class="pn-field-error" role="alert"
+                ><Icon name="alert" />{calendarError.text}</span
+              >
+            </div>
+          {/if}
         {/each}
       {/if}
     {/each}
     {#if accountError}
       <div class="pn-row">
         <span class="pn-field-error" role="alert"><Icon name="alert" />{accountError}</span>
-      </div>
-    {/if}
-    {#if calendarError}
-      <div class="pn-row">
-        <span class="pn-field-error" role="alert"><Icon name="alert" />{calendarError}</span>
       </div>
     {/if}
     {#if editingAccount === "new"}

@@ -31,8 +31,12 @@
   let password = $state("");
   let error = $state<string | null>(null);
   let saving = $state(false);
+  /** Something was typed or Add was pressed: what is missing shows from now on. */
+  let touched = $state(false);
   const isCalDav = $derived(kind === "caldav");
   const typedUrl = $derived(url.trim());
+  // Said before saving, not only on the saved account.
+  const plainHttp = $derived(/^http:\/\//i.test(typedUrl));
   // A password belongs to the address and the user name it was typed for.
   const passwordNeeded = $derived(isCalDav && (adding || !!typedUrl || user.trim() !== (start?.user ?? "")));
   const ready = $derived(
@@ -45,6 +49,11 @@
     if (passwordNeeded && !password) return adding ? "Enter the password." : "Enter the password for the new address or user name.";
     return "";
   });
+
+  function edited() {
+    error = null;
+    touched = true;
+  }
 
   async function save() {
     saving = true;
@@ -69,6 +78,7 @@
   aria-label={account ? `Change the account on ${account.host}` : "Add a calendar account"}
   onsubmit={(e) => {
     e.preventDefault();
+    touched = true;
     if (ready && !assistant.busy) void save();
   }}
 >
@@ -80,6 +90,8 @@
         value={kind}
         options={KINDS}
         choose={(v) => {
+          // An address of one kind is no use as the other.
+          if (v !== kind) url = "";
           kind = v;
           error = null;
         }}
@@ -88,12 +100,13 @@
         describedby="{id}-kind-hint"
       />
       <span id="{id}-kind-hint" class="pn-field-hint">
+        {#if account}An account keeps its kind. To change it, remove the account and add it again.{/if}
         {#if isCalDav}
           iCloud: https://caldav.icloud.com, your Apple Account email address and an app-specific password from
           account.apple.com. Fastmail: https://caldav.fastmail.com, your email address and an app password with calendar
-          access.
+          access. Google Calendar takes no app password over CalDAV: add it as a subscription.
         {:else}
-          Google Calendar and Outlook: enter the calendar's secret address in iCal format.
+          Google Calendar and Outlook: copy the calendar's secret address in iCal format from its settings.
         {/if}
       </span>
     </div>
@@ -112,13 +125,16 @@
           bind:value={url}
           disabled={!live}
           aria-describedby="{id}-url-hint"
-          oninput={() => (error = null)}
+          oninput={edited}
         />
         <span id="{id}-url-hint" class="pn-field-hint">
           {account
             ? "Leave it empty to keep the saved address. A new address needs its password again."
             : "The whole address, starting with https://."}
         </span>
+        {#if plainHttp}
+          <span class="pn-field-hint caution">This address is plain http: the password crosses the network unencrypted.</span>
+        {/if}
       </div>
       <div class="pn-field">
         <label class="pn-field-label" for="{id}-user">User name</label>
@@ -130,7 +146,7 @@
           spellcheck="false"
           bind:value={user}
           disabled={!live}
-          oninput={() => (error = null)}
+          oninput={edited}
         />
       </div>
       <div class="pn-field">
@@ -143,7 +159,7 @@
           bind:value={password}
           disabled={!live}
           aria-describedby="{id}-password-hint"
-          oninput={() => (error = null)}
+          oninput={edited}
         />
         <span id="{id}-password-hint" class="pn-field-hint">
           {account ? "Leave it empty to keep the saved password." : "An app password, not your main password."}
@@ -164,16 +180,19 @@
           bind:value={url}
           disabled={!live}
           aria-describedby="{id}-url-hint"
-          oninput={() => (error = null)}
+          oninput={edited}
         />
         <span id="{id}-url-hint" class="pn-field-hint">
           {account
             ? "Leave it empty to keep the saved address."
             : "The whole address. The satellite keeps it and shows only its host."}
         </span>
+        {#if plainHttp}
+          <span class="pn-field-hint caution">This address is plain http: it crosses the network unencrypted.</span>
+        {/if}
       </div>
     {/if}
-    {#if missing}<span id="{id}-missing" class="pn-field-hint missing">{missing}</span>{/if}
+    {#if missing && touched}<span id="{id}-missing" class="pn-field-hint missing">{missing}</span>{/if}
     {#if error}<span class="pn-field-error" role="alert"><Icon name="alert" />{error}</span>{/if}
     <div class="actions">
       <button class="pn-btn pn-btn-primary" type="submit" disabled={!live || assistant.busy || !ready}>
@@ -193,6 +212,9 @@
   /* Belongs to the fields above it, not to the form's next row. */
   .missing {
     margin-top: calc(-1 * var(--space-3));
+  }
+  .caution {
+    color: var(--caution);
   }
   .actions {
     display: flex;

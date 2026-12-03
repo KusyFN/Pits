@@ -82,10 +82,12 @@ The media player plays two kinds of audio:
   WAV, FLAC and Ogg Vorbis. While the device listens, works on a request or
   speaks, media gets quieter and comes back afterwards.
 - **Announcements**, from Home Assistant's announcement actions. An
-  announcement interrupts a running request. Home Assistant can ask the device
-  to listen for an answer after the announcement. In standalone mode, only the
-  media player's announcements play: there is no Assist satellite to announce
-  on or to ask for an answer.
+  announcement on the media player waits while a request runs, and plays
+  after the reply. An announcement on the Assist satellite stops a running
+  request, because Home Assistant ends the request first. Home Assistant can
+  ask the device to listen for an answer after it. In standalone mode, only
+  the media player's announcements play: there is no Assist satellite to
+  announce on or to ask for an answer.
 
 It supports play, pause, stop, mute and volume. The volume up and down
 commands change the volume by 5. A new URL replaces what plays once its audio

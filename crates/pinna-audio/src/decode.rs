@@ -151,7 +151,7 @@ fn decode_wav(b: &[u8]) -> Result<Pcm> {
 
     let mut pos = 12;
     let mut fmt: Option<(u16, u16, u32, u16)> = None; // tag, channels, rate, bits
-    while pos + 8 <= b.len() {
+    while pos <= b.len().saturating_sub(8) {
         let id = &b[pos..pos + 4];
         let size = u32le(pos + 4) as usize;
         let body = pos + 8;
@@ -180,7 +180,15 @@ fn decode_wav(b: &[u8]) -> Result<Pcm> {
         if size == 0xFFFF_FFFF {
             break;
         }
-        pos = body + size + (size & 1);
+        // On the 32-bit Echos a size near 4 GiB wraps the position back
+        // to an earlier chunk, and the walk never ends.
+        match body
+            .checked_add(size)
+            .and_then(|end| end.checked_add(size & 1))
+        {
+            Some(next) => pos = next,
+            None => break,
+        }
     }
     Err(bad("no data chunk"))
 }
@@ -609,6 +617,20 @@ mod tests {
             );
             rs.advance(step);
         }
+    }
+
+    /// A chunk whose size points 8 bytes back, to its own header, once the
+    /// position wraps: on the 32-bit Echos the walk came back to the same
+    /// chunk forever.
+    #[test]
+    fn a_chunk_size_that_wraps_ends_the_walk() {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        b.extend_from_slice(b"WAVE");
+        b.extend_from_slice(b"junk");
+        b.extend_from_slice(&0xFFFF_FFF8u32.to_le_bytes());
+        assert!(decode(&b).is_err());
     }
 
     fn wav_bytes(rate: u32, channels: u16, samples: &[i16], unknown_sizes: bool) -> Vec<u8> {

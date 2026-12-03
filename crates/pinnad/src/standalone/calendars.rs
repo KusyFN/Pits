@@ -212,7 +212,9 @@ address, such as https://caldav.icloud.com."
             .into(),
         DavError::Unreachable => "The server couldn't be reached. Check the address.".into(),
         DavError::NotFound => "Nothing was found at this address. Check it.".into(),
-        DavError::TooLarge => "The calendar is too large for the satellite: at most 4 MB.".into(),
+        DavError::TooLarge => "The answer is larger than the satellite reads: 2 MB from a CalDAV \
+server, 4 MB for a subscription."
+            .into(),
         DavError::Malformed => "The server's answer couldn't be read. Check that the address is a \
 CalDAV server or a calendar in iCalendar format."
             .into(),

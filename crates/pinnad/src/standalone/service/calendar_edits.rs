@@ -384,8 +384,10 @@ fn merge(config: &mut AssistConfig, account: &str, found: Vec<Found>) -> Result<
         .count();
     if others + found.len() > MAX_CALENDARS {
         return Err(Refusal::Invalid(format!(
-            "A satellite takes at most {MAX_CALENDARS} calendars, and this account has {}.",
-            found.len()
+            "This account has {} calendars, which would make {}. A satellite takes at most \
+{MAX_CALENDARS}, on or off. Remove another account first.",
+            found.len(),
+            others + found.len()
         )));
     }
     let mut kept: Vec<Calendar> = Vec::with_capacity(found.len());

@@ -7,6 +7,10 @@ import {
   brainLeftOut,
   brainToolsOn,
   addressKind,
+  calendarKindLabel,
+  calendarNameProblem,
+  CALENDAR_KIND,
+  CALENDAR_NAME_MAX,
   brainLabel,
   brainPreset,
   chars,
@@ -491,4 +495,15 @@ test("a typed MCP credential needs every field its kind has", () => {
   assert.deepEqual(typedCredential("header", { ...empty, name: " X-API-Key ", value: " k " }), {
     kind: { case: "header", value: { name: "X-API-Key", value: "k" } },
   });
+});
+
+test("a calendar account's kind is named, and a calendar's name is checked as the satellite checks it", () => {
+  assert.equal(calendarKindLabel(CALENDAR_KIND.caldav), "CalDAV");
+  assert.equal(calendarKindLabel(CALENDAR_KIND.subscription), "Subscription");
+  assert.equal(calendarNameProblem("  Family ", ["Work"]), null);
+  assert.equal(calendarNameProblem("   ", []), "Enter a name.");
+  assert.equal(calendarNameProblem("🙂".repeat(CALENDAR_NAME_MAX), []), null);
+  assert.equal(calendarNameProblem("x".repeat(CALENDAR_NAME_MAX + 1), []), "A name has at most 40 characters.");
+  assert.equal(calendarNameProblem("Home", ["Work", "Home"]), "Another calendar is called Home.");
+  assert.equal(calendarNameProblem("home", ["Home"]), "Another calendar is called home.");
 });

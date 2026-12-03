@@ -436,6 +436,7 @@ const TOPICS: readonly { topic: number; title: string }[] = [
   { topic: 4, title: "Time, weather and status" },
   { topic: 5, title: "Speech and messages" },
   { topic: 7, title: "Notes" },
+  { topic: 8, title: "Calendar" },
   { topic: 6, title: "Mode and updates" },
 ];
 
@@ -524,4 +525,27 @@ export function mcpAddress(
   if (here.hostname !== USB_HOST) return `${here.protocol}//${here.host}/mcp`;
   const port = here.port ? `:${here.port}` : "";
   return `${here.protocol}//${ipv4 ?? `${name}.local`}${port}/mcp`;
+}
+
+/** The most calendar accounts a satellite keeps (ADR 0044). */
+export const CALENDAR_ACCOUNTS_MAX = 8;
+/** The longest name a calendar can have (ADR 0044). */
+export const CALENDAR_NAME_MAX = 40;
+
+/** pinna.v1.CalendarAccountKind values (a generated TS enum, which `node --test` cannot load). */
+export const CALENDAR_KIND = { caldav: 1, subscription: 2 } as const;
+
+/** A calendar account's kind as the page names it. */
+export function calendarKindLabel(kind: number): string {
+  return kind === CALENDAR_KIND.subscription ? "Subscription" : "CalDAV";
+}
+
+/** What a calendar's name needs before it is sent: 1 to 40 characters, and not another calendar's name. */
+export function calendarNameProblem(name: string, others: string[]): string | null {
+  const n = name.trim();
+  if (!n) return "Enter a name.";
+  if (chars(n) > CALENDAR_NAME_MAX) return `A name has at most ${CALENDAR_NAME_MAX} characters.`;
+  // The satellite compares names without case, as the brain hears them.
+  if (others.some((o) => o.toLowerCase() === n.toLowerCase())) return `Another calendar is called ${n}.`;
+  return null;
 }

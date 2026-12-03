@@ -11,6 +11,8 @@ import {
   AssistantSlot,
   type Choice,
   ChoiceKind,
+  type SetCalendarAccountRequestSchema,
+  type SetCalendarRequestSchema,
   type SetConnectionRequestSchema,
   type SetMcpServerRequestSchema,
   type UpdateAssistantRequestSchema,
@@ -148,6 +150,20 @@ class AssistantSetup {
 
   async deleteMcpServer(id: string, revision: bigint) {
     return (await this.#edit(() => client.deleteMcpServer({ id, revision }), "MCP server removed"))?.sentence ?? null;
+  }
+
+  /** Add or change one of the owner's calendar accounts. Its calendars are read again: the reply is the view then. */
+  async setCalendarAccount(edit: MessageInitShape<typeof SetCalendarAccountRequestSchema>, done: string) {
+    return (await this.#edit(() => client.setCalendarAccount(edit), done))?.sentence ?? null;
+  }
+
+  async deleteCalendarAccount(id: string, revision: bigint) {
+    return (await this.#edit(() => client.deleteCalendarAccount({ id, revision }), "Calendar account removed"))?.sentence ?? null;
+  }
+
+  /** Change one calendar: whether the brain reads it, its name and whose it is. */
+  async setCalendar(edit: MessageInitShape<typeof SetCalendarRequestSchema>, done: string) {
+    return (await this.#edit(() => client.setCalendar(edit), done))?.sentence ?? null;
   }
 
   /** Ask the brain a typed question, as if it was spoken; the satellite

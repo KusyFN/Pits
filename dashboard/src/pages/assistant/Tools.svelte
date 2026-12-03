@@ -4,11 +4,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import type { Calendar, CalendarAccount } from "../../gen/pinna/v1/assistant_pb.ts";
   import { assistant } from "../../lib/assistant.svelte.ts";
   import {
     BRAIN_TOOLS,
     brainLeftOut,
     brainToolsOn,
+    CALENDAR_ACCOUNTS_MAX,
+    CALENDAR_KIND,
+    CALENDAR_NAME_MAX,
+    calendarKindLabel,
+    calendarNameProblem,
     MANY_TOOLS,
     delegation,
     isStandalone,
@@ -25,12 +31,15 @@
   import Confirm from "../../lib/Confirm.svelte";
   import { copyText } from "../../lib/copy.ts";
   import { device } from "../../lib/device.svelte.ts";
+  import Dropdown from "../../lib/Dropdown.svelte";
   import Group from "../../lib/Group.svelte";
   import Icon from "../../lib/Icon.svelte";
   import { network } from "../../lib/network.svelte.ts";
+  import { people } from "../../lib/people.svelte.ts";
   import SwitchRow from "../../lib/SwitchRow.svelte";
   import { toasts } from "../../lib/toast.svelte.ts";
   import { shortUrl, when } from "../../lib/view.ts";
+  import CalendarAccountForm from "./CalendarAccountForm.svelte";
   import McpServerForm from "./McpServerForm.svelte";
   import ServerTools from "./ServerTools.svelte";
 
@@ -39,7 +48,10 @@
   const view = $derived(assistant.view);
   const standalone = $derived(isStandalone(s));
 
-  onMount(() => void assistant.load());
+  onMount(() => {
+    void assistant.load();
+    void people.load();
+  });
   $effect(() => network.watch());
 
   async function setTool(name: string, on: boolean) {
@@ -109,6 +121,52 @@
     serverError = await assistant.setMcpServer({ id, revision, name, enabled }, enabled ? `${name} on` : `${name} off`);
   }
 
+  // The owner's calendar accounts (ADR 0044): each finds its calendars, and
+  // each calendar is on or off, named, and whose it is.
+  const accounts = $derived(view?.calendarAccounts ?? []);
+  /** The account being changed, "new" while one is added, or null. */
+  let editingAccount = $state<string | null>(null);
+  /** The account being read again, while it is. */
+  let refreshing = $state<string | null>(null);
+  let accountError = $state<string | null>(null);
+  let calendarError = $state<string | null>(null);
+  /** The account Remove asked about; it goes once the dialog confirms. */
+  let removingAccount = $state<CalendarAccount | null>(null);
+  let removeAccountOpen = $state(false);
+  const personOptions = $derived([
+    { id: "", label: "Everyone" },
+    ...(people.view?.people ?? []).map((p) => ({ id: p.id, label: p.name })),
+  ]);
+  async function refreshAccount(acc: CalendarAccount) {
+    refreshing = acc.id;
+    accountError = await assistant.setCalendarAccount(
+      { id: acc.id, revision: acc.revision, user: acc.user },
+      "Calendars read again",
+    );
+    refreshing = null;
+  }
+  async function removeAccount(acc: CalendarAccount) {
+    accountError = await assistant.deleteCalendarAccount(acc.id, acc.revision);
+  }
+  async function editCalendar(cal: Calendar, change: { name?: string; enabled?: boolean; person?: string }, done: string) {
+    calendarError = await assistant.setCalendar(
+      { id: cal.id, revision: cal.revision, name: cal.name, enabled: cal.enabled, person: cal.person, ...change },
+      done,
+    );
+  }
+  /** Saved when the field loses focus or Enter is pressed; a name another calendar has is refused here first. */
+  function rename(cal: Calendar, input: HTMLInputElement) {
+    const name = input.value.trim();
+    if (name === cal.name) return;
+    const others = accounts
+      .flatMap((a) => a.calendars)
+      .filter((c) => c.id !== cal.id)
+      .map((c) => c.name);
+    const problem = calendarNameProblem(name, others);
+    if (problem) calendarError = problem;
+    else void editCalendar(cal, { name }, "Renamed");
+  }
+
   const address = $derived(s ? mcpAddress(location, network.ipv4 ?? undefined, s.name) : "");
   async function copyAddress() {
     await copyText(address);
@@ -158,6 +216,161 @@
       {/if}
     {/each}
   </Group>
+
+  {#snippet calendarsFoot()}
+    The brain reads the calendars you turn on when a request asks for them, and adds events to the ones it can write to.
+    A calendar the satellite finds starts off. A calendar for one person is read only when the satellite recognizes
+    them. Invitations you haven't answered show only their time.
+  {/snippet}
+  <Group title="Calendars" foot={agentBrain ? undefined : calendarsFoot}>
+    {#if agentBrain}
+      <div class="pn-row">
+        <span class="pn-row-hint">
+          The brain is an agent: it brings tools of its own, so the satellite offers it no calendars. Its calendars are
+          set up on the agent.
+        </span>
+      </div>
+    {:else}
+    {#each accounts as acc (acc.id)}
+      {#if editingAccount === acc.id}
+        <CalendarAccountForm account={acc} onclose={() => (editingAccount = null)} />
+      {:else}
+        <div class="pn-row account">
+          <div class="pn-row-text">
+            <span class="pn-row-label">{calendarKindLabel(acc.kind)}</span>
+            <span class="pn-row-hint">
+              On {acc.host}{acc.kind === CALENDAR_KIND.caldav ? ` as ${acc.user}` : ""}
+            </span>
+            {#if acc.problem}<span class="pn-row-hint problem">{acc.problem}</span>{/if}
+            {#if acc.plainHttp}
+              <span class="pn-row-hint caution"
+                >This address is plain http: the password crosses the network unencrypted.</span
+              >
+            {/if}
+          </div>
+          <div class="actions">
+            <button
+              class="pn-btn pn-btn-sm"
+              type="button"
+              disabled={!live || editingAccount !== null || refreshing !== null}
+              aria-label="Refresh {acc.host}"
+              onclick={() => refreshAccount(acc)}>{refreshing === acc.id ? "Finding calendars…" : "Refresh"}</button
+            >
+            <button
+              class="pn-btn pn-btn-sm"
+              type="button"
+              disabled={!live || editingAccount !== null}
+              aria-label="Change {acc.host}"
+              onclick={() => {
+                accountError = null;
+                editingAccount = acc.id;
+              }}>Change</button
+            >
+            <button
+              class="pn-btn pn-btn-quiet pn-btn-sm"
+              type="button"
+              disabled={!live || editingAccount !== null}
+              aria-label="Remove {acc.host}"
+              onclick={() => {
+                removingAccount = acc;
+                removeAccountOpen = true;
+              }}>Remove</button
+            >
+          </div>
+        </div>
+        {#each acc.calendars as cal (cal.id)}
+          <div class="pn-row calendar">
+            <div class="pn-row-text">
+              <input
+                id="cal-{cal.id}-name"
+                class="pn-input"
+                type="text"
+                autocomplete="off"
+                maxlength={CALENDAR_NAME_MAX}
+                aria-label="Name of the calendar {cal.serverName}"
+                value={cal.name}
+                disabled={!live}
+                onchange={(e) => rename(cal, e.currentTarget)}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+              />
+              {#if cal.serverName !== cal.name}
+                <span class="pn-row-hint">On the server: {cal.serverName}</span>
+              {/if}
+            </div>
+            <div class="actions">
+              {#if !cal.writable}<span class="pn-badge">Read-only</span>{/if}
+              <span id="cal-{cal.id}-person-label" class="pn-row-hint">Person</span>
+              <Dropdown
+                id="cal-{cal.id}-person"
+                value={cal.person}
+                options={personOptions}
+                disabled={!live}
+                labelledby="cal-{cal.id}-person-label"
+                choose={(v) => editCalendar(cal, { person: v }, "Saved")}
+              />
+              <button
+                id="cal-{cal.id}"
+                class="pn-switch-control"
+                role="switch"
+                aria-checked={cal.enabled}
+                aria-label="Read {cal.name}"
+                disabled={!live}
+                aria-disabled={assistant.busy || undefined}
+                onclick={() => {
+                  if (!assistant.busy)
+                    void editCalendar(cal, { enabled: !cal.enabled }, cal.enabled ? `${cal.name} off` : `${cal.name} on`);
+                }}
+              ></button>
+            </div>
+          </div>
+        {/each}
+      {/if}
+    {/each}
+    {#if accountError}
+      <div class="pn-row">
+        <span class="pn-field-error" role="alert"><Icon name="alert" />{accountError}</span>
+      </div>
+    {/if}
+    {#if calendarError}
+      <div class="pn-row">
+        <span class="pn-field-error" role="alert"><Icon name="alert" />{calendarError}</span>
+      </div>
+    {/if}
+    {#if editingAccount === "new"}
+      <CalendarAccountForm onclose={() => (editingAccount = null)} />
+    {:else}
+      <div class="pn-row">
+        <span class="pn-row-hint">
+          {accounts.length === 0
+            ? "No calendar accounts yet."
+            : accounts.length >= CALENDAR_ACCOUNTS_MAX
+              ? `At most ${CALENDAR_ACCOUNTS_MAX} accounts. Remove one to add another.`
+              : ""}
+        </span>
+        <button
+          class="pn-btn pn-btn-sm"
+          type="button"
+          disabled={!live || editingAccount !== null || accounts.length >= CALENDAR_ACCOUNTS_MAX}
+          onclick={() => {
+            accountError = null;
+            editingAccount = "new";
+          }}>Add account</button
+        >
+      </div>
+    {/if}
+    {/if}
+  </Group>
+  <Confirm
+    bind:open={removeAccountOpen}
+    title="Remove the account on {removingAccount?.host} and its calendars?"
+    action="Remove"
+    danger
+    confirm={() => removingAccount && removeAccount(removingAccount)}
+  >
+    <p>The brain loses these calendars, and the satellite forgets the account's address and password.</p>
+  </Confirm>
 
   {#snippet serversFoot()}
     The brain can call the tools of MCP servers on your network next to Pinna's. Saving one asks it for its tools; a server
@@ -446,6 +659,9 @@
   .count {
     white-space: nowrap;
   }
+  .caution {
+    color: var(--caution);
+  }
   .left-out {
     color: var(--caution);
     font-weight: 650;
@@ -464,13 +680,19 @@
   }
   /* On a phone a server's buttons go under its name and host. */
   @media (max-width: 480px) {
-    .server {
+    .server,
+    .account,
+    .calendar {
       flex-wrap: wrap;
     }
-    .server .pn-row-text {
+    .server .pn-row-text,
+    .account .pn-row-text,
+    .calendar .pn-row-text {
       flex-basis: 100%;
     }
-    .server .actions {
+    .server .actions,
+    .account .actions,
+    .calendar .actions {
       width: 100%;
       justify-content: flex-end;
     }

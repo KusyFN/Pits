@@ -306,11 +306,15 @@ fn when(w: &When) -> String {
 }
 
 /// The start the brain gave, in the satellite's zone.
+/// A start with a time; a date alone is a whole-day event. Checked first,
+/// since a date parses from a date and time too, dropping the time.
+fn has_time(start: &str) -> bool {
+    start.trim().contains(['T', 't', ' ', ':'])
+}
+
 fn new_when(start: &str, minutes: i64, zone: &TimeZone, zone_set: bool) -> Result<NewWhen, Start> {
     let start = start.trim();
-    // A date parses from a date and time too, dropping the time.
-    let has_time = start.contains(['T', 't', ' ', ':']);
-    if !has_time {
+    if !has_time(start) {
         return start
             .parse::<Date>()
             .map(NewWhen::Day)
@@ -364,12 +368,14 @@ pub(super) async fn add(tools: &DeviceTools, args: &Args) -> Result<String, Stri
     if !only_said_words(&title, &said) {
         return Err(refused(tools, "words", WORDS));
     }
+    let start = args.need_text("start")?;
+    // A whole-day event has no length to check.
     let minutes = args.int("minutes").unwrap_or(60);
-    if !(5..=1440).contains(&minutes) {
+    if has_time(start) && !(5..=1440).contains(&minutes) {
         return Err("minutes must be from 5 to 1440.".into());
     }
     let (zone, zone_set) = zone(tools);
-    let new = match new_when(args.need_text("start")?, minutes, &zone, zone_set) {
+    let new = match new_when(start, minutes, &zone, zone_set) {
         Ok(new) => new,
         Err(Start::Malformed) => return Err(START.into()),
         Err(Start::NoZone) => return Err(refused(tools, "time_zone", NO_ZONE)),

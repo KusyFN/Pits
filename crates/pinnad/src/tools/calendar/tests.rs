@@ -450,6 +450,17 @@ async fn a_time_needs_the_satellites_zone_and_a_day_does_not() {
         .call(ADD, json!({"title": "swimming", "start": "2026-12-03"}))
         .await;
     assert!(!day.is_error, "{}", day.text);
+    let day_with_minutes = run
+        .call(
+            ADD,
+            json!({"title": "swimming", "start": "2026-12-05", "minutes": 0}),
+        )
+        .await;
+    assert!(
+        !day_with_minutes.is_error,
+        "minutes are ignored for a whole day: {}",
+        day_with_minutes.text
+    );
     let malformed = run
         .call(ADD, json!({"title": "swimming", "start": "Thursday"}))
         .await;

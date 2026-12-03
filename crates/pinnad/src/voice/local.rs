@@ -304,7 +304,10 @@ impl Brain {
         )
         .await;
         if kind == RunKind::Request && self.wake_sound() {
-            self.play_pcm(tone::wake_chime(), PlaybackKind::Cue);
+            self.play_pcm(
+                tone::wake_chime(tone::WakeTone::default()),
+                PlaybackKind::Cue,
+            );
         }
     }
 

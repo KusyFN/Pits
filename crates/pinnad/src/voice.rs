@@ -1159,7 +1159,10 @@ impl Brain {
                             self.send_claim(&id, level, score, false);
                             self.overlay(Effect::CalibrationHeard);
                             if self.wake_sound() {
-                                self.play_pcm(tone::wake_chime(), PlaybackKind::Cue);
+                                self.play_pcm(
+                                    tone::wake_chime(tone::WakeTone::default()),
+                                    PlaybackKind::Cue,
+                                );
                             }
                         }
                     }
@@ -2544,7 +2547,10 @@ impl Brain {
             self.abort_run(true).await;
         }
         self.ringing = Some((id, Instant::now()));
-        self.play_pcm(tone::timer_alarm(), PlaybackKind::Alarm);
+        self.play_pcm(
+            tone::timer_alarm(tone::AlarmSound::default()),
+            PlaybackKind::Alarm,
+        );
     }
 
     fn save_timers(&mut self) {
@@ -3713,7 +3719,10 @@ impl Brain {
         })
         .await;
         if self.wake_sound() {
-            self.play_pcm(tone::wake_chime(), PlaybackKind::Cue);
+            self.play_pcm(
+                tone::wake_chime(tone::WakeTone::default()),
+                PlaybackKind::Cue,
+            );
         }
     }
 
@@ -4066,7 +4075,10 @@ impl Brain {
             PlaybackKind::Alarm => {
                 if let Some((_, since)) = &self.ringing {
                     if since.elapsed() < RING_TIMEOUT && ok {
-                        self.play_pcm(tone::timer_alarm(), PlaybackKind::Alarm);
+                        self.play_pcm(
+                            tone::timer_alarm(tone::AlarmSound::default()),
+                            PlaybackKind::Alarm,
+                        );
                     } else {
                         self.ringing = None;
                     }

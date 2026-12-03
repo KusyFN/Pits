@@ -66,11 +66,12 @@ async fn main() {
         }
         Some("tone") => {
             let speaker = speaker(backend, target, volume);
-            for (name, pcm) in [
-                ("wake chime", tone::wake_chime()),
-                ("error tone", tone::error_tone()),
-                ("timer alarm", tone::timer_alarm()),
-            ] {
+            let wake =
+                tone::WakeTone::ALL.map(|t| (format!("wake sound {t:?}"), tone::wake_chime(t)));
+            let alarm =
+                tone::AlarmSound::ALL.map(|a| (format!("timer alarm {a:?}"), tone::timer_alarm(a)));
+            let error = [("error tone".to_owned(), tone::error_tone())];
+            for (name, pcm) in wake.into_iter().chain(error).chain(alarm) {
                 eprintln!("{name}");
                 if let Err(e) = speaker.play_pcm(pcm).await {
                     eprintln!("play failed: {e}");

@@ -52,18 +52,147 @@ pub fn beep(hz: f32, ms: u32, amplitude: f32) -> Pcm {
     render(&[Note { hz, ms }], amplitude)
 }
 
-/// Short rising two-note chime: wake word detected.
-pub fn wake_chime() -> Pcm {
-    render(
-        &[
-            Note { hz: 880.0, ms: 70 },
-            Note {
-                hz: 1318.5,
-                ms: 110,
-            },
-        ],
-        0.5,
-    )
+/// One struck note of [`ring`]: its frequency in Hz, and when it starts,
+/// in milliseconds from the start of the sound.
+#[derive(Clone, Copy, Debug)]
+pub struct Strike {
+    pub hz: f32,
+    pub at_ms: u32,
+}
+
+const ATTACK_MS: u32 = 6;
+/// The end of each note's ring fades out over this long, so no note stops
+/// with a click.
+const RELEASE_MS: u32 = 30;
+
+/// Render struck notes that ring, decay and overlap: a soft bell rather
+/// than a beep. Each note rings for `ring_ms`, falling with time constant
+/// `decay_ms`, with a little second harmonic that fades twice as fast. The
+/// sound is `len_ms` long, silence after the notes included, and its peak
+/// is `amplitude` of full scale.
+pub fn ring(strikes: &[Strike], decay_ms: f32, ring_ms: u32, len_ms: u32, amplitude: f32) -> Pcm {
+    let frames_of = |ms: u32| (u64::from(OUT_RATE) * u64::from(ms) / 1000) as usize;
+    let mut buf = vec![0f32; frames_of(len_ms)];
+    let (attack, release, ring) = (
+        frames_of(ATTACK_MS),
+        frames_of(RELEASE_MS),
+        frames_of(ring_ms),
+    );
+    let tau = decay_ms * OUT_RATE as f32 / 1000.0;
+    for strike in strikes {
+        let start = frames_of(strike.at_ms);
+        for i in 0..ring.min(buf.len().saturating_sub(start)) {
+            let mut env = (-(i as f32) / tau).exp();
+            if i < attack {
+                env *= i as f32 / attack as f32;
+            }
+            if i + release > ring {
+                env *= (ring - i) as f32 / release as f32;
+            }
+            let t = TAU * strike.hz * i as f32 / OUT_RATE as f32;
+            let overtone = 0.15 * (2.0 * t).sin() * (-2.0 * i as f32 / tau).exp();
+            buf[start + i] += (t.sin() + overtone) * env;
+        }
+    }
+    let peak = buf.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let gain = if peak > 0.0 {
+        amplitude.clamp(0.0, 1.0) * f32::from(i16::MAX) / peak
+    } else {
+        0.0
+    };
+    let mut samples = Vec::with_capacity(buf.len() * 2);
+    for v in buf {
+        let s = (v * gain).round() as i16;
+        samples.push(s);
+        samples.push(s);
+    }
+    Pcm {
+        rate: OUT_RATE,
+        channels: 2,
+        samples,
+    }
+}
+
+/// The wake sound's tones (ADR 0007). It plays while the microphone already
+/// streams, so each is short.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WakeTone {
+    /// Two soft struck notes, a fourth apart.
+    #[default]
+    Soft,
+    /// Two soft struck notes, a fifth apart and lower.
+    Low,
+    /// The bright two-note beep of the earlier releases.
+    Classic,
+}
+
+impl WakeTone {
+    pub const ALL: [WakeTone; 3] = [Self::Soft, Self::Low, Self::Classic];
+}
+
+/// The timer alarm's sounds (ADR 0007). Each is one round, which plays
+/// again and again while the alarm rings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlarmSound {
+    /// Three short beeps and a pause.
+    #[default]
+    Beeps,
+    /// Three rising struck notes and a pause.
+    Chimes,
+    /// Two slow bell strokes, falling, and a pause.
+    Bell,
+}
+
+impl AlarmSound {
+    pub const ALL: [AlarmSound; 3] = [Self::Beeps, Self::Chimes, Self::Bell];
+}
+
+/// The wake sound: listening starts.
+pub fn wake_chime(tone: WakeTone) -> Pcm {
+    match tone {
+        WakeTone::Soft => ring(
+            &[
+                Strike {
+                    hz: 659.25,
+                    at_ms: 0,
+                },
+                Strike {
+                    hz: 880.0,
+                    at_ms: 100,
+                },
+            ],
+            130.0,
+            400,
+            500,
+            0.3,
+        ),
+        WakeTone::Low => ring(
+            &[
+                Strike {
+                    hz: 587.33,
+                    at_ms: 0,
+                },
+                Strike {
+                    hz: 880.0,
+                    at_ms: 90,
+                },
+            ],
+            120.0,
+            400,
+            490,
+            0.3,
+        ),
+        WakeTone::Classic => render(
+            &[
+                Note { hz: 880.0, ms: 70 },
+                Note {
+                    hz: 1318.5,
+                    ms: 110,
+                },
+            ],
+            0.5,
+        ),
+    }
 }
 
 /// Low falling two-note tone: something went wrong.
@@ -74,18 +203,58 @@ pub fn error_tone() -> Pcm {
     )
 }
 
-/// Timer alarm: three short beeps then a pause (loop it while ringing).
-pub fn timer_alarm() -> Pcm {
-    let mut notes = Vec::new();
-    for _ in 0..3 {
-        notes.push(Note {
-            hz: 1000.0,
-            ms: 120,
-        });
-        notes.push(Note { hz: 0.0, ms: 100 });
+/// One round of the timer alarm (loop it while it rings).
+pub fn timer_alarm(sound: AlarmSound) -> Pcm {
+    match sound {
+        AlarmSound::Beeps => {
+            let mut notes = Vec::new();
+            for _ in 0..3 {
+                notes.push(Note {
+                    hz: 1000.0,
+                    ms: 120,
+                });
+                notes.push(Note { hz: 0.0, ms: 100 });
+            }
+            notes.push(Note { hz: 0.0, ms: 600 });
+            render(&notes, 0.6)
+        }
+        AlarmSound::Chimes => ring(
+            &[
+                Strike {
+                    hz: 659.25,
+                    at_ms: 0,
+                },
+                Strike {
+                    hz: 830.61,
+                    at_ms: 180,
+                },
+                Strike {
+                    hz: 987.77,
+                    at_ms: 360,
+                },
+            ],
+            220.0,
+            700,
+            1600,
+            0.6,
+        ),
+        AlarmSound::Bell => ring(
+            &[
+                Strike {
+                    hz: 880.0,
+                    at_ms: 0,
+                },
+                Strike {
+                    hz: 659.25,
+                    at_ms: 300,
+                },
+            ],
+            350.0,
+            1200,
+            2400,
+            0.6,
+        ),
     }
-    notes.push(Note { hz: 0.0, ms: 600 });
-    render(&notes, 0.6)
 }
 
 #[cfg(test)]
@@ -119,9 +288,41 @@ mod tests {
 
     #[test]
     fn presets_have_expected_durations() {
-        assert_eq!(wake_chime().duration().as_millis(), 180);
+        assert_eq!(wake_chime(WakeTone::Classic).duration().as_millis(), 180);
         assert_eq!(error_tone().duration().as_millis(), 360);
-        assert_eq!(timer_alarm().duration().as_millis(), 3 * 220 + 600);
+        assert_eq!(
+            timer_alarm(AlarmSound::Beeps).duration().as_millis(),
+            3 * 220 + 600
+        );
+        assert_eq!(timer_alarm(AlarmSound::Chimes).duration().as_millis(), 1600);
+        assert_eq!(timer_alarm(AlarmSound::Bell).duration().as_millis(), 2400);
+    }
+
+    /// The microphone already streams while the wake sound plays.
+    #[test]
+    fn every_wake_tone_is_short() {
+        for tone in WakeTone::ALL {
+            let ms = wake_chime(tone).duration().as_millis();
+            assert!(ms <= 500, "{tone:?} is {ms} ms");
+        }
+    }
+
+    #[test]
+    fn a_ring_peaks_at_its_amplitude_and_starts_and_ends_quietly() {
+        for p in [
+            wake_chime(WakeTone::Soft),
+            wake_chime(WakeTone::Low),
+            timer_alarm(AlarmSound::Chimes),
+            timer_alarm(AlarmSound::Bell),
+        ] {
+            let peak = p.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
+            assert!(peak > 9000, "peak {peak}");
+            assert_eq!(p.samples[0], 0);
+            assert!(p.samples[p.samples.len() - 2].abs() < 50);
+        }
+        let soft = wake_chime(WakeTone::Soft);
+        let peak = soft.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        assert!((9500..=9900).contains(&peak), "peak {peak}");
     }
 
     #[test]

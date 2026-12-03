@@ -30,7 +30,7 @@ use crate::group::arbiter::{Arbiter, Step};
 use crate::group::claim::{self, Claim};
 use crate::group::claims::Sink;
 use crate::leds::{self, LedState, LightEffect};
-use crate::settings::{FILE_MODE, Mode, Settings};
+use crate::settings::{FILE_MODE, Mode, Settings, TimerAlarmSound, WakeSoundTone};
 use crate::store::Store;
 use crate::wakewords::{Catalogue, KeywordSet};
 #[cfg(test)]
@@ -425,6 +425,8 @@ pub struct SettingsPatch {
     /// Already checked: a window has a start and an end that differ.
     pub install_window: Option<crate::updates::auto::Window>,
     pub include_in_statistics: Option<bool>,
+    pub wake_sound_tone: Option<WakeSoundTone>,
+    pub timer_alarm_sound: Option<TimerAlarmSound>,
 }
 
 /// A wake or a near miss, for the dashboard's recent list.
@@ -1160,7 +1162,7 @@ impl Brain {
                             self.overlay(Effect::CalibrationHeard);
                             if self.wake_sound() {
                                 self.play_pcm(
-                                    tone::wake_chime(tone::WakeTone::default()),
+                                    tone::wake_chime(self.settings.wake_sound_tone().tone()),
                                     PlaybackKind::Cue,
                                 );
                             }
@@ -1599,6 +1601,63 @@ impl Brain {
         .await;
     }
 
+    /// The "Wake sound tone" select (ADR 0007). Choosing a sound plays it
+    /// once when the satellite is quiet.
+    async fn set_wake_sound_tone(&mut self, tone: WakeSoundTone) {
+        tracing::info!("wake sound tone: {tone:?}");
+        self.settings.wake_sound_tone = Some(tone);
+        self.send_wake_sound_tone().await;
+        if self.quiet_for_preview() {
+            self.play_pcm(
+                tone::wake_chime(self.settings.wake_sound_tone().tone()),
+                PlaybackKind::Cue,
+            );
+        }
+    }
+
+    /// The "Timer alarm sound" select (ADR 0007). Choosing a sound plays one
+    /// round once when the satellite is quiet, as a cue so that it doesn't loop.
+    async fn set_timer_alarm_sound(&mut self, sound: TimerAlarmSound) {
+        tracing::info!("timer alarm sound: {sound:?}");
+        self.settings.timer_alarm_sound = Some(sound);
+        self.send_timer_alarm_sound().await;
+        if self.quiet_for_preview() {
+            self.play_pcm(
+                tone::timer_alarm(self.settings.timer_alarm_sound().sound()),
+                PlaybackKind::Cue,
+            );
+        }
+    }
+
+    /// Nothing runs that a preview sound would talk over (ADR 0007).
+    fn quiet_for_preview(&self) -> bool {
+        self.phase == Phase::Idle
+            && self.local.run.is_none()
+            && self.pending.is_none()
+            && self.playback.is_none()
+            && self.ringing.is_none()
+            && self.calibration.is_none()
+            && self.recording.is_none()
+    }
+
+    /// The "Wake sound tone" select.
+    async fn send_wake_sound_tone(&self) {
+        self.send(DeviceEvent::SelectState {
+            object_id: "wake_sound_tone".into(),
+            state: self.settings.wake_sound_tone().label().to_owned(),
+        })
+        .await;
+    }
+
+    /// The "Timer alarm sound" select.
+    async fn send_timer_alarm_sound(&self) {
+        self.send(DeviceEvent::SelectState {
+            object_id: "timer_alarm_sound".into(),
+            state: self.settings.timer_alarm_sound().label().to_owned(),
+        })
+        .await;
+    }
+
     /// The *Group messages* switch (ADR 0026): whether `Deliver` takes
     /// messages from the other members. Messages already held still play.
     async fn set_group_messages(&mut self, on: bool) {
@@ -1957,6 +2016,8 @@ impl Brain {
                 self.send_update_channel().await;
                 self.send_install_updates().await;
                 self.send_install_window().await;
+                self.send_wake_sound_tone().await;
+                self.send_timer_alarm_sound().await;
                 self.send_mode().await;
                 self.send_update_state().await;
                 self.send_light().await;
@@ -2152,6 +2213,28 @@ impl Brain {
                         }
                     }
                     None => self.send_install_updates().await,
+                }
+            }
+            HaCommand::Select { object_id, state } if object_id == "wake_sound_tone" => {
+                match WakeSoundTone::from_label(&state) {
+                    Some(tone) => {
+                        self.set_wake_sound_tone(tone).await;
+                        if let Err(e) = self.store.try_save(&self.settings) {
+                            tracing::warn!("saving the settings: {e}");
+                        }
+                    }
+                    None => self.send_wake_sound_tone().await,
+                }
+            }
+            HaCommand::Select { object_id, state } if object_id == "timer_alarm_sound" => {
+                match TimerAlarmSound::from_label(&state) {
+                    Some(sound) => {
+                        self.set_timer_alarm_sound(sound).await;
+                        if let Err(e) = self.store.try_save(&self.settings) {
+                            tracing::warn!("saving the settings: {e}");
+                        }
+                    }
+                    None => self.send_timer_alarm_sound().await,
                 }
             }
             HaCommand::TimeOfDay {
@@ -2524,6 +2607,12 @@ impl Brain {
         if let Some(on) = patch.include_in_statistics {
             self.set_include_in_statistics(on).await;
         }
+        if let Some(tone) = patch.wake_sound_tone {
+            self.set_wake_sound_tone(tone).await;
+        }
+        if let Some(sound) = patch.timer_alarm_sound {
+            self.set_timer_alarm_sound(sound).await;
+        }
         // Applied, but a restart would undo it: say so (ADR 0007).
         self.store.try_save(&self.settings).map_err(|e| {
             tracing::warn!("saving the settings: {e}");
@@ -2548,7 +2637,7 @@ impl Brain {
         }
         self.ringing = Some((id, Instant::now()));
         self.play_pcm(
-            tone::timer_alarm(tone::AlarmSound::default()),
+            tone::timer_alarm(self.settings.timer_alarm_sound().sound()),
             PlaybackKind::Alarm,
         );
     }
@@ -3720,7 +3809,7 @@ impl Brain {
         .await;
         if self.wake_sound() {
             self.play_pcm(
-                tone::wake_chime(tone::WakeTone::default()),
+                tone::wake_chime(self.settings.wake_sound_tone().tone()),
                 PlaybackKind::Cue,
             );
         }
@@ -4076,7 +4165,7 @@ impl Brain {
                 if let Some((_, since)) = &self.ringing {
                     if since.elapsed() < RING_TIMEOUT && ok {
                         self.play_pcm(
-                            tone::timer_alarm(tone::AlarmSound::default()),
+                            tone::timer_alarm(self.settings.timer_alarm_sound().sound()),
                             PlaybackKind::Alarm,
                         );
                     } else {

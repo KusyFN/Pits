@@ -403,6 +403,8 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
             install_window_start: format_time(s.settings.install_window().start()),
             install_window_end: format_time(s.settings.install_window().end()),
             include_in_statistics: s.settings.include_in_statistics(),
+            wake_sound_tone: proto_wake_sound_tone(s.settings.wake_sound_tone()).into(),
+            timer_alarm_sound: proto_timer_alarm_sound(s.settings.timer_alarm_sound()).into(),
             ..Default::default()
         }),
         api_encrypted: s.encrypted,
@@ -477,6 +479,24 @@ fn proto_install_updates(m: InstallMode) -> pinna_api::InstallUpdates {
     match m {
         InstallMode::Manually => pinna_api::InstallUpdates::INSTALL_UPDATES_MANUALLY,
         InstallMode::Automatically => pinna_api::InstallUpdates::INSTALL_UPDATES_AUTOMATICALLY,
+    }
+}
+
+fn proto_wake_sound_tone(t: crate::settings::WakeSoundTone) -> pinna_api::WakeSoundTone {
+    use crate::settings::WakeSoundTone as Tone;
+    match t {
+        Tone::Soft => pinna_api::WakeSoundTone::WAKE_SOUND_TONE_SOFT,
+        Tone::Low => pinna_api::WakeSoundTone::WAKE_SOUND_TONE_LOW,
+        Tone::Classic => pinna_api::WakeSoundTone::WAKE_SOUND_TONE_CLASSIC,
+    }
+}
+
+fn proto_timer_alarm_sound(s: crate::settings::TimerAlarmSound) -> pinna_api::TimerAlarmSound {
+    use crate::settings::TimerAlarmSound as Sound;
+    match s {
+        Sound::Beeps => pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BEEPS,
+        Sound::Chimes => pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_CHIMES,
+        Sound::Bell => pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BELL,
     }
 }
 
@@ -933,6 +953,40 @@ impl DeviceService for DeviceApi {
                 ));
             }
         };
+        let wake_sound_tone = match request.wake_sound_tone.map(|t| t.as_known()) {
+            None => None,
+            Some(Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_SOFT)) => {
+                Some(crate::settings::WakeSoundTone::Soft)
+            }
+            Some(Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_LOW)) => {
+                Some(crate::settings::WakeSoundTone::Low)
+            }
+            Some(Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_CLASSIC)) => {
+                Some(crate::settings::WakeSoundTone::Classic)
+            }
+            Some(_) => {
+                return Err(ConnectError::invalid_argument(
+                    "Choose soft, low or classic for Wake sound tone.",
+                ));
+            }
+        };
+        let timer_alarm_sound = match request.timer_alarm_sound.map(|s| s.as_known()) {
+            None => None,
+            Some(Some(pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BEEPS)) => {
+                Some(crate::settings::TimerAlarmSound::Beeps)
+            }
+            Some(Some(pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_CHIMES)) => {
+                Some(crate::settings::TimerAlarmSound::Chimes)
+            }
+            Some(Some(pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BELL)) => {
+                Some(crate::settings::TimerAlarmSound::Bell)
+            }
+            Some(_) => {
+                return Err(ConnectError::invalid_argument(
+                    "Choose beeps, chimes or bell for Timer alarm sound.",
+                ));
+            }
+        };
         // Both ends together are what counts: a swap is one request.
         let install_window =
             if request.install_window_start.is_some() || request.install_window_end.is_some() {
@@ -985,6 +1039,8 @@ impl DeviceService for DeviceApi {
             install_updates,
             install_window,
             include_in_statistics: request.include_in_statistics,
+            wake_sound_tone,
+            timer_alarm_sound,
         };
         if patch.reply_follows_volume == Some(true) && patch.reply_volume.is_some() {
             return Err(ConnectError::invalid_argument(
@@ -3044,6 +3100,56 @@ mod tests {
         assert!(err.message.unwrap_or_default().contains("HH:MM"));
         let err = set(pinna_api::UpdateSettingsRequest {
             install_updates: Some(pinna_api::InstallUpdates::INSTALL_UPDATES_UNSPECIFIED.into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, connectrpc::ErrorCode::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn the_wake_sound_tone_and_the_timer_alarm_sound_are_set_and_shown() {
+        let (c, _inputs) = start_device().await;
+        let settings = |s: Status| s.settings.into_option().unwrap();
+        let set = async |req: pinna_api::UpdateSettingsRequest| c.update_settings(req).await;
+        let s = settings(status(&c).await);
+        assert_eq!(
+            s.wake_sound_tone.as_known(),
+            Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_SOFT)
+        );
+        assert_eq!(
+            s.timer_alarm_sound.as_known(),
+            Some(pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BEEPS)
+        );
+
+        set(pinna_api::UpdateSettingsRequest {
+            wake_sound_tone: Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_CLASSIC.into()),
+            timer_alarm_sound: Some(pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BELL.into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let s = settings(status(&c).await);
+        assert_eq!(
+            s.wake_sound_tone.as_known(),
+            Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_CLASSIC)
+        );
+        assert_eq!(
+            s.timer_alarm_sound.as_known(),
+            Some(pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BELL)
+        );
+
+        let err = set(pinna_api::UpdateSettingsRequest {
+            wake_sound_tone: Some(pinna_api::WakeSoundTone::WAKE_SOUND_TONE_UNSPECIFIED.into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, connectrpc::ErrorCode::InvalidArgument);
+        let err = set(pinna_api::UpdateSettingsRequest {
+            timer_alarm_sound: Some(
+                pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_UNSPECIFIED.into(),
+            ),
             ..Default::default()
         })
         .await

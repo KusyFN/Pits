@@ -96,6 +96,18 @@ async fn main() -> anyhow::Result<()> {
             state: pinna_esphome::INSTALL_MANUALLY.into(),
         })
         .await?;
+    handle
+        .send(DeviceEvent::SelectState {
+            object_id: "wake_sound_tone".into(),
+            state: pinna_esphome::WAKE_TONE_SOFT.into(),
+        })
+        .await?;
+    handle
+        .send(DeviceEvent::SelectState {
+            object_id: "timer_alarm_sound".into(),
+            state: pinna_esphome::ALARM_BEEPS.into(),
+        })
+        .await?;
     for (object_id, hour) in [("install_window_start", 3), ("install_window_end", 5)] {
         handle
             .send(DeviceEvent::TimeState {

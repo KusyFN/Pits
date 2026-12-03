@@ -971,6 +971,34 @@ message Settings {
   // is Home Assistant's "Include in the statistics" switch. It is on by
   // default.
   bool include_in_statistics = 23;
+  // The chime that `wake_sound` plays (ADR 0007). It is `WAKE_SOUND_TONE_SOFT`
+  // until it is set.
+  WakeSoundTone wake_sound_tone = 24;
+  // The sound of the timer alarm (ADR 0007). It is `TIMER_ALARM_SOUND_BEEPS`
+  // until it is set.
+  TimerAlarmSound timer_alarm_sound = 25;
+}
+
+// The chime that plays when listening starts (ADR 0007).
+enum WakeSoundTone {
+  WAKE_SOUND_TONE_UNSPECIFIED = 0;
+  // Two soft struck notes, a fourth apart.
+  WAKE_SOUND_TONE_SOFT = 1;
+  // Two soft struck notes, a fifth apart and lower.
+  WAKE_SOUND_TONE_LOW = 2;
+  // The bright two-note beep of the earlier releases.
+  WAKE_SOUND_TONE_CLASSIC = 3;
+}
+
+// The sound of the timer alarm, which repeats until it is stopped (ADR 0007).
+enum TimerAlarmSound {
+  TIMER_ALARM_SOUND_UNSPECIFIED = 0;
+  // Three short beeps and a pause.
+  TIMER_ALARM_SOUND_BEEPS = 1;
+  // Three rising struck notes and a pause.
+  TIMER_ALARM_SOUND_CHIMES = 2;
+  // Two slow bell strokes, falling, and a pause.
+  TIMER_ALARM_SOUND_BELL = 3;
 }
 
 // Whether releases install by themselves (ADR 0022).
@@ -1178,6 +1206,14 @@ message UpdateSettingsRequest {
   optional string install_window_end = 23;
   // False stops the daily update check from naming the hardware.
   optional bool include_in_statistics = 24;
+  // The chime that `wake_sound` plays. `WAKE_SOUND_TONE_UNSPECIFIED` fails with
+  // `invalid_argument`. The satellite plays the chime once when it is quiet, so
+  // a change can be heard.
+  optional WakeSoundTone wake_sound_tone = 25;
+  // The sound of the timer alarm. `TIMER_ALARM_SOUND_UNSPECIFIED` fails with
+  // `invalid_argument`. The satellite plays the sound once when it is quiet. A
+  // ringing alarm takes it at its next round.
+  optional TimerAlarmSound timer_alarm_sound = 26;
 }
 
 // Only the fields that are set change.

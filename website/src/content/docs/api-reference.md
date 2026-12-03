@@ -210,6 +210,8 @@ Request:
 | `install_window_start` | optional `string` | The start of the install window, as `HH:MM` in 24 hours. Start and end can't be the same time. The satellite checks the result of both fields together, so a swap works in one request. An invalid time fails with `invalid_argument`. |
 | `install_window_end` | optional `string` | The end of the install window, as `HH:MM` in 24 hours. Start and end can't be the same time. The satellite checks the result of both fields together, so a swap works in one request. An invalid time fails with `invalid_argument`. |
 | `include_in_statistics` | optional `bool` | False stops the daily update check from naming the hardware. |
+| `wake_sound_tone` | optional [`WakeSoundTone`](#wakesoundtone) | The chime that `wake_sound` plays. `WAKE_SOUND_TONE_UNSPECIFIED` fails with `invalid_argument`. The satellite plays the chime once when it is quiet, so a change can be heard. |
+| `timer_alarm_sound` | optional [`TimerAlarmSound`](#timeralarmsound) | The sound of the timer alarm. `TIMER_ALARM_SOUND_UNSPECIFIED` fails with `invalid_argument`. The satellite plays the sound once when it is quiet. A ringing alarm takes it at its next round. |
 
 Returns one field, `status`: [`Status`](#status).
 
@@ -2551,6 +2553,8 @@ Runtime settings, persisted on the satellite and shared with Home Assistant.
 | `install_window_start` | `string` | The start of the install window, as `HH:MM` in the satellite's time zone (`time_zone`). It is `03:00` until it is set. The window crosses midnight when its end is before its start. It matters only while `install_updates` is automatically. |
 | `install_window_end` | `string` | The end of the install window, as `HH:MM` in the satellite's time zone (`time_zone`). It is `05:00` until it is set. The window crosses midnight when the end is before the start. It matters only while `install_updates` is automatically. |
 | `include_in_statistics` | `bool` | Once a day, the update check also names the satellite's hardware, so that getpinna.dev counts satellites for its public statistics. This is Home Assistant's "Include in the statistics" switch. It is on by default. |
+| `wake_sound_tone` | [`WakeSoundTone`](#wakesoundtone) | The chime that `wake_sound` plays. It is `WAKE_SOUND_TONE_SOFT` until it is set. |
+| `timer_alarm_sound` | [`TimerAlarmSound`](#timeralarmsound) | The sound of the timer alarm. It is `TIMER_ALARM_SOUND_BEEPS` until it is set. |
 
 ### Slot
 
@@ -3259,6 +3263,17 @@ What a request is for.
 | `TIMELINE_REQUEST_KIND_MEDIA` | A request that fetches media to play. |
 | `TIMELINE_REQUEST_KIND_GROUP` | A request to another member of the satellite group. |
 
+### TimerAlarmSound
+
+The sound of the timer alarm, which repeats until it is stopped.
+
+| Value | Description |
+| --- | --- |
+| `TIMER_ALARM_SOUND_UNSPECIFIED` | Not set |
+| `TIMER_ALARM_SOUND_BEEPS` | Three short beeps and a pause. |
+| `TIMER_ALARM_SOUND_CHIMES` | Three rising struck notes and a pause. |
+| `TIMER_ALARM_SOUND_BELL` | Two slow bell strokes, falling, and a pause. |
+
 ### TokenKind
 
 What a token opens.
@@ -3307,6 +3322,17 @@ What a person's voiceprint is worth now.
 | `VOICE_STATE_ENROLLED` | The voiceprint is from the installed speaker model and the current microphone processing. |
 | `VOICE_STATE_OTHER_MODEL` | The voiceprint is from another speaker model. It is ignored: the person counts as not enrolled and has to enroll again. |
 | `VOICE_STATE_OLDER_CAPTURE` | The voiceprint is from older microphone processing. It is still used; enrolling again is suggested. |
+
+### WakeSoundTone
+
+The chime that plays when listening starts.
+
+| Value | Description |
+| --- | --- |
+| `WAKE_SOUND_TONE_UNSPECIFIED` | Not set |
+| `WAKE_SOUND_TONE_SOFT` | Two soft struck notes, a fourth apart. |
+| `WAKE_SOUND_TONE_LOW` | Two soft struck notes, a fifth apart and lower. |
+| `WAKE_SOUND_TONE_CLASSIC` | The bright two-note beep of the earlier releases. |
 
 ### WifiSecurity
 

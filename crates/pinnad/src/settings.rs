@@ -2,6 +2,7 @@
 
 pub const FILE_MODE: u32 = 0o644;
 
+use pinna_audio::tone;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -37,6 +38,76 @@ impl Mode {
         match self {
             Self::HomeAssistant => pinna_esphome::VOICE_FEATURE_FLAGS,
             Self::Standalone => 0,
+        }
+    }
+}
+
+/// The "Wake sound tone" select, as stored in settings.toml (ADR 0007).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WakeSoundTone {
+    #[default]
+    Soft,
+    Low,
+    Classic,
+}
+
+impl WakeSoundTone {
+    pub const ALL: [WakeSoundTone; 3] = [Self::Soft, Self::Low, Self::Classic];
+
+    /// The name Home Assistant's select shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Soft => pinna_esphome::WAKE_TONE_SOFT,
+            Self::Low => pinna_esphome::WAKE_TONE_LOW,
+            Self::Classic => pinna_esphome::WAKE_TONE_CLASSIC,
+        }
+    }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.label() == s)
+    }
+
+    pub fn tone(self) -> tone::WakeTone {
+        match self {
+            Self::Soft => tone::WakeTone::Soft,
+            Self::Low => tone::WakeTone::Low,
+            Self::Classic => tone::WakeTone::Classic,
+        }
+    }
+}
+
+/// The "Timer alarm sound" select, as stored in settings.toml (ADR 0007).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimerAlarmSound {
+    #[default]
+    Beeps,
+    Chimes,
+    Bell,
+}
+
+impl TimerAlarmSound {
+    pub const ALL: [TimerAlarmSound; 3] = [Self::Beeps, Self::Chimes, Self::Bell];
+
+    /// The name Home Assistant's select shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Beeps => pinna_esphome::ALARM_BEEPS,
+            Self::Chimes => pinna_esphome::ALARM_CHIMES,
+            Self::Bell => pinna_esphome::ALARM_BELL,
+        }
+    }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.label() == s)
+    }
+
+    pub fn sound(self) -> tone::AlarmSound {
+        match self {
+            Self::Beeps => tone::AlarmSound::Beeps,
+            Self::Chimes => tone::AlarmSound::Chimes,
+            Self::Bell => tone::AlarmSound::Bell,
         }
     }
 }
@@ -142,6 +213,12 @@ pub struct Settings {
     /// switch, ADR 0039). `None`: on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub include_in_statistics: Option<bool>,
+    /// The chime that `wake_sound` plays (ADR 0007). `None`: soft.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wake_sound_tone: Option<WakeSoundTone>,
+    /// The timer alarm's sound (ADR 0007). `None`: beeps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timer_alarm_sound: Option<TimerAlarmSound>,
     /// Keys a newer pinnad wrote, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -174,6 +251,8 @@ impl Default for Settings {
             install_window_start: None,
             install_window_end: None,
             include_in_statistics: None,
+            wake_sound_tone: None,
+            timer_alarm_sound: None,
             extra: toml::Table::new(),
         }
     }
@@ -202,6 +281,14 @@ impl Settings {
     pub fn install_updates(&self) -> crate::updates::auto::InstallMode {
         self.install_updates
             .unwrap_or(crate::updates::auto::InstallMode::Manually)
+    }
+
+    pub fn wake_sound_tone(&self) -> WakeSoundTone {
+        self.wake_sound_tone.unwrap_or_default()
+    }
+
+    pub fn timer_alarm_sound(&self) -> TimerAlarmSound {
+        self.timer_alarm_sound.unwrap_or_default()
     }
 
     /// The install window; the default for a pair that is not valid.
@@ -490,6 +577,8 @@ mod tests {
         let path = dir.join("settings.toml");
         let (store, s, _) = Store::load(&path, FILE_MODE, Settings::default());
         assert_eq!(s, Settings::default());
+        assert_eq!(s.wake_sound_tone(), WakeSoundTone::Soft);
+        assert_eq!(s.timer_alarm_sound(), TimerAlarmSound::Beeps);
         // Never chosen: the key is left out, so the pinnad.toml word applies.
         store.save(&s);
         assert!(
@@ -549,6 +638,8 @@ mod tests {
                 && !text.contains("group_messages")
                 && !text.contains("install_")
                 && !text.contains("include_in_statistics")
+                && !text.contains("wake_sound_tone")
+                && !text.contains("timer_alarm_sound")
         );
         assert!(rolled_back.group_messages());
         assert!(rolled_back.include_in_statistics());
@@ -563,6 +654,8 @@ mod tests {
             install_window_start: Some("23:00".into()),
             install_window_end: Some("01:30".into()),
             include_in_statistics: Some(false),
+            wake_sound_tone: Some(WakeSoundTone::Low),
+            timer_alarm_sound: Some(TimerAlarmSound::Bell),
             ..Default::default()
         };
         store.try_save(&named).unwrap();
@@ -575,6 +668,9 @@ mod tests {
                 .unwrap()
                 .contains("install_updates = \"automatically\"")
         );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("wake_sound_tone = \"low\""), "{text}");
+        assert!(text.contains("timer_alarm_sound = \"bell\""), "{text}");
         assert_eq!(Store::load(&path, FILE_MODE, Settings::default()).1, named);
         // The old host names are no setting any more, but stay in the file.
         std::fs::write(&path, "allowed_hosts = [\"x\"]\n").unwrap();

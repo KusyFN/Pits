@@ -1025,6 +1025,96 @@ async fn install_updates_and_the_window_are_home_assistant_entities() {
     assert!(saved.contains("install_window_end = \"01:30\""), "{saved}");
 }
 
+/// Home Assistant's *Wake sound tone* and *Timer alarm sound* selects (ADR
+/// 0007): they report the choice when Home Assistant connects, a change is
+/// saved and echoed, and a change plays the chosen sound once while the
+/// satellite is quiet, as a cue. A change during a request plays nothing and
+/// leaves the request running.
+#[tokio::test]
+async fn the_sounds_are_home_assistant_selects_that_preview_when_quiet() {
+    let mut d = Device::new();
+    let tone = |label: &str| DeviceEvent::SelectState {
+        object_id: "wake_sound_tone".into(),
+        state: label.into(),
+    };
+    let alarm = |label: &str| DeviceEvent::SelectState {
+        object_id: "timer_alarm_sound".into(),
+        state: label.into(),
+    };
+    d.ha(HaCommand::ClientConnected {
+        peer: "192.0.2.1:6053".into(),
+    })
+    .await;
+    let mut events = Vec::new();
+    while let Ok(event) = d.events.try_recv() {
+        events.push(event);
+    }
+    assert!(events.contains(&tone("Soft")), "{events:?}");
+    assert!(events.contains(&alarm("Beeps")), "{events:?}");
+
+    // The one sound that plays now, as a cue: it ends without a ring.
+    let cue = |d: &Device| {
+        let (token, kind, _) = d.brain.playback.as_ref().expect("the sound plays");
+        assert!(matches!(kind, PlaybackKind::Cue), "{kind:?}");
+        *token
+    };
+    // Quiet: the chosen sound plays.
+    d.ha(HaCommand::Select {
+        object_id: "wake_sound_tone".into(),
+        state: "Low".into(),
+    })
+    .await;
+    d.expect(&[tone("Low")]);
+    assert_eq!(d.brain.settings.wake_sound_tone, Some(WakeSoundTone::Low));
+    let token = cue(&d);
+    d.brain
+        .handle(Input::PlaybackDone { token, ok: true })
+        .await;
+    d.ha(HaCommand::Select {
+        object_id: "timer_alarm_sound".into(),
+        state: "Bell".into(),
+    })
+    .await;
+    d.expect(&[alarm("Bell")]);
+    assert_eq!(
+        d.brain.settings.timer_alarm_sound,
+        Some(TimerAlarmSound::Bell)
+    );
+    let token = cue(&d);
+    d.brain
+        .handle(Input::PlaybackDone { token, ok: true })
+        .await;
+    assert!(d.brain.ringing.is_none());
+
+    // An unknown label is refused: the select shows the setting again.
+    d.ha(HaCommand::Select {
+        object_id: "wake_sound_tone".into(),
+        state: "Loud".into(),
+    })
+    .await;
+    d.expect(&[tone("Low")]);
+    assert_eq!(d.brain.settings.wake_sound_tone, Some(WakeSoundTone::Low));
+    assert!(d.brain.playback.is_none());
+
+    // A request runs: the choice is kept, nothing plays, the request goes on.
+    d.listen().await;
+    d.ha(HaCommand::Select {
+        object_id: "timer_alarm_sound".into(),
+        state: "Chimes".into(),
+    })
+    .await;
+    d.expect(&[alarm("Chimes")]);
+    assert_eq!(
+        d.brain.settings.timer_alarm_sound,
+        Some(TimerAlarmSound::Chimes)
+    );
+    assert!(d.brain.playback.is_none());
+    assert!(matches!(d.brain.phase, Phase::Listening(_)));
+    let saved = std::fs::read_to_string(d._dir.path().join("settings.toml")).unwrap();
+    assert!(saved.contains("wake_sound_tone = \"low\""), "{saved}");
+    assert!(saved.contains("timer_alarm_sound = \"chimes\""), "{saved}");
+}
+
 // --- Sendspin (ADR 0027) -----------------------------------------------------
 
 use crate::sendspin::{Asked, Control, Report};

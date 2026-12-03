@@ -58,6 +58,13 @@ pub const MODE_STANDALONE: &str = "Standalone";
 /// The "Install updates" select's options (ADR 0022).
 pub const INSTALL_MANUALLY: &str = "Manually";
 pub const INSTALL_AUTOMATICALLY: &str = "Automatically";
+/// The "Wake sound tone" and "Timer alarm sound" selects' options (ADR 0007).
+pub const WAKE_TONE_SOFT: &str = "Soft";
+pub const WAKE_TONE_LOW: &str = "Low";
+pub const WAKE_TONE_CLASSIC: &str = "Classic";
+pub const ALARM_BEEPS: &str = "Beeps";
+pub const ALARM_CHIMES: &str = "Chimes";
+pub const ALARM_BELL: &str = "Bell";
 
 pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
     cfg.light = Some(LightConfig {
@@ -282,6 +289,21 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             name: "Install updates".into(),
             icon: "mdi:calendar-clock".into(),
             options: strings(&[INSTALL_MANUALLY, INSTALL_AUTOMATICALLY]),
+            entity_category: EntityCategory::Config,
+        },
+        // The sounds (ADR 0007).
+        SelectConfig {
+            object_id: "wake_sound_tone".into(),
+            name: "Wake sound tone".into(),
+            icon: "mdi:bell-cog-outline".into(),
+            options: strings(&[WAKE_TONE_SOFT, WAKE_TONE_LOW, WAKE_TONE_CLASSIC]),
+            entity_category: EntityCategory::Config,
+        },
+        SelectConfig {
+            object_id: "timer_alarm_sound".into(),
+            name: "Timer alarm sound".into(),
+            icon: "mdi:alarm-note".into(),
+            options: strings(&[ALARM_BEEPS, ALARM_CHIMES, ALARM_BELL]),
             entity_category: EntityCategory::Config,
         },
     ];

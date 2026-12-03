@@ -316,6 +316,30 @@ impl Service {
     }
 }
 
+impl Service {
+    /// A removed person's calendars become calendars for everyone, off, so
+    /// no request reads them before the owner says whose they are.
+    pub async fn unlink_person(&self, person: &str) -> Result<(), Refusal> {
+        let linked = {
+            let state = self.committed.state.lock().unwrap();
+            state.config.calendars.iter().any(|c| c.person == person)
+        };
+        if !linked {
+            return Ok(());
+        }
+        self.commit(|d| {
+            for calendar in d.config.calendars.iter_mut().filter(|c| c.person == person) {
+                calendar.person.clear();
+                calendar.enabled = false;
+                calendar.revision += 1;
+            }
+            Ok(())
+        })
+        .await
+        .map(|_| ())
+    }
+}
+
 /// The address an account is read from, checked.
 fn account_url(kind: CalendarKind, url: Option<&Secret>) -> Result<Secret, Refusal> {
     let missing = || {

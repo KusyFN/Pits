@@ -325,3 +325,41 @@ fn a_free_name_stays_within_the_limit() {
     assert!(name.ends_with(" 2"));
     assert_eq!(free_name("  ", vec![]), "Calendar");
 }
+
+#[tokio::test]
+async fn a_removed_persons_calendars_become_everyones_and_off() {
+    let fake = fake::start(&[("home", "Home", true), ("anna", "Anna", true)]).await;
+    let f = fixture();
+    let view = f
+        .service
+        .set_calendar_account(caldav(&fake.base, Some(PASSWORD)))
+        .await
+        .unwrap();
+    for c in &view.calendar_accounts[0].calendars {
+        let person = if c.name == "Anna" { "p-anna" } else { "" };
+        f.service
+            .set_calendar(CalendarEdit {
+                id: c.id.clone(),
+                revision: c.revision,
+                name: c.name.clone(),
+                enabled: true,
+                person: person.into(),
+            })
+            .await
+            .unwrap();
+    }
+    f.service.unlink_person("p-anna").await.unwrap();
+    let calendars: Vec<(String, bool, String)> = f.service.view().calendar_accounts[0]
+        .calendars
+        .iter()
+        .map(|c| (c.name.clone(), c.enabled, c.person.clone()))
+        .collect();
+    assert_eq!(
+        calendars,
+        [
+            ("Anna".to_owned(), false, String::new()),
+            ("Home".to_owned(), true, String::new())
+        ]
+    );
+    assert_eq!(f.service.live().borrow().calendars.list.len(), 1);
+}

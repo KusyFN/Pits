@@ -34,11 +34,15 @@ use crate::people::voiceprints::Voice;
 use crate::people::{
     EveryoneElse, MAX_INSTRUCTIONS, MAX_NAME, MAX_PEOPLE, People, PersonEdit, PersonView,
 };
+use crate::standalone::service::Service;
 
 pub struct PeopleApi {
     people: Arc<People>,
     enroller: Option<Arc<Enroller>>,
     group: Option<Arc<Group>>,
+    /// Standalone mode's setup, whose calendars a removed person's
+    /// calendars leave (ADR 0044).
+    assistant: Option<Arc<Service>>,
 }
 
 impl PeopleApi {
@@ -47,6 +51,7 @@ impl PeopleApi {
             people,
             enroller: None,
             group: None,
+            assistant: None,
         }
     }
 
@@ -60,6 +65,13 @@ impl PeopleApi {
     /// (ADR 0043).
     pub fn with_group(mut self, group: Arc<Group>) -> Self {
         self.group = Some(group);
+        self
+    }
+
+    /// Standalone mode's setup, so removing a person unlinks their
+    /// calendars (ADR 0044).
+    pub fn with_assistant(mut self, assistant: Arc<Service>) -> Self {
+        self.assistant = Some(assistant);
         self
     }
 }
@@ -262,6 +274,13 @@ impl PeopleService for PeopleApi {
         request: ServiceRequest<'_, DeletePersonRequest>,
     ) -> ServiceResult<DeletePersonResponse> {
         self.people.delete_person(request.id).map_err(refused)?;
+        if let Some(assistant) = &self.assistant
+            && let Err(e) = assistant.unlink_person(request.id).await
+        {
+            // The person is gone either way; no request sees a calendar of
+            // a person who isn't there.
+            tracing::warn!("unlinking the calendars of a removed person: {e:?}");
+        }
         Response::ok(DeletePersonResponse::default())
     }
 

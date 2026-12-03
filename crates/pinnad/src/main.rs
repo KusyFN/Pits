@@ -1331,7 +1331,8 @@ async fn main() -> Result<()> {
                 recorder,
                 auth.clone(),
             )))
-            .with_group(group.clone()),
+            .with_group(group.clone())
+            .with_assistant(assistant.clone()),
     );
     // The tools' HTTP clients, counters and updater, shared by every run and /mcp call.
     let tool_kit = tools::ToolKit::new(shared.counters.clone())

@@ -257,7 +257,9 @@ Select **Assistant**, then **Tools**.
   microphones, switching back to Home Assistant mode (`switch_assistant`),
   saying which version runs, searching the web (`web_search`), checking for
   updates, keeping and removing
-  [notes](/docs/people/#keep-notes-by-voice) (`save_note`, `forget_note`), and
+  [notes](/docs/people/#keep-notes-by-voice) (`save_note`, `forget_note`),
+  reading [your calendars](/docs/calendars/) and adding events to them
+  (`calendar_events`, `add_event`, `remove_added_event`), and
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
   (`send_message`). In a satellite group, the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can
@@ -283,6 +285,9 @@ Select **Assistant**, then **Tools**.
   - **Install update** lets the brain install an update, as
     [Ask the satellite to update](/docs/update/#ask-the-satellite-to-update)
     describes.
+- **Calendars**: your iCloud, Fastmail, Nextcloud, Google or Outlook
+  calendars, which the brain reads, and adds events to where the account can
+  write. See [Use your calendars](/docs/calendars/).
 - **Radio stations**: select **Add…** and enter a station's name and stream
   address. Then ask for it by name, such as "play Radio Eins". The brain can
   also search the radio directory for stations.

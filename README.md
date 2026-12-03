@@ -8,15 +8,15 @@ Pinna turns the device into a voice satellite with an on-device wake word,
 light ring feedback and button control. You choose who answers requests: your
 Home Assistant, which adds the satellite over the ESPHome API, or the satellite
 itself in standalone mode, with the speech services and the language model or
-AI agent you choose, and timers, the weather and radio on the device. It also
-plays music over AirPlay and Bluetooth, and from Music Assistant over Sendspin
-(experimental), in step with the other speakers of a group. A dashboard on the
-device sets it up and manages it from your browser, with or without Home
-Assistant. It finds new releases on its update channel and shows them on the
-dashboard and in Home Assistant, which install them with one button. It is a
-modern image-based Linux system: Debian userland built with mkosi, systemd, a
-read-only erofs root in signed A/B slots verified by dm-verity, and small Rust
-daemons.
+AI agent you choose, timers, the weather and radio on the device, and your
+calendars over CalDAV. It also plays music over AirPlay and Bluetooth, and
+from Music Assistant over Sendspin (experimental), in step with the other
+speakers of a group. A dashboard on the device sets it up and manages it from
+your browser, with or without Home Assistant. It finds new releases on its
+update channel and shows them on the dashboard and in Home Assistant, which
+install them with one button. It is a modern image-based Linux system: Debian
+userland built with mkosi, systemd, a read-only erofs root in signed A/B slots
+verified by dm-verity, and small Rust daemons.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://static.iodev.org/pinna/screenshots/overview-dark.webp">

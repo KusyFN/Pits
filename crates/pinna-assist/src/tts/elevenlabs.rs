@@ -173,6 +173,47 @@ mod tests {
         );
     }
 
+    // A sentence queued behind others is read only when its turn comes, which
+    // can be longer than the read timeout after its first audio. Seen on a
+    // satellite as "error decoding response body" in long replies.
+    #[tokio::test]
+    async fn a_body_read_after_the_read_timeout_still_arrives_whole() {
+        let server = FakeServer::start().await;
+        server.script(
+            Method::POST,
+            "/v1/text-to-speech/nova/stream?output_format=mp3_44100_64",
+            FakeResponse::chunked(
+                StatusCode::OK,
+                ["au", "di", "o"],
+                std::time::Duration::from_millis(1),
+            ),
+        );
+        let read = std::time::Duration::from_millis(100);
+        let tts = ElevenLabsTts::new(
+            Endpoint::new(
+                client(ClientKind::Provider { read: Some(read) }),
+                &server.url(""),
+                Auth::ApiKey("xi-api-key", Secret::new("xi-secret")),
+                PresetId::ElevenLabs,
+                || true,
+            ),
+            "eleven_multilingual_v2",
+            "nova",
+            None,
+        );
+
+        let audio = tts.speak("Hi").await.unwrap();
+        let AudioBody::Stream(mut stream) = audio.body else {
+            panic!("text-to-speech returns a stream");
+        };
+        let mut body = stream.next().await.unwrap().unwrap().to_vec();
+        tokio::time::sleep(read * 4).await;
+        while let Some(chunk) = stream.next().await {
+            body.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(body, b"audio");
+    }
+
     #[tokio::test]
     async fn no_language_leaves_the_field_out() {
         let server = FakeServer::start().await;

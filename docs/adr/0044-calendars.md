@@ -1,6 +1,8 @@
 # ADR 0044: Calendars
 
-Status: proposed (2026-12-03). Amends ADR 0017 (standalone mode: the tools,
+Status: proposed (2026-12-03), built (2026-12-03), tested with unit tests
+and `just e2e` against fake servers; not yet run against a real account or
+on a satellite. Amends ADR 0017 (standalone mode: the tools,
 the prompt, the secrets). Touches ADR 0038 (whose calendar a request sees) and
 ADR 0042 (the guard that `add_event` shares with the note tools).
 

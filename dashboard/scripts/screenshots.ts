@@ -226,7 +226,13 @@ async function main() {
           // Through a blank page, so that each route loads as a new document.
           for (const url of ["about:blank", `${base}#${shot.route}`]) {
             const loaded = cdp.once("Page.loadEventFired");
-            await cdp.send("Page.navigate", { url });
+            // A failed load still fires the load event, on Chromium's error
+            // page, which would be saved as the screenshot.
+            const { errorText } = await cdp.send<{ errorText?: string }>(
+              "Page.navigate",
+              { url },
+            );
+            if (errorText) throw new Error(`${url} didn't load: ${errorText}`);
             await loaded;
           }
           await cdp.send("Runtime.evaluate", {

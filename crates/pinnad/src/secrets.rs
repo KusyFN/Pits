@@ -84,6 +84,7 @@ mod tests {
                 extra: toml::Table::new(),
             }),
             dashboard: None,
+            calendars: Default::default(),
             extra: toml::Table::new(),
         };
         save(&Store::new(&path, FILE_MODE), &Secrets::from(file)).unwrap();

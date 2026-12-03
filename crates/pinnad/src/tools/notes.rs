@@ -37,7 +37,9 @@ pub fn switches(live: &AssistLive) -> Switches {
 
 /// What one standalone run's note tools know: the person the request runs
 /// as, the words the person said, and whether the brain has seen another
-/// tool's result. Shared by the run's profile and its tools.
+/// tool's result. Shared by the run's profile and its tools. The calendar
+/// tools that add and remove events take the same rule, except that the
+/// calendar's own read doesn't count for them (ADR 0044).
 #[derive(Default)]
 pub struct RunNotes {
     heard: Mutex<Heard>,
@@ -53,6 +55,11 @@ struct Heard {
     other_this_round: bool,
     /// The brain has seen another tool's result.
     seen_other: bool,
+    /// A tool other than the calendar's read ran in the round that is
+    /// running.
+    foreign_this_round: bool,
+    /// The brain has seen such a tool's result: the calendar writes refuse.
+    seen_foreign: bool,
 }
 
 impl RunNotes {
@@ -67,32 +74,58 @@ impl RunNotes {
         heard.said = said.to_owned();
     }
 
-    /// A tool other than the note tools ran in this round.
-    pub fn tool_ran(&self) {
-        self.heard().other_this_round = true;
+    /// `name` ran in this round. The note tools and the calendar writes
+    /// return nobody else's text, so they count for neither; the calendar's
+    /// read counts for the note tools only.
+    pub fn tool_ran(&self, name: &str) {
+        if is_note_tool(name) || super::calendar::is_write(name) {
+            return;
+        }
+        let mut heard = self.heard();
+        heard.other_this_round = true;
+        if name != super::calendar::EVENTS {
+            heard.foreign_this_round = true;
+        }
     }
 
     /// The round's results go to the brain: from now on the note tools
-    /// refuse, if another tool ran in that round.
+    /// refuse, if another tool ran in that round, and the calendar writes,
+    /// if one other than the calendar's read did.
     pub fn round_done(&self) {
         let mut heard = self.heard();
         if std::mem::take(&mut heard.other_this_round) {
             heard.seen_other = true;
         }
+        if std::mem::take(&mut heard.foreign_this_round) {
+            heard.seen_foreign = true;
+        }
     }
 
     /// The brain's service searched the web in this round: the brain read
-    /// what it found before its calls in this round, so the note tools refuse
-    /// from now on.
+    /// what it found before its calls in this round, so the note tools and
+    /// the calendar writes refuse from now on.
     pub fn service_tools_ran(&self) {
-        self.heard().seen_other = true;
+        let mut heard = self.heard();
+        heard.seen_other = true;
+        heard.seen_foreign = true;
     }
 
     fn refuses(&self) -> bool {
         self.heard().seen_other
     }
 
-    fn snapshot(&self) -> (Option<(String, String)>, String) {
+    /// The calendar writes refuse: the brain has seen a result other than
+    /// the calendar's read.
+    pub(super) fn refuses_calendar(&self) -> bool {
+        self.heard().seen_foreign
+    }
+
+    /// The person the request runs as, by id and name.
+    pub(super) fn person(&self) -> Option<(String, String)> {
+        self.heard().person.clone()
+    }
+
+    pub(super) fn snapshot(&self) -> (Option<(String, String)>, String) {
         let heard = self.heard();
         (heard.person.clone(), heard.said.clone())
     }
@@ -362,10 +395,47 @@ mod tests {
         assert!(!notes.refuses());
         notes.round_done();
         assert!(!notes.refuses(), "a round with no other tool is no result");
-        notes.tool_ran();
+        notes.tool_ran("weather");
         assert!(!notes.refuses(), "the same round is still allowed");
         notes.round_done();
         assert!(notes.refuses());
+        assert!(notes.refuses_calendar());
+    }
+
+    #[test]
+    fn the_calendar_read_stops_notes_but_not_calendar_writes() {
+        let notes = RunNotes::default();
+        notes.tool_ran("calendar_events");
+        notes.round_done();
+        assert!(notes.refuses(), "event text is another tool's result");
+        assert!(!notes.refuses_calendar(), "read, then add, is allowed");
+        notes.tool_ran("weather");
+        notes.round_done();
+        assert!(notes.refuses_calendar());
+    }
+
+    #[test]
+    fn note_tools_and_calendar_writes_do_not_stop_each_other() {
+        let notes = RunNotes::default();
+        for name in [
+            "save_note",
+            "forget_note",
+            "add_event",
+            "remove_added_event",
+        ] {
+            notes.tool_ran(name);
+        }
+        notes.round_done();
+        assert!(!notes.refuses());
+        assert!(!notes.refuses_calendar());
+    }
+
+    #[test]
+    fn a_web_search_by_the_service_stops_both() {
+        let notes = RunNotes::default();
+        notes.service_tools_ran();
+        assert!(notes.refuses());
+        assert!(notes.refuses_calendar());
     }
 
     #[test]

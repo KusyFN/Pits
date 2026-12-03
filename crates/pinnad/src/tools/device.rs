@@ -7,7 +7,7 @@ use std::time::Instant;
 use pinna_esphome::{MediaPlayerCommand, MediaPlayerStateKind};
 use serde_json::{Value, json};
 
-use super::{Args, Caller, DeviceTools, message, notes, radio, update};
+use super::{Args, Caller, DeviceTools, calendar, message, notes, radio, update};
 use crate::checks::{self, TIMER_NAME_MAX};
 use crate::leds::LightEffect;
 use crate::settings::Mode;
@@ -45,6 +45,9 @@ pub(super) enum Op {
     WebSearch,
     SaveNote,
     ForgetNote,
+    CalendarEvents,
+    AddEvent,
+    RemoveAddedEvent,
 }
 
 /// Runs a device tool: what it did, or why not.
@@ -105,6 +108,9 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
         Op::SearchRadio => tools.kit.radio.search(args.need_text("name")?).await,
         Op::SaveNote => notes::save(tools, args),
         Op::ForgetNote => notes::forget(tools, args),
+        Op::CalendarEvents => calendar::events(tools, args).await,
+        Op::AddEvent => calendar::add(tools, args).await,
+        Op::RemoveAddedEvent => calendar::remove(tools, args).await,
         Op::PauseMedia => media(tools, MediaPlayerCommand::Pause, "Paused.").await,
         Op::ResumeMedia => media(tools, MediaPlayerCommand::Play, "Resumed.").await,
         Op::StopMedia => media(tools, MediaPlayerCommand::Stop, "Stopped.").await,

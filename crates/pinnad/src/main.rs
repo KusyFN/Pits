@@ -1321,7 +1321,8 @@ async fn main() -> Result<()> {
     let assistant_api = Arc::new(
         assistant_api::AssistantApi::new(assistant.clone(), in_tx.clone())
             .with_satellites(satellites_rx, dc_mac)
-            .with_group(group.clone()),
+            .with_group(group.clone())
+            .with_people(people.clone()),
     );
     let people_api = Arc::new(
         people_api::PeopleApi::new(people.clone())

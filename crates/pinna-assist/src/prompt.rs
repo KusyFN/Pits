@@ -39,6 +39,10 @@ pub struct Context {
     pub speaker: Option<String>,
     /// The brain may search the web (ADR 0017).
     pub web_search: bool,
+    /// The calendars the request sees (ADR 0044), each as the brain names
+    /// it, with whose it is and whether it is read-only: `Anna (the
+    /// speaker's)`, `Holidays (read-only)`. Empty without calendar tools.
+    pub calendars: Vec<String>,
 }
 
 /// Another satellite of the group, as the brain hears of it.
@@ -150,6 +154,9 @@ fn context_block(ctx: &Context) -> String {
             members.join(", ")
         ));
     }
+    if !ctx.calendars.is_empty() {
+        lines.push(format!("Calendars: {}.", ctx.calendars.join(", ")));
+    }
     if ctx.web_search {
         lines.push(NAME_THE_SOURCE.to_owned());
     }
@@ -170,6 +177,7 @@ mod tests {
             group: Vec::new(),
             speaker: None,
             web_search: false,
+            calendars: Vec::new(),
         }
     }
 
@@ -208,6 +216,7 @@ mod tests {
             group: Vec::new(),
             speaker: None,
             web_search: false,
+            calendars: Vec::new(),
         };
         let prompt = system(None, None, None, &ctx);
         assert!(prompt.contains("Local time: 14:03 (UTC)."));
@@ -323,5 +332,19 @@ mod tests {
         let prompt = system(Some("Be a pirate."), None, None, &ctx);
         assert!(prompt.ends_with(NAME_THE_SOURCE), "{prompt}");
         assert!(!system(None, None, None, &full()).contains(NAME_THE_SOURCE));
+    }
+
+    #[test]
+    fn the_calendars_the_request_sees_are_named() {
+        let ctx = Context {
+            calendars: vec!["Anna (the speaker's)".into(), "Holidays (read-only)".into()],
+            ..full()
+        };
+        let prompt = system(None, None, None, &ctx);
+        assert!(
+            prompt.contains("Calendars: Anna (the speaker's), Holidays (read-only)."),
+            "{prompt}"
+        );
+        assert!(!system(None, None, None, &full()).contains("Calendars"));
     }
 }

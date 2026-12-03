@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file pinna/v1/assistant.proto.
  */
 export const file_pinna_v1_assistant: GenFile = /*@__PURE__*/
-  fileDesc("ChhwaW5uYS92MS9hc3Npc3RhbnQucHJvdG8SCHBpbm5hLnYxInMKEkxpc3RDaG9pY2VzUmVxdWVzdBIlCgRzbG90GAEgASgOMhcucGlubmEudjEuQXNzaXN0YW50U2xvdBISCgpjb25uZWN0aW9uGAIgASgJEiIKBGtpbmQYAyABKA4yFC5waW5uYS52MS5DaG9pY2VLaW5kIjgKE0xpc3RDaG9pY2VzUmVzcG9uc2USIQoHY2hvaWNlcxgBIAMoCzIQLnBpbm5hLnYxLkNob2ljZSIjCgZDaG9pY2USCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkioQYKCUFzc2lzdGFudBINCgVyZWFkeRgBIAEoCBIxCgtjb25uZWN0aW9ucxgCIAMoCzIcLnBpbm5hLnYxLlByb3ZpZGVyQ29ubmVjdGlvbhIhCgNzdHQYAyABKAsyFC5waW5uYS52MS5TbG90Q2hvaWNlEiMKBWJyYWluGAQgASgLMhQucGlubmEudjEuU2xvdENob2ljZRIhCgN0dHMYBSABKAsyFC5waW5uYS52MS5TbG90Q2hvaWNlEi8KDmJyYWluX292ZXJyaWRlGAYgASgLMhcucGlubmEudjEuQnJhaW5PdmVycmlkZRIQCghsYW5ndWFnZRgHIAEoCRIeCgVwbGFjZRgIIAEoCzIPLnBpbm5hLnYxLlBsYWNlEhMKBnByb21wdBgJIAEoCUgAiAEBEhIKCmZvbGxvd191cHMYCiABKAgSJQoDYWNrGAsgASgLMhgucGlubmEudjEuQWNrbm93bGVkZ21lbnQSLQoFdG9vbHMYDCADKAsyHi5waW5uYS52MS5Bc3Npc3RhbnQuVG9vbHNFbnRyeRIjCghzdGF0aW9ucxgNIAMoCzIRLnBpbm5hLnYxLlN0YXRpb24SKAoLbWNwX3NlcnZlcnMYDiADKAsyEy5waW5uYS52MS5NY3BTZXJ2ZXISIgoGYWdlbnRzGA8gAygLMhIucGlubmEudjEuTWNwQWdlbnQSIQoHcHJlc2V0cxgQIAMoCzIQLnBpbm5hLnYxLlByZXNldBISCgphY2tfc3Bva2VuGBEgASgJEhMKC3ZvaWNlX3J1bGVzGBIgASgJEioKDGRldmljZV90b29scxgTIAMoCzIULnBpbm5hLnYxLkRldmljZVRvb2wSFwoPcHJvbXB0X3JldmlzaW9uGBQgASgJEigKIGtlZXBfY29udmVyc2F0aW9uX29uX25ld19zcGVha2VyGBUgASgIEh4KFmVuZF9vZl9zcGVlY2hfcGF1c2VfbXMYFiABKA0aLAoKVG9vbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAg6AjgBQgkKB19wcm9tcHQieAoSUHJvdmlkZXJDb25uZWN0aW9uEgoKAmlkGAEgASgJEg4KBnByZXNldBgCIAEoCRIQCghiYXNlX3VybBgDIAEoCRIQCghyZXZpc2lvbhgEIAEoBBIPCgdrZXlfc2V0GAUgASgIEhEKCWtleV9sYXN0NBgGIAEoCSJUCgpTbG90Q2hvaWNlEhIKCmNvbm5lY3Rpb24YASABKAkSDQoFbW9kZWwYAiABKAkSDQoFcmVhZHkYAyABKAgSFAoMc3BlZWNoX21vZGVsGAQgASgJItQBCg1CcmFpbk92ZXJyaWRlEigKCmRlbGVnYXRpb24YASABKA4yFC5waW5uYS52MS5EZWxlZ2F0aW9uEiIKB2hpc3RvcnkYAiABKA4yES5waW5uYS52MS5IaXN0b3J5EhUKDWhpc3RvcnlfbGltaXQYAyABKA0SHwoSZmlyc3RfdGV4dF9zZWNvbmRzGAQgASgNSACIAQESJgoJcmVhc29uaW5nGAUgASgOMhMucGlubmEudjEuUmVhc29uaW5nQhUKE19maXJzdF90ZXh0X3NlY29uZHMiTQoFUGxhY2USDAoEbmFtZRgBIAEoCRIQCghsYXRpdHVkZRgCIAEoARIRCglsb25naXR1ZGUYAyABKAESEQoJdGltZV96b25lGAQgASgJIjEKDkFja25vd2xlZGdtZW50Eg8KB2VuYWJsZWQYASABKAgSDgoGcGhyYXNlGAIgASgJIiQKB1N0YXRpb24SDAoEbmFtZRgBIAEoCRILCgN1cmwYAiABKAki5gEKCU1jcFNlcnZlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHZW5hYmxlZBgEIAEoCBIQCghyZXZpc2lvbhgFIAEoBBINCgV0b29scxgGIAEoDRIPCgdwcm9ibGVtGAcgASgJEicKBmxpc3RlZBgIIAMoCzIXLnBpbm5hLnYxLk1jcFNlcnZlclRvb2wSMQoKY3JlZGVudGlhbBgJIAEoCzIdLnBpbm5hLnYxLk1jcFNlcnZlckNyZWRlbnRpYWwSEgoKcGxhaW5faHR0cBgKIAEoCCJeChNNY3BTZXJ2ZXJDcmVkZW50aWFsEikKBGtpbmQYASABKA4yGy5waW5uYS52MS5NY3BDcmVkZW50aWFsS2luZBINCgVsYWJlbBgCIAEoCRINCgVsYXN0NBgDIAEoCSKKAQoNTWNwQ3JlZGVudGlhbBIlCgZiZWFyZXIYASABKAsyEy5waW5uYS52MS5NY3BCZWFyZXJIABIjCgViYXNpYxgCIAEoCzISLnBpbm5hLnYxLk1jcEJhc2ljSAASJQoGaGVhZGVyGAMgASgLMhMucGlubmEudjEuTWNwSGVhZGVySABCBgoEa2luZCIaCglNY3BCZWFyZXISDQoFdG9rZW4YASABKAkiKgoITWNwQmFzaWMSDAoEdXNlchgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIoCglNY3BIZWFkZXISDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCSIyCg1NY3BTZXJ2ZXJUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkiRAoITWNwQWdlbnQSDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEhkKEWxhc3Rfc2Vlbl91bml4X21zGAMgASgEIqkBCgZQcmVzZXQSCgoCaWQYASABKAkSEAoIYmFzZV91cmwYAiABKAkSCwoDc3R0GAMgASgIEg0KBWJyYWluGAQgASgIEgsKA3R0cxgFIAEoCBINCgVtb2RlbBgGIAEoCRIQCghoYW5kX29mZhgHIAEoCBIQCgh0aGlua2luZxgIIAEoCBIRCgl0dHNfbW9kZWwYCSABKAkSEgoKd2ViX3NlYXJjaBgKIAEoCCKHAQoKRGV2aWNlVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg0KBWJyYWluGAMgASgIEgsKA21jcBgEIAEoCBIWCg5vZmZfYnlfZGVmYXVsdBgFIAEoCBIiCgV0b3BpYxgGIAEoDjITLnBpbm5hLnYxLlRvb2xUb3BpYyIVChNHZXRBc3Npc3RhbnRSZXF1ZXN0Ij4KFEdldEFzc2lzdGFudFJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCKDAQoUU2V0Q29ubmVjdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSDgoGcHJlc2V0GAMgASgJEhAKCGJhc2VfdXJsGAQgASgJEhAKA2tleRgFIAEoCUgAiAEBEhEKCWNsZWFyX2tleRgGIAEoCEIGCgRfa2V5Ij8KFVNldENvbm5lY3Rpb25SZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiNwoXRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQiQgoYRGVsZXRlQ29ubmVjdGlvblJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCJwCg5TZXRTbG90UmVxdWVzdBIlCgRzbG90GAEgASgOMhcucGlubmEudjEuQXNzaXN0YW50U2xvdBISCgpjb25uZWN0aW9uGAIgASgJEg0KBW1vZGVsGAMgASgJEhQKDHNwZWVjaF9tb2RlbBgEIAEoCSI5Cg9TZXRTbG90UmVzcG9uc2USJgoJYXNzaXN0YW50GAEgASgLMhMucGlubmEudjEuQXNzaXN0YW50Io8EChZVcGRhdGVBc3Npc3RhbnRSZXF1ZXN0EhUKCGxhbmd1YWdlGAEgASgJSACIAQESEwoGcHJvbXB0GAIgASgJSAGIAQESFgoOZGVmYXVsdF9wcm9tcHQYAyABKAgSFwoKZm9sbG93X3VwcxgEIAEoCEgCiAEBEiUKA2FjaxgFIAEoCzIYLnBpbm5hLnYxLkFja25vd2xlZGdtZW50EiUKBXRvb2xzGAYgASgLMhYucGlubmEudjEuVG9vbFN3aXRjaGVzEi8KDmJyYWluX292ZXJyaWRlGAcgASgLMhcucGlubmEudjEuQnJhaW5PdmVycmlkZRISCgVwbGFjZRgIIAEoCUgDiAEBEicKCHN0YXRpb25zGAkgASgLMhUucGlubmEudjEuU3RhdGlvbkxpc3QSFwoPcHJvbXB0X3JldmlzaW9uGAogASgJEi0KIGtlZXBfY29udmVyc2F0aW9uX29uX25ld19zcGVha2VyGAsgASgISASIAQESIwoWZW5kX29mX3NwZWVjaF9wYXVzZV9tcxgMIAEoDUgFiAEBQgsKCV9sYW5ndWFnZUIJCgdfcHJvbXB0Qg0KC19mb2xsb3dfdXBzQggKBl9wbGFjZUIjCiFfa2VlcF9jb252ZXJzYXRpb25fb25fbmV3X3NwZWFrZXJCGQoXX2VuZF9vZl9zcGVlY2hfcGF1c2VfbXMiMgoLU3RhdGlvbkxpc3QSIwoIc3RhdGlvbnMYASADKAsyES5waW5uYS52MS5TdGF0aW9uImUKDFRvb2xTd2l0Y2hlcxIqCgJvbhgBIAMoCzIeLnBpbm5hLnYxLlRvb2xTd2l0Y2hlcy5PbkVudHJ5GikKB09uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgIOgI4ASJBChdVcGRhdGVBc3Npc3RhbnRSZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiswEKE1NldE1jcFNlcnZlclJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSDAoEbmFtZRgDIAEoCRIQCgN1cmwYBCABKAlIAIgBARIPCgdlbmFibGVkGAUgASgIEisKCmNyZWRlbnRpYWwYBiABKAsyFy5waW5uYS52MS5NY3BDcmVkZW50aWFsEhgKEGNsZWFyX2NyZWRlbnRpYWwYByABKAhCBgoEX3VybCI+ChRTZXRNY3BTZXJ2ZXJSZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiNgoWRGVsZXRlTWNwU2VydmVyUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBCJBChdEZWxldGVNY3BTZXJ2ZXJSZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiIQoRUGxheVNhbXBsZVJlcXVlc3QSDAoEdGV4dBgBIAEoCSIUChJQbGF5U2FtcGxlUmVzcG9uc2UiHgoOQXNrVGV4dFJlcXVlc3QSDAoEdGV4dBgBIAEoCSIRCg9Bc2tUZXh0UmVzcG9uc2UiGgoYR2V0U2F0ZWxsaXRlR3JvdXBSZXF1ZXN0IkgKGUdldFNhdGVsbGl0ZUdyb3VwUmVzcG9uc2USKwoFZ3JvdXAYASABKAsyHC5waW5uYS52MS5TYXRlbGxpdGVHcm91cFZpZXciqAEKGFNldFNhdGVsbGl0ZUdyb3VwUmVxdWVzdBIPCgJvbhgBIAEoCEgAiAEBEhQKB2NvbnRyb2wYAiABKAhIAYgBARIYCgthbnN3ZXJfb25jZRgDIAEoCEgCiAEBEhgKC3NoYXJlX25vdGVzGAQgASgISAOIAQFCBQoDX29uQgoKCF9jb250cm9sQg4KDF9hbnN3ZXJfb25jZUIOCgxfc2hhcmVfbm90ZXMiSAoZU2V0U2F0ZWxsaXRlR3JvdXBSZXNwb25zZRIrCgVncm91cBgBIAEoCzIcLnBpbm5hLnYxLlNhdGVsbGl0ZUdyb3VwVmlldyIkChVBZGRHcm91cE1lbWJlclJlcXVlc3QSCwoDbWFjGAEgASgJIkUKFkFkZEdyb3VwTWVtYmVyUmVzcG9uc2USKwoFZ3JvdXAYASABKAsyHC5waW5uYS52MS5TYXRlbGxpdGVHcm91cFZpZXciJwoYUmVtb3ZlR3JvdXBNZW1iZXJSZXF1ZXN0EgsKA21hYxgBIAEoCSJIChlSZW1vdmVHcm91cE1lbWJlclJlc3BvbnNlEisKBWdyb3VwGAEgASgLMhwucGlubmEudjEuU2F0ZWxsaXRlR3JvdXBWaWV3ItUBChJTYXRlbGxpdGVHcm91cFZpZXcSCgoCb24YASABKAgSEAoIaW5fZ3JvdXAYAiABKAgSDwoHY29udHJvbBgDIAEoCBITCgthbnN3ZXJfb25jZRgGIAEoCBITCgtzaGFyZV9ub3RlcxgHIAEoCBIvCgdtZW1iZXJzGAQgAygLMh4ucGlubmEudjEuU2F0ZWxsaXRlR3JvdXBNZW1iZXISNQoKY2FuZGlkYXRlcxgFIAMoCzIhLnBpbm5hLnYxLlNhdGVsbGl0ZUdyb3VwQ2FuZGlkYXRlIugBChRTYXRlbGxpdGVHcm91cE1lbWJlchILCgNtYWMYASABKAkSDAoEbmFtZRgCIAEoCRIWCg50aGlzX3NhdGVsbGl0ZRgDIAEoCBIhCgRtb2RlGAQgASgOMg4ucGlubmEudjEuTW9kZUgAiAEBEhkKEWxhc3Rfc2Vlbl91bml4X21zGAUgASgEEhkKDGhhc19wYXNzd29yZBgGIAEoCEgBiAEBEhkKDHNoYXJlc19ub3RlcxgHIAEoCEgCiAEBQgcKBV9tb2RlQg8KDV9oYXNfcGFzc3dvcmRCDwoNX3NoYXJlc19ub3RlcyLQAgoXU2F0ZWxsaXRlR3JvdXBDYW5kaWRhdGUSJgoJc2F0ZWxsaXRlGAEgASgLMhMucGlubmEudjEuU2F0ZWxsaXRlEjYKBXN0YXRlGAIgASgOMicucGlubmEudjEuU2F0ZWxsaXRlR3JvdXBDYW5kaWRhdGUuU3RhdGUSDwoHYWRkYWJsZRgDIAEoCBIUCgxkZWZhdWx0X25hbWUYBCABKAgSFAoMbmFtZV9yZWZ1c2FsGAUgASgJIpcBCgVTdGF0ZRIVChFTVEFURV9VTlNQRUNJRklFRBAAEhEKDVNUQVRFX0FEREFCTEUQARIaChZTVEFURV9JTl9BTk9USEVSX0dST1VQEAISFgoSU1RBVEVfT0ZGX09SX09MREVSEAMSGAoUU1RBVEVfTEVGVF9USEVfR1JPVVAQBBIWChJTVEFURV9VUERBVEVfUElOTkEQBSpXCgpDaG9pY2VLaW5kEhsKF0NIT0lDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQ0hPSUNFX0tJTkRfTU9ERUwQARIVChFDSE9JQ0VfS0lORF9WT0lDRRACKnkKDUFzc2lzdGFudFNsb3QSHgoaQVNTSVNUQU5UX1NMT1RfVU5TUEVDSUZJRUQQABIWChJBU1NJU1RBTlRfU0xPVF9TVFQQARIYChRBU1NJU1RBTlRfU0xPVF9CUkFJThACEhYKEkFTU0lTVEFOVF9TTE9UX1RUUxADKlsKCkRlbGVnYXRpb24SGgoWREVMRUdBVElPTl9VTlNQRUNJRklFRBAAEhgKFERFTEVHQVRJT05fVE9PTF9MT09QEAESFwoTREVMRUdBVElPTl9IQU5EX09GRhACKmMKB0hpc3RvcnkSFwoTSElTVE9SWV9VTlNQRUNJRklFRBAAEhEKDUhJU1RPUllfVFVSTlMQARIRCg1ISVNUT1JZX0JZVEVTEAISGQoVSElTVE9SWV9ORVdfVFVSTl9PTkxZEAMqdwoJUmVhc29uaW5nEhkKFVJFQVNPTklOR19VTlNQRUNJRklFRBAAEhIKDlJFQVNPTklOR19OT05FEAESEQoNUkVBU09OSU5HX0xPVxACEhQKEFJFQVNPTklOR19NRURJVU0QAxISCg5SRUFTT05JTkdfSElHSBAEKpcBChFNY3BDcmVkZW50aWFsS2luZBIjCh9NQ1BfQ1JFREVOVElBTF9LSU5EX1VOU1BFQ0lGSUVEEAASHgoaTUNQX0NSRURFTlRJQUxfS0lORF9CRUFSRVIQARIdChlNQ1BfQ1JFREVOVElBTF9LSU5EX0JBU0lDEAISHgoaTUNQX0NSRURFTlRJQUxfS0lORF9IRUFERVIQAyrLAQoJVG9vbFRvcGljEhoKFlRPT0xfVE9QSUNfVU5TUEVDSUZJRUQQABIVChFUT09MX1RPUElDX0RFVklDRRABEhQKEFRPT0xfVE9QSUNfTUVESUEQAhIVChFUT09MX1RPUElDX1RJTUVSUxADEhoKFlRPT0xfVE9QSUNfSU5GT1JNQVRJT04QBBIVChFUT09MX1RPUElDX1NQRUVDSBAFEhUKEVRPT0xfVE9QSUNfU1lTVEVNEAYSFAoQVE9PTF9UT1BJQ19OT1RFUxAHMpEJChBBc3Npc3RhbnRTZXJ2aWNlEk0KDEdldEFzc2lzdGFudBIdLnBpbm5hLnYxLkdldEFzc2lzdGFudFJlcXVlc3QaHi5waW5uYS52MS5HZXRBc3Npc3RhbnRSZXNwb25zZRJQCg1TZXRDb25uZWN0aW9uEh4ucGlubmEudjEuU2V0Q29ubmVjdGlvblJlcXVlc3QaHy5waW5uYS52MS5TZXRDb25uZWN0aW9uUmVzcG9uc2USWQoQRGVsZXRlQ29ubmVjdGlvbhIhLnBpbm5hLnYxLkRlbGV0ZUNvbm5lY3Rpb25SZXF1ZXN0GiIucGlubmEudjEuRGVsZXRlQ29ubmVjdGlvblJlc3BvbnNlEj4KB1NldFNsb3QSGC5waW5uYS52MS5TZXRTbG90UmVxdWVzdBoZLnBpbm5hLnYxLlNldFNsb3RSZXNwb25zZRJWCg9VcGRhdGVBc3Npc3RhbnQSIC5waW5uYS52MS5VcGRhdGVBc3Npc3RhbnRSZXF1ZXN0GiEucGlubmEudjEuVXBkYXRlQXNzaXN0YW50UmVzcG9uc2USTQoMU2V0TWNwU2VydmVyEh0ucGlubmEudjEuU2V0TWNwU2VydmVyUmVxdWVzdBoeLnBpbm5hLnYxLlNldE1jcFNlcnZlclJlc3BvbnNlElYKD0RlbGV0ZU1jcFNlcnZlchIgLnBpbm5hLnYxLkRlbGV0ZU1jcFNlcnZlclJlcXVlc3QaIS5waW5uYS52MS5EZWxldGVNY3BTZXJ2ZXJSZXNwb25zZRJHCgpQbGF5U2FtcGxlEhsucGlubmEudjEuUGxheVNhbXBsZVJlcXVlc3QaHC5waW5uYS52MS5QbGF5U2FtcGxlUmVzcG9uc2USPgoHQXNrVGV4dBIYLnBpbm5hLnYxLkFza1RleHRSZXF1ZXN0GhkucGlubmEudjEuQXNrVGV4dFJlc3BvbnNlEkoKC0xpc3RDaG9pY2VzEhwucGlubmEudjEuTGlzdENob2ljZXNSZXF1ZXN0Gh0ucGlubmEudjEuTGlzdENob2ljZXNSZXNwb25zZRJcChFHZXRTYXRlbGxpdGVHcm91cBIiLnBpbm5hLnYxLkdldFNhdGVsbGl0ZUdyb3VwUmVxdWVzdBojLnBpbm5hLnYxLkdldFNhdGVsbGl0ZUdyb3VwUmVzcG9uc2USXAoRU2V0U2F0ZWxsaXRlR3JvdXASIi5waW5uYS52MS5TZXRTYXRlbGxpdGVHcm91cFJlcXVlc3QaIy5waW5uYS52MS5TZXRTYXRlbGxpdGVHcm91cFJlc3BvbnNlElMKDkFkZEdyb3VwTWVtYmVyEh8ucGlubmEudjEuQWRkR3JvdXBNZW1iZXJSZXF1ZXN0GiAucGlubmEudjEuQWRkR3JvdXBNZW1iZXJSZXNwb25zZRJcChFSZW1vdmVHcm91cE1lbWJlchIiLnBpbm5hLnYxLlJlbW92ZUdyb3VwTWVtYmVyUmVxdWVzdBojLnBpbm5hLnYxLlJlbW92ZUdyb3VwTWVtYmVyUmVzcG9uc2ViBnByb3RvMw", [file_pinna_v1_device]);
+  fileDesc("ChhwaW5uYS92MS9hc3Npc3RhbnQucHJvdG8SCHBpbm5hLnYxInMKEkxpc3RDaG9pY2VzUmVxdWVzdBIlCgRzbG90GAEgASgOMhcucGlubmEudjEuQXNzaXN0YW50U2xvdBISCgpjb25uZWN0aW9uGAIgASgJEiIKBGtpbmQYAyABKA4yFC5waW5uYS52MS5DaG9pY2VLaW5kIjgKE0xpc3RDaG9pY2VzUmVzcG9uc2USIQoHY2hvaWNlcxgBIAMoCzIQLnBpbm5hLnYxLkNob2ljZSIjCgZDaG9pY2USCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAki1wYKCUFzc2lzdGFudBINCgVyZWFkeRgBIAEoCBIxCgtjb25uZWN0aW9ucxgCIAMoCzIcLnBpbm5hLnYxLlByb3ZpZGVyQ29ubmVjdGlvbhIhCgNzdHQYAyABKAsyFC5waW5uYS52MS5TbG90Q2hvaWNlEiMKBWJyYWluGAQgASgLMhQucGlubmEudjEuU2xvdENob2ljZRIhCgN0dHMYBSABKAsyFC5waW5uYS52MS5TbG90Q2hvaWNlEi8KDmJyYWluX292ZXJyaWRlGAYgASgLMhcucGlubmEudjEuQnJhaW5PdmVycmlkZRIQCghsYW5ndWFnZRgHIAEoCRIeCgVwbGFjZRgIIAEoCzIPLnBpbm5hLnYxLlBsYWNlEhMKBnByb21wdBgJIAEoCUgAiAEBEhIKCmZvbGxvd191cHMYCiABKAgSJQoDYWNrGAsgASgLMhgucGlubmEudjEuQWNrbm93bGVkZ21lbnQSLQoFdG9vbHMYDCADKAsyHi5waW5uYS52MS5Bc3Npc3RhbnQuVG9vbHNFbnRyeRIjCghzdGF0aW9ucxgNIAMoCzIRLnBpbm5hLnYxLlN0YXRpb24SKAoLbWNwX3NlcnZlcnMYDiADKAsyEy5waW5uYS52MS5NY3BTZXJ2ZXISIgoGYWdlbnRzGA8gAygLMhIucGlubmEudjEuTWNwQWdlbnQSIQoHcHJlc2V0cxgQIAMoCzIQLnBpbm5hLnYxLlByZXNldBISCgphY2tfc3Bva2VuGBEgASgJEhMKC3ZvaWNlX3J1bGVzGBIgASgJEioKDGRldmljZV90b29scxgTIAMoCzIULnBpbm5hLnYxLkRldmljZVRvb2wSFwoPcHJvbXB0X3JldmlzaW9uGBQgASgJEigKIGtlZXBfY29udmVyc2F0aW9uX29uX25ld19zcGVha2VyGBUgASgIEh4KFmVuZF9vZl9zcGVlY2hfcGF1c2VfbXMYFiABKA0SNAoRY2FsZW5kYXJfYWNjb3VudHMYFyADKAsyGS5waW5uYS52MS5DYWxlbmRhckFjY291bnQaLAoKVG9vbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAg6AjgBQgkKB19wcm9tcHQieAoSUHJvdmlkZXJDb25uZWN0aW9uEgoKAmlkGAEgASgJEg4KBnByZXNldBgCIAEoCRIQCghiYXNlX3VybBgDIAEoCRIQCghyZXZpc2lvbhgEIAEoBBIPCgdrZXlfc2V0GAUgASgIEhEKCWtleV9sYXN0NBgGIAEoCSJUCgpTbG90Q2hvaWNlEhIKCmNvbm5lY3Rpb24YASABKAkSDQoFbW9kZWwYAiABKAkSDQoFcmVhZHkYAyABKAgSFAoMc3BlZWNoX21vZGVsGAQgASgJItQBCg1CcmFpbk92ZXJyaWRlEigKCmRlbGVnYXRpb24YASABKA4yFC5waW5uYS52MS5EZWxlZ2F0aW9uEiIKB2hpc3RvcnkYAiABKA4yES5waW5uYS52MS5IaXN0b3J5EhUKDWhpc3RvcnlfbGltaXQYAyABKA0SHwoSZmlyc3RfdGV4dF9zZWNvbmRzGAQgASgNSACIAQESJgoJcmVhc29uaW5nGAUgASgOMhMucGlubmEudjEuUmVhc29uaW5nQhUKE19maXJzdF90ZXh0X3NlY29uZHMiTQoFUGxhY2USDAoEbmFtZRgBIAEoCRIQCghsYXRpdHVkZRgCIAEoARIRCglsb25naXR1ZGUYAyABKAESEQoJdGltZV96b25lGAQgASgJIjEKDkFja25vd2xlZGdtZW50Eg8KB2VuYWJsZWQYASABKAgSDgoGcGhyYXNlGAIgASgJIiQKB1N0YXRpb24SDAoEbmFtZRgBIAEoCRILCgN1cmwYAiABKAki5gEKCU1jcFNlcnZlchIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGhvc3QYAyABKAkSDwoHZW5hYmxlZBgEIAEoCBIQCghyZXZpc2lvbhgFIAEoBBINCgV0b29scxgGIAEoDRIPCgdwcm9ibGVtGAcgASgJEicKBmxpc3RlZBgIIAMoCzIXLnBpbm5hLnYxLk1jcFNlcnZlclRvb2wSMQoKY3JlZGVudGlhbBgJIAEoCzIdLnBpbm5hLnYxLk1jcFNlcnZlckNyZWRlbnRpYWwSEgoKcGxhaW5faHR0cBgKIAEoCCLEAQoPQ2FsZW5kYXJBY2NvdW50EgoKAmlkGAEgASgJEisKBGtpbmQYAiABKA4yHS5waW5uYS52MS5DYWxlbmRhckFjY291bnRLaW5kEgwKBGhvc3QYAyABKAkSDAoEdXNlchgEIAEoCRIQCghyZXZpc2lvbhgFIAEoBBISCgpwbGFpbl9odHRwGAYgASgIEg8KB3Byb2JsZW0YByABKAkSJQoJY2FsZW5kYXJzGAggAygLMhIucGlubmEudjEuQ2FsZW5kYXIifgoIQ2FsZW5kYXISCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRITCgtzZXJ2ZXJfbmFtZRgDIAEoCRIPCgdlbmFibGVkGAQgASgIEg4KBnBlcnNvbhgFIAEoCRIQCgh3cml0YWJsZRgGIAEoCBIQCghyZXZpc2lvbhgHIAEoBCJeChNNY3BTZXJ2ZXJDcmVkZW50aWFsEikKBGtpbmQYASABKA4yGy5waW5uYS52MS5NY3BDcmVkZW50aWFsS2luZBINCgVsYWJlbBgCIAEoCRINCgVsYXN0NBgDIAEoCSKKAQoNTWNwQ3JlZGVudGlhbBIlCgZiZWFyZXIYASABKAsyEy5waW5uYS52MS5NY3BCZWFyZXJIABIjCgViYXNpYxgCIAEoCzISLnBpbm5hLnYxLk1jcEJhc2ljSAASJQoGaGVhZGVyGAMgASgLMhMucGlubmEudjEuTWNwSGVhZGVySABCBgoEa2luZCIaCglNY3BCZWFyZXISDQoFdG9rZW4YASABKAkiKgoITWNwQmFzaWMSDAoEdXNlchgBIAEoCRIQCghwYXNzd29yZBgCIAEoCSIoCglNY3BIZWFkZXISDAoEbmFtZRgBIAEoCRINCgV2YWx1ZRgCIAEoCSIyCg1NY3BTZXJ2ZXJUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkiRAoITWNwQWdlbnQSDAoEbmFtZRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEhkKEWxhc3Rfc2Vlbl91bml4X21zGAMgASgEIqkBCgZQcmVzZXQSCgoCaWQYASABKAkSEAoIYmFzZV91cmwYAiABKAkSCwoDc3R0GAMgASgIEg0KBWJyYWluGAQgASgIEgsKA3R0cxgFIAEoCBINCgVtb2RlbBgGIAEoCRIQCghoYW5kX29mZhgHIAEoCBIQCgh0aGlua2luZxgIIAEoCBIRCgl0dHNfbW9kZWwYCSABKAkSEgoKd2ViX3NlYXJjaBgKIAEoCCKHAQoKRGV2aWNlVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEg0KBWJyYWluGAMgASgIEgsKA21jcBgEIAEoCBIWCg5vZmZfYnlfZGVmYXVsdBgFIAEoCBIiCgV0b3BpYxgGIAEoDjITLnBpbm5hLnYxLlRvb2xUb3BpYyIVChNHZXRBc3Npc3RhbnRSZXF1ZXN0Ij4KFEdldEFzc2lzdGFudFJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCKDAQoUU2V0Q29ubmVjdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSDgoGcHJlc2V0GAMgASgJEhAKCGJhc2VfdXJsGAQgASgJEhAKA2tleRgFIAEoCUgAiAEBEhEKCWNsZWFyX2tleRgGIAEoCEIGCgRfa2V5Ij8KFVNldENvbm5lY3Rpb25SZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiNwoXRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQiQgoYRGVsZXRlQ29ubmVjdGlvblJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCJwCg5TZXRTbG90UmVxdWVzdBIlCgRzbG90GAEgASgOMhcucGlubmEudjEuQXNzaXN0YW50U2xvdBISCgpjb25uZWN0aW9uGAIgASgJEg0KBW1vZGVsGAMgASgJEhQKDHNwZWVjaF9tb2RlbBgEIAEoCSI5Cg9TZXRTbG90UmVzcG9uc2USJgoJYXNzaXN0YW50GAEgASgLMhMucGlubmEudjEuQXNzaXN0YW50Io8EChZVcGRhdGVBc3Npc3RhbnRSZXF1ZXN0EhUKCGxhbmd1YWdlGAEgASgJSACIAQESEwoGcHJvbXB0GAIgASgJSAGIAQESFgoOZGVmYXVsdF9wcm9tcHQYAyABKAgSFwoKZm9sbG93X3VwcxgEIAEoCEgCiAEBEiUKA2FjaxgFIAEoCzIYLnBpbm5hLnYxLkFja25vd2xlZGdtZW50EiUKBXRvb2xzGAYgASgLMhYucGlubmEudjEuVG9vbFN3aXRjaGVzEi8KDmJyYWluX292ZXJyaWRlGAcgASgLMhcucGlubmEudjEuQnJhaW5PdmVycmlkZRISCgVwbGFjZRgIIAEoCUgDiAEBEicKCHN0YXRpb25zGAkgASgLMhUucGlubmEudjEuU3RhdGlvbkxpc3QSFwoPcHJvbXB0X3JldmlzaW9uGAogASgJEi0KIGtlZXBfY29udmVyc2F0aW9uX29uX25ld19zcGVha2VyGAsgASgISASIAQESIwoWZW5kX29mX3NwZWVjaF9wYXVzZV9tcxgMIAEoDUgFiAEBQgsKCV9sYW5ndWFnZUIJCgdfcHJvbXB0Qg0KC19mb2xsb3dfdXBzQggKBl9wbGFjZUIjCiFfa2VlcF9jb252ZXJzYXRpb25fb25fbmV3X3NwZWFrZXJCGQoXX2VuZF9vZl9zcGVlY2hfcGF1c2VfbXMiMgoLU3RhdGlvbkxpc3QSIwoIc3RhdGlvbnMYASADKAsyES5waW5uYS52MS5TdGF0aW9uImUKDFRvb2xTd2l0Y2hlcxIqCgJvbhgBIAMoCzIeLnBpbm5hLnYxLlRvb2xTd2l0Y2hlcy5PbkVudHJ5GikKB09uRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgIOgI4ASJBChdVcGRhdGVBc3Npc3RhbnRSZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiswEKE1NldE1jcFNlcnZlclJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSDAoEbmFtZRgDIAEoCRIQCgN1cmwYBCABKAlIAIgBARIPCgdlbmFibGVkGAUgASgIEisKCmNyZWRlbnRpYWwYBiABKAsyFy5waW5uYS52MS5NY3BDcmVkZW50aWFsEhgKEGNsZWFyX2NyZWRlbnRpYWwYByABKAhCBgoEX3VybCI+ChRTZXRNY3BTZXJ2ZXJSZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQiNgoWRGVsZXRlTWNwU2VydmVyUmVxdWVzdBIKCgJpZBgBIAEoCRIQCghyZXZpc2lvbhgCIAEoBCJBChdEZWxldGVNY3BTZXJ2ZXJSZXNwb25zZRImCglhc3Npc3RhbnQYASABKAsyEy5waW5uYS52MS5Bc3Npc3RhbnQisgEKGVNldENhbGVuZGFyQWNjb3VudFJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSKwoEa2luZBgDIAEoDjIdLnBpbm5hLnYxLkNhbGVuZGFyQWNjb3VudEtpbmQSEAoDdXJsGAQgASgJSACIAQESDAoEdXNlchgFIAEoCRIVCghwYXNzd29yZBgGIAEoCUgBiAEBQgYKBF91cmxCCwoJX3Bhc3N3b3JkIkQKGlNldENhbGVuZGFyQWNjb3VudFJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCI8ChxEZWxldGVDYWxlbmRhckFjY291bnRSZXF1ZXN0EgoKAmlkGAEgASgJEhAKCHJldmlzaW9uGAIgASgEIkcKHURlbGV0ZUNhbGVuZGFyQWNjb3VudFJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCJhChJTZXRDYWxlbmRhclJlcXVlc3QSCgoCaWQYASABKAkSEAoIcmV2aXNpb24YAiABKAQSDAoEbmFtZRgDIAEoCRIPCgdlbmFibGVkGAQgASgIEg4KBnBlcnNvbhgFIAEoCSI9ChNTZXRDYWxlbmRhclJlc3BvbnNlEiYKCWFzc2lzdGFudBgBIAEoCzITLnBpbm5hLnYxLkFzc2lzdGFudCIhChFQbGF5U2FtcGxlUmVxdWVzdBIMCgR0ZXh0GAEgASgJIhQKElBsYXlTYW1wbGVSZXNwb25zZSIeCg5Bc2tUZXh0UmVxdWVzdBIMCgR0ZXh0GAEgASgJIhEKD0Fza1RleHRSZXNwb25zZSIaChhHZXRTYXRlbGxpdGVHcm91cFJlcXVlc3QiSAoZR2V0U2F0ZWxsaXRlR3JvdXBSZXNwb25zZRIrCgVncm91cBgBIAEoCzIcLnBpbm5hLnYxLlNhdGVsbGl0ZUdyb3VwVmlldyKoAQoYU2V0U2F0ZWxsaXRlR3JvdXBSZXF1ZXN0Eg8KAm9uGAEgASgISACIAQESFAoHY29udHJvbBgCIAEoCEgBiAEBEhgKC2Fuc3dlcl9vbmNlGAMgASgISAKIAQESGAoLc2hhcmVfbm90ZXMYBCABKAhIA4gBAUIFCgNfb25CCgoIX2NvbnRyb2xCDgoMX2Fuc3dlcl9vbmNlQg4KDF9zaGFyZV9ub3RlcyJIChlTZXRTYXRlbGxpdGVHcm91cFJlc3BvbnNlEisKBWdyb3VwGAEgASgLMhwucGlubmEudjEuU2F0ZWxsaXRlR3JvdXBWaWV3IiQKFUFkZEdyb3VwTWVtYmVyUmVxdWVzdBILCgNtYWMYASABKAkiRQoWQWRkR3JvdXBNZW1iZXJSZXNwb25zZRIrCgVncm91cBgBIAEoCzIcLnBpbm5hLnYxLlNhdGVsbGl0ZUdyb3VwVmlldyInChhSZW1vdmVHcm91cE1lbWJlclJlcXVlc3QSCwoDbWFjGAEgASgJIkgKGVJlbW92ZUdyb3VwTWVtYmVyUmVzcG9uc2USKwoFZ3JvdXAYASABKAsyHC5waW5uYS52MS5TYXRlbGxpdGVHcm91cFZpZXci1QEKElNhdGVsbGl0ZUdyb3VwVmlldxIKCgJvbhgBIAEoCBIQCghpbl9ncm91cBgCIAEoCBIPCgdjb250cm9sGAMgASgIEhMKC2Fuc3dlcl9vbmNlGAYgASgIEhMKC3NoYXJlX25vdGVzGAcgASgIEi8KB21lbWJlcnMYBCADKAsyHi5waW5uYS52MS5TYXRlbGxpdGVHcm91cE1lbWJlchI1CgpjYW5kaWRhdGVzGAUgAygLMiEucGlubmEudjEuU2F0ZWxsaXRlR3JvdXBDYW5kaWRhdGUi6AEKFFNhdGVsbGl0ZUdyb3VwTWVtYmVyEgsKA21hYxgBIAEoCRIMCgRuYW1lGAIgASgJEhYKDnRoaXNfc2F0ZWxsaXRlGAMgASgIEiEKBG1vZGUYBCABKA4yDi5waW5uYS52MS5Nb2RlSACIAQESGQoRbGFzdF9zZWVuX3VuaXhfbXMYBSABKAQSGQoMaGFzX3Bhc3N3b3JkGAYgASgISAGIAQESGQoMc2hhcmVzX25vdGVzGAcgASgISAKIAQFCBwoFX21vZGVCDwoNX2hhc19wYXNzd29yZEIPCg1fc2hhcmVzX25vdGVzItACChdTYXRlbGxpdGVHcm91cENhbmRpZGF0ZRImCglzYXRlbGxpdGUYASABKAsyEy5waW5uYS52MS5TYXRlbGxpdGUSNgoFc3RhdGUYAiABKA4yJy5waW5uYS52MS5TYXRlbGxpdGVHcm91cENhbmRpZGF0ZS5TdGF0ZRIPCgdhZGRhYmxlGAMgASgIEhQKDGRlZmF1bHRfbmFtZRgEIAEoCBIUCgxuYW1lX3JlZnVzYWwYBSABKAkilwEKBVN0YXRlEhUKEVNUQVRFX1VOU1BFQ0lGSUVEEAASEQoNU1RBVEVfQUREQUJMRRABEhoKFlNUQVRFX0lOX0FOT1RIRVJfR1JPVVAQAhIWChJTVEFURV9PRkZfT1JfT0xERVIQAxIYChRTVEFURV9MRUZUX1RIRV9HUk9VUBAEEhYKElNUQVRFX1VQREFURV9QSU5OQRAFKlcKCkNob2ljZUtpbmQSGwoXQ0hPSUNFX0tJTkRfVU5TUEVDSUZJRUQQABIVChFDSE9JQ0VfS0lORF9NT0RFTBABEhUKEUNIT0lDRV9LSU5EX1ZPSUNFEAIqeQoNQXNzaXN0YW50U2xvdBIeChpBU1NJU1RBTlRfU0xPVF9VTlNQRUNJRklFRBAAEhYKEkFTU0lTVEFOVF9TTE9UX1NUVBABEhgKFEFTU0lTVEFOVF9TTE9UX0JSQUlOEAISFgoSQVNTSVNUQU5UX1NMT1RfVFRTEAMqWwoKRGVsZWdhdGlvbhIaChZERUxFR0FUSU9OX1VOU1BFQ0lGSUVEEAASGAoUREVMRUdBVElPTl9UT09MX0xPT1AQARIXChNERUxFR0FUSU9OX0hBTkRfT0ZGEAIqYwoHSGlzdG9yeRIXChNISVNUT1JZX1VOU1BFQ0lGSUVEEAASEQoNSElTVE9SWV9UVVJOUxABEhEKDUhJU1RPUllfQllURVMQAhIZChVISVNUT1JZX05FV19UVVJOX09OTFkQAyp3CglSZWFzb25pbmcSGQoVUkVBU09OSU5HX1VOU1BFQ0lGSUVEEAASEgoOUkVBU09OSU5HX05PTkUQARIRCg1SRUFTT05JTkdfTE9XEAISFAoQUkVBU09OSU5HX01FRElVTRADEhIKDlJFQVNPTklOR19ISUdIEAQqhgEKE0NhbGVuZGFyQWNjb3VudEtpbmQSJQohQ0FMRU5EQVJfQUNDT1VOVF9LSU5EX1VOU1BFQ0lGSUVEEAASIAocQ0FMRU5EQVJfQUNDT1VOVF9LSU5EX0NBTERBVhABEiYKIkNBTEVOREFSX0FDQ09VTlRfS0lORF9TVUJTQ1JJUFRJT04QAiqXAQoRTWNwQ3JlZGVudGlhbEtpbmQSIwofTUNQX0NSRURFTlRJQUxfS0lORF9VTlNQRUNJRklFRBAAEh4KGk1DUF9DUkVERU5USUFMX0tJTkRfQkVBUkVSEAESHQoZTUNQX0NSRURFTlRJQUxfS0lORF9CQVNJQxACEh4KGk1DUF9DUkVERU5USUFMX0tJTkRfSEVBREVSEAMq5AEKCVRvb2xUb3BpYxIaChZUT09MX1RPUElDX1VOU1BFQ0lGSUVEEAASFQoRVE9PTF9UT1BJQ19ERVZJQ0UQARIUChBUT09MX1RPUElDX01FRElBEAISFQoRVE9PTF9UT1BJQ19USU1FUlMQAxIaChZUT09MX1RPUElDX0lORk9STUFUSU9OEAQSFQoRVE9PTF9UT1BJQ19TUEVFQ0gQBRIVChFUT09MX1RPUElDX1NZU1RFTRAGEhQKEFRPT0xfVE9QSUNfTk9URVMQBxIXChNUT09MX1RPUElDX0NBTEVOREFSEAgyqAsKEEFzc2lzdGFudFNlcnZpY2USTQoMR2V0QXNzaXN0YW50Eh0ucGlubmEudjEuR2V0QXNzaXN0YW50UmVxdWVzdBoeLnBpbm5hLnYxLkdldEFzc2lzdGFudFJlc3BvbnNlElAKDVNldENvbm5lY3Rpb24SHi5waW5uYS52MS5TZXRDb25uZWN0aW9uUmVxdWVzdBofLnBpbm5hLnYxLlNldENvbm5lY3Rpb25SZXNwb25zZRJZChBEZWxldGVDb25uZWN0aW9uEiEucGlubmEudjEuRGVsZXRlQ29ubmVjdGlvblJlcXVlc3QaIi5waW5uYS52MS5EZWxldGVDb25uZWN0aW9uUmVzcG9uc2USPgoHU2V0U2xvdBIYLnBpbm5hLnYxLlNldFNsb3RSZXF1ZXN0GhkucGlubmEudjEuU2V0U2xvdFJlc3BvbnNlElYKD1VwZGF0ZUFzc2lzdGFudBIgLnBpbm5hLnYxLlVwZGF0ZUFzc2lzdGFudFJlcXVlc3QaIS5waW5uYS52MS5VcGRhdGVBc3Npc3RhbnRSZXNwb25zZRJNCgxTZXRNY3BTZXJ2ZXISHS5waW5uYS52MS5TZXRNY3BTZXJ2ZXJSZXF1ZXN0Gh4ucGlubmEudjEuU2V0TWNwU2VydmVyUmVzcG9uc2USVgoPRGVsZXRlTWNwU2VydmVyEiAucGlubmEudjEuRGVsZXRlTWNwU2VydmVyUmVxdWVzdBohLnBpbm5hLnYxLkRlbGV0ZU1jcFNlcnZlclJlc3BvbnNlEl8KElNldENhbGVuZGFyQWNjb3VudBIjLnBpbm5hLnYxLlNldENhbGVuZGFyQWNjb3VudFJlcXVlc3QaJC5waW5uYS52MS5TZXRDYWxlbmRhckFjY291bnRSZXNwb25zZRJoChVEZWxldGVDYWxlbmRhckFjY291bnQSJi5waW5uYS52MS5EZWxldGVDYWxlbmRhckFjY291bnRSZXF1ZXN0GicucGlubmEudjEuRGVsZXRlQ2FsZW5kYXJBY2NvdW50UmVzcG9uc2USSgoLU2V0Q2FsZW5kYXISHC5waW5uYS52MS5TZXRDYWxlbmRhclJlcXVlc3QaHS5waW5uYS52MS5TZXRDYWxlbmRhclJlc3BvbnNlEkcKClBsYXlTYW1wbGUSGy5waW5uYS52MS5QbGF5U2FtcGxlUmVxdWVzdBocLnBpbm5hLnYxLlBsYXlTYW1wbGVSZXNwb25zZRI+CgdBc2tUZXh0EhgucGlubmEudjEuQXNrVGV4dFJlcXVlc3QaGS5waW5uYS52MS5Bc2tUZXh0UmVzcG9uc2USSgoLTGlzdENob2ljZXMSHC5waW5uYS52MS5MaXN0Q2hvaWNlc1JlcXVlc3QaHS5waW5uYS52MS5MaXN0Q2hvaWNlc1Jlc3BvbnNlElwKEUdldFNhdGVsbGl0ZUdyb3VwEiIucGlubmEudjEuR2V0U2F0ZWxsaXRlR3JvdXBSZXF1ZXN0GiMucGlubmEudjEuR2V0U2F0ZWxsaXRlR3JvdXBSZXNwb25zZRJcChFTZXRTYXRlbGxpdGVHcm91cBIiLnBpbm5hLnYxLlNldFNhdGVsbGl0ZUdyb3VwUmVxdWVzdBojLnBpbm5hLnYxLlNldFNhdGVsbGl0ZUdyb3VwUmVzcG9uc2USUwoOQWRkR3JvdXBNZW1iZXISHy5waW5uYS52MS5BZGRHcm91cE1lbWJlclJlcXVlc3QaIC5waW5uYS52MS5BZGRHcm91cE1lbWJlclJlc3BvbnNlElwKEVJlbW92ZUdyb3VwTWVtYmVyEiIucGlubmEudjEuUmVtb3ZlR3JvdXBNZW1iZXJSZXF1ZXN0GiMucGlubmEudjEuUmVtb3ZlR3JvdXBNZW1iZXJSZXNwb25zZWIGcHJvdG8z", [file_pinna_v1_device]);
 
 /**
  * @generated from message pinna.v1.ListChoicesRequest
@@ -266,6 +266,13 @@ export type Assistant = Message<"pinna.v1.Assistant"> & {
    * @generated from field: uint32 end_of_speech_pause_ms = 22;
    */
   endOfSpeechPauseMs: number;
+
+  /**
+   * The owner's calendar accounts, at most 8, with their calendars.
+   *
+   * @generated from field: repeated pinna.v1.CalendarAccount calendar_accounts = 23;
+   */
+  calendarAccounts: CalendarAccount[];
 };
 
 /**
@@ -620,6 +627,145 @@ export const McpServerSchema: GenMessage<McpServer> = /*@__PURE__*/
   messageDesc(file_pinna_v1_assistant, 10);
 
 /**
+ * A calendar account and its calendars.
+ *
+ * @generated from message pinna.v1.CalendarAccount
+ */
+export type CalendarAccount = Message<"pinna.v1.CalendarAccount"> & {
+  /**
+   * The account's id, which edits name it by.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * A CalDAV server or a subscription.
+   *
+   * @generated from field: pinna.v1.CalendarAccountKind kind = 2;
+   */
+  kind: CalendarAccountKind;
+
+  /**
+   * The host, and the port when it has one. The address may carry a token,
+   * so it is never returned.
+   *
+   * @generated from field: string host = 3;
+   */
+  host: string;
+
+  /**
+   * The user name; empty for a subscription.
+   *
+   * @generated from field: string user = 4;
+   */
+  user: string;
+
+  /**
+   * Goes up with every change; edits name the revision they were made on.
+   *
+   * @generated from field: uint64 revision = 5;
+   */
+  revision: bigint;
+
+  /**
+   * The address is plain http, so the password crosses the network
+   * unencrypted.
+   *
+   * @generated from field: bool plain_http = 6;
+   */
+  plainHttp: boolean;
+
+  /**
+   * Why the last request for its events failed, as one sentence; empty when
+   * it worked or none was made since pinnad started.
+   *
+   * @generated from field: string problem = 7;
+   */
+  problem: string;
+
+  /**
+   * Its calendars, in the server's order.
+   *
+   * @generated from field: repeated pinna.v1.Calendar calendars = 8;
+   */
+  calendars: Calendar[];
+};
+
+/**
+ * Describes the message pinna.v1.CalendarAccount.
+ * Use `create(CalendarAccountSchema)` to create a new message.
+ */
+export const CalendarAccountSchema: GenMessage<CalendarAccount> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 11);
+
+/**
+ * One calendar of an account.
+ *
+ * @generated from message pinna.v1.Calendar
+ */
+export type Calendar = Message<"pinna.v1.Calendar"> & {
+  /**
+   * The calendar's id, which edits name it by.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The name the brain knows it by, 1 to 40 characters, which no other
+   * calendar uses: the server's name until the owner changes it.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The name the server gives it.
+   *
+   * @generated from field: string server_name = 3;
+   */
+  serverName: string;
+
+  /**
+   * The brain reads it, and adds events to it when it is writable.
+   *
+   * @generated from field: bool enabled = 4;
+   */
+  enabled: boolean;
+
+  /**
+   * The id of the person whose calendar it is; empty when it is everyone's.
+   * A request sees everyone's calendars and its person's.
+   *
+   * @generated from field: string person = 5;
+   */
+  person: string;
+
+  /**
+   * The brain can add events to it: a CalDAV calendar the server lets the
+   * account write to.
+   *
+   * @generated from field: bool writable = 6;
+   */
+  writable: boolean;
+
+  /**
+   * Goes up with every change; edits name the revision they were made on.
+   *
+   * @generated from field: uint64 revision = 7;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message pinna.v1.Calendar.
+ * Use `create(CalendarSchema)` to create a new message.
+ */
+export const CalendarSchema: GenMessage<Calendar> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 12);
+
+/**
  * What tells a stored credential apart. The token, password or value itself
  * is never returned.
  *
@@ -655,7 +801,7 @@ export type McpServerCredential = Message<"pinna.v1.McpServerCredential"> & {
  * Use `create(McpServerCredentialSchema)` to create a new message.
  */
 export const McpServerCredentialSchema: GenMessage<McpServerCredential> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 11);
+  messageDesc(file_pinna_v1_assistant, 13);
 
 /**
  * A credential as the owner types it. Set exactly one of its fields.
@@ -698,7 +844,7 @@ export type McpCredential = Message<"pinna.v1.McpCredential"> & {
  * Use `create(McpCredentialSchema)` to create a new message.
  */
 export const McpCredentialSchema: GenMessage<McpCredential> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 12);
+  messageDesc(file_pinna_v1_assistant, 14);
 
 /**
  * A bearer token.
@@ -719,7 +865,7 @@ export type McpBearer = Message<"pinna.v1.McpBearer"> & {
  * Use `create(McpBearerSchema)` to create a new message.
  */
 export const McpBearerSchema: GenMessage<McpBearer> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 13);
+  messageDesc(file_pinna_v1_assistant, 15);
 
 /**
  * A user name and password.
@@ -747,7 +893,7 @@ export type McpBasic = Message<"pinna.v1.McpBasic"> & {
  * Use `create(McpBasicSchema)` to create a new message.
  */
 export const McpBasicSchema: GenMessage<McpBasic> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 14);
+  messageDesc(file_pinna_v1_assistant, 16);
 
 /**
  * A header the satellite sends with every request to the server.
@@ -776,7 +922,7 @@ export type McpHeader = Message<"pinna.v1.McpHeader"> & {
  * Use `create(McpHeaderSchema)` to create a new message.
  */
 export const McpHeaderSchema: GenMessage<McpHeader> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 15);
+  messageDesc(file_pinna_v1_assistant, 17);
 
 /**
  * A tool an MCP server listed.
@@ -804,7 +950,7 @@ export type McpServerTool = Message<"pinna.v1.McpServerTool"> & {
  * Use `create(McpServerToolSchema)` to create a new message.
  */
 export const McpServerToolSchema: GenMessage<McpServerTool> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 16);
+  messageDesc(file_pinna_v1_assistant, 18);
 
 /**
  * An MCP client that called this satellite's /mcp.
@@ -839,7 +985,7 @@ export type McpAgent = Message<"pinna.v1.McpAgent"> & {
  * Use `create(McpAgentSchema)` to create a new message.
  */
 export const McpAgentSchema: GenMessage<McpAgent> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 17);
+  messageDesc(file_pinna_v1_assistant, 19);
 
 /**
  * A provider preset: the address and defaults a connection starts from.
@@ -926,7 +1072,7 @@ export type Preset = Message<"pinna.v1.Preset"> & {
  * Use `create(PresetSchema)` to create a new message.
  */
 export const PresetSchema: GenMessage<Preset> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 18);
+  messageDesc(file_pinna_v1_assistant, 20);
 
 /**
  * One of the satellite's own tools.
@@ -983,7 +1129,7 @@ export type DeviceTool = Message<"pinna.v1.DeviceTool"> & {
  * Use `create(DeviceToolSchema)` to create a new message.
  */
 export const DeviceToolSchema: GenMessage<DeviceTool> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 19);
+  messageDesc(file_pinna_v1_assistant, 21);
 
 /**
  * @generated from message pinna.v1.GetAssistantRequest
@@ -996,7 +1142,7 @@ export type GetAssistantRequest = Message<"pinna.v1.GetAssistantRequest"> & {
  * Use `create(GetAssistantRequestSchema)` to create a new message.
  */
 export const GetAssistantRequestSchema: GenMessage<GetAssistantRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 20);
+  messageDesc(file_pinna_v1_assistant, 22);
 
 /**
  * @generated from message pinna.v1.GetAssistantResponse
@@ -1013,7 +1159,7 @@ export type GetAssistantResponse = Message<"pinna.v1.GetAssistantResponse"> & {
  * Use `create(GetAssistantResponseSchema)` to create a new message.
  */
 export const GetAssistantResponseSchema: GenMessage<GetAssistantResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 21);
+  messageDesc(file_pinna_v1_assistant, 23);
 
 /**
  * @generated from message pinna.v1.SetConnectionRequest
@@ -1072,7 +1218,7 @@ export type SetConnectionRequest = Message<"pinna.v1.SetConnectionRequest"> & {
  * Use `create(SetConnectionRequestSchema)` to create a new message.
  */
 export const SetConnectionRequestSchema: GenMessage<SetConnectionRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 22);
+  messageDesc(file_pinna_v1_assistant, 24);
 
 /**
  * @generated from message pinna.v1.SetConnectionResponse
@@ -1089,7 +1235,7 @@ export type SetConnectionResponse = Message<"pinna.v1.SetConnectionResponse"> & 
  * Use `create(SetConnectionResponseSchema)` to create a new message.
  */
 export const SetConnectionResponseSchema: GenMessage<SetConnectionResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 23);
+  messageDesc(file_pinna_v1_assistant, 25);
 
 /**
  * @generated from message pinna.v1.DeleteConnectionRequest
@@ -1116,7 +1262,7 @@ export type DeleteConnectionRequest = Message<"pinna.v1.DeleteConnectionRequest"
  * Use `create(DeleteConnectionRequestSchema)` to create a new message.
  */
 export const DeleteConnectionRequestSchema: GenMessage<DeleteConnectionRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 24);
+  messageDesc(file_pinna_v1_assistant, 26);
 
 /**
  * @generated from message pinna.v1.DeleteConnectionResponse
@@ -1133,7 +1279,7 @@ export type DeleteConnectionResponse = Message<"pinna.v1.DeleteConnectionRespons
  * Use `create(DeleteConnectionResponseSchema)` to create a new message.
  */
 export const DeleteConnectionResponseSchema: GenMessage<DeleteConnectionResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 25);
+  messageDesc(file_pinna_v1_assistant, 27);
 
 /**
  * @generated from message pinna.v1.SetSlotRequest
@@ -1175,7 +1321,7 @@ export type SetSlotRequest = Message<"pinna.v1.SetSlotRequest"> & {
  * Use `create(SetSlotRequestSchema)` to create a new message.
  */
 export const SetSlotRequestSchema: GenMessage<SetSlotRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 26);
+  messageDesc(file_pinna_v1_assistant, 28);
 
 /**
  * @generated from message pinna.v1.SetSlotResponse
@@ -1192,7 +1338,7 @@ export type SetSlotResponse = Message<"pinna.v1.SetSlotResponse"> & {
  * Use `create(SetSlotResponseSchema)` to create a new message.
  */
 export const SetSlotResponseSchema: GenMessage<SetSlotResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 27);
+  messageDesc(file_pinna_v1_assistant, 29);
 
 /**
  * Each field unset leaves its setting as it is.
@@ -1298,7 +1444,7 @@ export type UpdateAssistantRequest = Message<"pinna.v1.UpdateAssistantRequest"> 
  * Use `create(UpdateAssistantRequestSchema)` to create a new message.
  */
 export const UpdateAssistantRequestSchema: GenMessage<UpdateAssistantRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 28);
+  messageDesc(file_pinna_v1_assistant, 30);
 
 /**
  * A list of radio stations.
@@ -1319,7 +1465,7 @@ export type StationList = Message<"pinna.v1.StationList"> & {
  * Use `create(StationListSchema)` to create a new message.
  */
 export const StationListSchema: GenMessage<StationList> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 29);
+  messageDesc(file_pinna_v1_assistant, 31);
 
 /**
  * The switches of the tools.
@@ -1340,7 +1486,7 @@ export type ToolSwitches = Message<"pinna.v1.ToolSwitches"> & {
  * Use `create(ToolSwitchesSchema)` to create a new message.
  */
 export const ToolSwitchesSchema: GenMessage<ToolSwitches> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 30);
+  messageDesc(file_pinna_v1_assistant, 32);
 
 /**
  * @generated from message pinna.v1.UpdateAssistantResponse
@@ -1357,7 +1503,7 @@ export type UpdateAssistantResponse = Message<"pinna.v1.UpdateAssistantResponse"
  * Use `create(UpdateAssistantResponseSchema)` to create a new message.
  */
 export const UpdateAssistantResponseSchema: GenMessage<UpdateAssistantResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 31);
+  messageDesc(file_pinna_v1_assistant, 33);
 
 /**
  * @generated from message pinna.v1.SetMcpServerRequest
@@ -1423,7 +1569,7 @@ export type SetMcpServerRequest = Message<"pinna.v1.SetMcpServerRequest"> & {
  * Use `create(SetMcpServerRequestSchema)` to create a new message.
  */
 export const SetMcpServerRequestSchema: GenMessage<SetMcpServerRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 32);
+  messageDesc(file_pinna_v1_assistant, 34);
 
 /**
  * @generated from message pinna.v1.SetMcpServerResponse
@@ -1440,7 +1586,7 @@ export type SetMcpServerResponse = Message<"pinna.v1.SetMcpServerResponse"> & {
  * Use `create(SetMcpServerResponseSchema)` to create a new message.
  */
 export const SetMcpServerResponseSchema: GenMessage<SetMcpServerResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 33);
+  messageDesc(file_pinna_v1_assistant, 35);
 
 /**
  * @generated from message pinna.v1.DeleteMcpServerRequest
@@ -1467,7 +1613,7 @@ export type DeleteMcpServerRequest = Message<"pinna.v1.DeleteMcpServerRequest"> 
  * Use `create(DeleteMcpServerRequestSchema)` to create a new message.
  */
 export const DeleteMcpServerRequestSchema: GenMessage<DeleteMcpServerRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 34);
+  messageDesc(file_pinna_v1_assistant, 36);
 
 /**
  * @generated from message pinna.v1.DeleteMcpServerResponse
@@ -1484,7 +1630,195 @@ export type DeleteMcpServerResponse = Message<"pinna.v1.DeleteMcpServerResponse"
  * Use `create(DeleteMcpServerResponseSchema)` to create a new message.
  */
 export const DeleteMcpServerResponseSchema: GenMessage<DeleteMcpServerResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 35);
+  messageDesc(file_pinna_v1_assistant, 37);
+
+/**
+ * @generated from message pinna.v1.SetCalendarAccountRequest
+ */
+export type SetCalendarAccountRequest = Message<"pinna.v1.SetCalendarAccountRequest"> & {
+  /**
+   * The account to change. Empty adds an account.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The revision the edit was made on; ignored when adding. An account that
+   * changed since is refused with `aborted`.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * What kind of account to add; ignored when changing one.
+   *
+   * @generated from field: pinna.v1.CalendarAccountKind kind = 3;
+   */
+  kind: CalendarAccountKind;
+
+  /**
+   * The server's or the file's whole address, starting with `https://`,
+   * `http://` or `webcal://`. Unset keeps the stored one; needed when adding.
+   *
+   * @generated from field: optional string url = 4;
+   */
+  url?: string | undefined;
+
+  /**
+   * A CalDAV account's user name, often the account's email address: needed
+   * for a CalDAV account, when adding and when changing it. Empty for a
+   * subscription.
+   *
+   * @generated from field: string user = 5;
+   */
+  user: string;
+
+  /**
+   * A CalDAV account's password, such as an app password. Write-only: it is
+   * never returned. Unset keeps the stored one, unless the address or the
+   * user name changes: a password belongs to the address and user name it
+   * was typed for. Needed when adding a CalDAV account.
+   *
+   * @generated from field: optional string password = 6;
+   */
+  password?: string | undefined;
+};
+
+/**
+ * Describes the message pinna.v1.SetCalendarAccountRequest.
+ * Use `create(SetCalendarAccountRequestSchema)` to create a new message.
+ */
+export const SetCalendarAccountRequestSchema: GenMessage<SetCalendarAccountRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 38);
+
+/**
+ * @generated from message pinna.v1.SetCalendarAccountResponse
+ */
+export type SetCalendarAccountResponse = Message<"pinna.v1.SetCalendarAccountResponse"> & {
+  /**
+   * @generated from field: pinna.v1.Assistant assistant = 1;
+   */
+  assistant?: Assistant | undefined;
+};
+
+/**
+ * Describes the message pinna.v1.SetCalendarAccountResponse.
+ * Use `create(SetCalendarAccountResponseSchema)` to create a new message.
+ */
+export const SetCalendarAccountResponseSchema: GenMessage<SetCalendarAccountResponse> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 39);
+
+/**
+ * @generated from message pinna.v1.DeleteCalendarAccountRequest
+ */
+export type DeleteCalendarAccountRequest = Message<"pinna.v1.DeleteCalendarAccountRequest"> & {
+  /**
+   * The id of the account to remove.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The revision the edit was made on. An account that changed since is
+   * refused with `aborted`.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+};
+
+/**
+ * Describes the message pinna.v1.DeleteCalendarAccountRequest.
+ * Use `create(DeleteCalendarAccountRequestSchema)` to create a new message.
+ */
+export const DeleteCalendarAccountRequestSchema: GenMessage<DeleteCalendarAccountRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 40);
+
+/**
+ * @generated from message pinna.v1.DeleteCalendarAccountResponse
+ */
+export type DeleteCalendarAccountResponse = Message<"pinna.v1.DeleteCalendarAccountResponse"> & {
+  /**
+   * @generated from field: pinna.v1.Assistant assistant = 1;
+   */
+  assistant?: Assistant | undefined;
+};
+
+/**
+ * Describes the message pinna.v1.DeleteCalendarAccountResponse.
+ * Use `create(DeleteCalendarAccountResponseSchema)` to create a new message.
+ */
+export const DeleteCalendarAccountResponseSchema: GenMessage<DeleteCalendarAccountResponse> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 41);
+
+/**
+ * @generated from message pinna.v1.SetCalendarRequest
+ */
+export type SetCalendarRequest = Message<"pinna.v1.SetCalendarRequest"> & {
+  /**
+   * The calendar to change.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The revision the edit was made on. A calendar that changed since is
+   * refused with `aborted`.
+   *
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * The name the brain knows it by: 1 to 40 characters, which no other
+   * calendar uses.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+
+  /**
+   * The brain reads it.
+   *
+   * @generated from field: bool enabled = 4;
+   */
+  enabled: boolean;
+
+  /**
+   * The id of the person whose calendar it is; empty for everyone.
+   *
+   * @generated from field: string person = 5;
+   */
+  person: string;
+};
+
+/**
+ * Describes the message pinna.v1.SetCalendarRequest.
+ * Use `create(SetCalendarRequestSchema)` to create a new message.
+ */
+export const SetCalendarRequestSchema: GenMessage<SetCalendarRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 42);
+
+/**
+ * @generated from message pinna.v1.SetCalendarResponse
+ */
+export type SetCalendarResponse = Message<"pinna.v1.SetCalendarResponse"> & {
+  /**
+   * @generated from field: pinna.v1.Assistant assistant = 1;
+   */
+  assistant?: Assistant | undefined;
+};
+
+/**
+ * Describes the message pinna.v1.SetCalendarResponse.
+ * Use `create(SetCalendarResponseSchema)` to create a new message.
+ */
+export const SetCalendarResponseSchema: GenMessage<SetCalendarResponse> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_assistant, 43);
 
 /**
  * @generated from message pinna.v1.PlaySampleRequest
@@ -1503,7 +1837,7 @@ export type PlaySampleRequest = Message<"pinna.v1.PlaySampleRequest"> & {
  * Use `create(PlaySampleRequestSchema)` to create a new message.
  */
 export const PlaySampleRequestSchema: GenMessage<PlaySampleRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 36);
+  messageDesc(file_pinna_v1_assistant, 44);
 
 /**
  * @generated from message pinna.v1.PlaySampleResponse
@@ -1516,7 +1850,7 @@ export type PlaySampleResponse = Message<"pinna.v1.PlaySampleResponse"> & {
  * Use `create(PlaySampleResponseSchema)` to create a new message.
  */
 export const PlaySampleResponseSchema: GenMessage<PlaySampleResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 37);
+  messageDesc(file_pinna_v1_assistant, 45);
 
 /**
  * @generated from message pinna.v1.AskTextRequest
@@ -1535,7 +1869,7 @@ export type AskTextRequest = Message<"pinna.v1.AskTextRequest"> & {
  * Use `create(AskTextRequestSchema)` to create a new message.
  */
 export const AskTextRequestSchema: GenMessage<AskTextRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 38);
+  messageDesc(file_pinna_v1_assistant, 46);
 
 /**
  * @generated from message pinna.v1.AskTextResponse
@@ -1548,7 +1882,7 @@ export type AskTextResponse = Message<"pinna.v1.AskTextResponse"> & {
  * Use `create(AskTextResponseSchema)` to create a new message.
  */
 export const AskTextResponseSchema: GenMessage<AskTextResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 39);
+  messageDesc(file_pinna_v1_assistant, 47);
 
 /**
  * @generated from message pinna.v1.GetSatelliteGroupRequest
@@ -1561,7 +1895,7 @@ export type GetSatelliteGroupRequest = Message<"pinna.v1.GetSatelliteGroupReques
  * Use `create(GetSatelliteGroupRequestSchema)` to create a new message.
  */
 export const GetSatelliteGroupRequestSchema: GenMessage<GetSatelliteGroupRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 40);
+  messageDesc(file_pinna_v1_assistant, 48);
 
 /**
  * @generated from message pinna.v1.GetSatelliteGroupResponse
@@ -1578,7 +1912,7 @@ export type GetSatelliteGroupResponse = Message<"pinna.v1.GetSatelliteGroupRespo
  * Use `create(GetSatelliteGroupResponseSchema)` to create a new message.
  */
 export const GetSatelliteGroupResponseSchema: GenMessage<GetSatelliteGroupResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 41);
+  messageDesc(file_pinna_v1_assistant, 49);
 
 /**
  * Each field unset leaves its switch as it is.
@@ -1623,7 +1957,7 @@ export type SetSatelliteGroupRequest = Message<"pinna.v1.SetSatelliteGroupReques
  * Use `create(SetSatelliteGroupRequestSchema)` to create a new message.
  */
 export const SetSatelliteGroupRequestSchema: GenMessage<SetSatelliteGroupRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 42);
+  messageDesc(file_pinna_v1_assistant, 50);
 
 /**
  * @generated from message pinna.v1.SetSatelliteGroupResponse
@@ -1640,7 +1974,7 @@ export type SetSatelliteGroupResponse = Message<"pinna.v1.SetSatelliteGroupRespo
  * Use `create(SetSatelliteGroupResponseSchema)` to create a new message.
  */
 export const SetSatelliteGroupResponseSchema: GenMessage<SetSatelliteGroupResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 43);
+  messageDesc(file_pinna_v1_assistant, 51);
 
 /**
  * @generated from message pinna.v1.AddGroupMemberRequest
@@ -1659,7 +1993,7 @@ export type AddGroupMemberRequest = Message<"pinna.v1.AddGroupMemberRequest"> & 
  * Use `create(AddGroupMemberRequestSchema)` to create a new message.
  */
 export const AddGroupMemberRequestSchema: GenMessage<AddGroupMemberRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 44);
+  messageDesc(file_pinna_v1_assistant, 52);
 
 /**
  * @generated from message pinna.v1.AddGroupMemberResponse
@@ -1676,7 +2010,7 @@ export type AddGroupMemberResponse = Message<"pinna.v1.AddGroupMemberResponse"> 
  * Use `create(AddGroupMemberResponseSchema)` to create a new message.
  */
 export const AddGroupMemberResponseSchema: GenMessage<AddGroupMemberResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 45);
+  messageDesc(file_pinna_v1_assistant, 53);
 
 /**
  * @generated from message pinna.v1.RemoveGroupMemberRequest
@@ -1696,7 +2030,7 @@ export type RemoveGroupMemberRequest = Message<"pinna.v1.RemoveGroupMemberReques
  * Use `create(RemoveGroupMemberRequestSchema)` to create a new message.
  */
 export const RemoveGroupMemberRequestSchema: GenMessage<RemoveGroupMemberRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 46);
+  messageDesc(file_pinna_v1_assistant, 54);
 
 /**
  * @generated from message pinna.v1.RemoveGroupMemberResponse
@@ -1713,7 +2047,7 @@ export type RemoveGroupMemberResponse = Message<"pinna.v1.RemoveGroupMemberRespo
  * Use `create(RemoveGroupMemberResponseSchema)` to create a new message.
  */
 export const RemoveGroupMemberResponseSchema: GenMessage<RemoveGroupMemberResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 47);
+  messageDesc(file_pinna_v1_assistant, 55);
 
 /**
  * The satellite group as the dashboard's Satellite group page shows it.
@@ -1785,7 +2119,7 @@ export type SatelliteGroupView = Message<"pinna.v1.SatelliteGroupView"> & {
  * Use `create(SatelliteGroupViewSchema)` to create a new message.
  */
 export const SatelliteGroupViewSchema: GenMessage<SatelliteGroupView> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 48);
+  messageDesc(file_pinna_v1_assistant, 56);
 
 /**
  * A member of this satellite's group.
@@ -1854,7 +2188,7 @@ export type SatelliteGroupMember = Message<"pinna.v1.SatelliteGroupMember"> & {
  * Use `create(SatelliteGroupMemberSchema)` to create a new message.
  */
 export const SatelliteGroupMemberSchema: GenMessage<SatelliteGroupMember> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 49);
+  messageDesc(file_pinna_v1_assistant, 57);
 
 /**
  * A satellite the search found, other than a member still in this group.
@@ -1907,7 +2241,7 @@ export type SatelliteGroupCandidate = Message<"pinna.v1.SatelliteGroupCandidate"
  * Use `create(SatelliteGroupCandidateSchema)` to create a new message.
  */
 export const SatelliteGroupCandidateSchema: GenMessage<SatelliteGroupCandidate> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_assistant, 50);
+  messageDesc(file_pinna_v1_assistant, 58);
 
 /**
  * Whether and why a satellite can be added.
@@ -1964,7 +2298,7 @@ export enum SatelliteGroupCandidate_State {
  * Describes the enum pinna.v1.SatelliteGroupCandidate.State.
  */
 export const SatelliteGroupCandidate_StateSchema: GenEnum<SatelliteGroupCandidate_State> = /*@__PURE__*/
-  enumDesc(file_pinna_v1_assistant, 50, 0);
+  enumDesc(file_pinna_v1_assistant, 58, 0);
 
 /**
  * What a `ListChoices` request asks for.
@@ -2165,6 +2499,43 @@ export const ReasoningSchema: GenEnum<Reasoning> = /*@__PURE__*/
   enumDesc(file_pinna_v1_assistant, 4);
 
 /**
+ * Where a calendar account's events come from.
+ *
+ * @generated from enum pinna.v1.CalendarAccountKind
+ */
+export enum CalendarAccountKind {
+  /**
+   * No kind. The satellite always sends one of the others.
+   *
+   * @generated from enum value: CALENDAR_ACCOUNT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A CalDAV server, with a user name and a password, such as iCloud,
+   * Fastmail or Nextcloud. The brain can add events to its calendars that
+   * the server lets the account write to.
+   *
+   * @generated from enum value: CALENDAR_ACCOUNT_KIND_CALDAV = 1;
+   */
+  CALDAV = 1,
+
+  /**
+   * The address of an iCalendar file, such as a calendar's secret address at
+   * Google or Outlook. Read-only.
+   *
+   * @generated from enum value: CALENDAR_ACCOUNT_KIND_SUBSCRIPTION = 2;
+   */
+  SUBSCRIPTION = 2,
+}
+
+/**
+ * Describes the enum pinna.v1.CalendarAccountKind.
+ */
+export const CalendarAccountKindSchema: GenEnum<CalendarAccountKind> = /*@__PURE__*/
+  enumDesc(file_pinna_v1_assistant, 5);
+
+/**
  * How an MCP server's credential is sent.
  *
  * @generated from enum pinna.v1.McpCredentialKind
@@ -2201,7 +2572,7 @@ export enum McpCredentialKind {
  * Describes the enum pinna.v1.McpCredentialKind.
  */
 export const McpCredentialKindSchema: GenEnum<McpCredentialKind> = /*@__PURE__*/
-  enumDesc(file_pinna_v1_assistant, 5);
+  enumDesc(file_pinna_v1_assistant, 6);
 
 /**
  * What one of the satellite's own tools is about.
@@ -2264,13 +2635,21 @@ export enum ToolTopic {
    * @generated from enum value: TOOL_TOPIC_NOTES = 7;
    */
   NOTES = 7,
+
+  /**
+   * Reading the owner's calendars, adding events and removing an event just
+   * added.
+   *
+   * @generated from enum value: TOOL_TOPIC_CALENDAR = 8;
+   */
+  CALENDAR = 8,
 }
 
 /**
  * Describes the enum pinna.v1.ToolTopic.
  */
 export const ToolTopicSchema: GenEnum<ToolTopic> = /*@__PURE__*/
-  enumDesc(file_pinna_v1_assistant, 6);
+  enumDesc(file_pinna_v1_assistant, 7);
 
 /**
  * Sets up standalone mode (ADR 0017): the connections to your services, the
@@ -2386,6 +2765,46 @@ export const AssistantService: GenService<{
     methodKind: "unary";
     input: typeof DeleteMcpServerRequestSchema;
     output: typeof DeleteMcpServerResponseSchema;
+  },
+  /**
+   * Adds or changes a calendar account: a CalDAV server, or a subscription to
+   * an iCalendar file. The satellite reads the account's calendars before it
+   * saves anything, so an account that can't be read isn't saved; changing an
+   * account, or sending it unchanged, reads them again. A calendar it finds
+   * for the first time starts off. Refused with `invalid_argument` when a
+   * field is missing or wrong, such as a CalDAV account at Google, or past
+   * 8 accounts or 24 calendars, and with `failed_precondition` when the
+   * server can't be reached, refuses the sign-in or holds no calendar, with
+   * the reason.
+   *
+   * @generated from rpc pinna.v1.AssistantService.SetCalendarAccount
+   */
+  setCalendarAccount: {
+    methodKind: "unary";
+    input: typeof SetCalendarAccountRequestSchema;
+    output: typeof SetCalendarAccountResponseSchema;
+  },
+  /**
+   * Removes a calendar account, its calendars, its address and its password.
+   *
+   * @generated from rpc pinna.v1.AssistantService.DeleteCalendarAccount
+   */
+  deleteCalendarAccount: {
+    methodKind: "unary";
+    input: typeof DeleteCalendarAccountRequestSchema;
+    output: typeof DeleteCalendarAccountResponseSchema;
+  },
+  /**
+   * Changes one calendar: whether the brain reads it, its name and whose it
+   * is. Refused with `invalid_argument` when the name is empty, longer than
+   * 40 characters or another calendar's, or the person isn't there.
+   *
+   * @generated from rpc pinna.v1.AssistantService.SetCalendar
+   */
+  setCalendar: {
+    methodKind: "unary";
+    input: typeof SetCalendarRequestSchema;
+    output: typeof SetCalendarResponseSchema;
   },
   /**
    * Says a text with the text-to-speech slot, in either mode. Answers once the

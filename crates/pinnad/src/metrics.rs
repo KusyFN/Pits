@@ -146,6 +146,7 @@ pub struct Counters {
     speaker_run: Histogram,
     profiles: Family<ProfileReason, Counter>,
     refused_notes: Family<NoteRefusal, Counter>,
+    refused_calendar: Family<NoteRefusal, Counter>,
 }
 
 /// Who asked for a tool call.
@@ -225,6 +226,15 @@ impl Counters {
             .inc();
     }
 
+    /// An event the calendar tools refused to add or remove, by why
+    /// (ADR 0044): `order`, `words`, `which`, `read_only`, `time_zone` or
+    /// `twice`. Never the event's text.
+    pub fn calendar_refused(&self, reason: &'static str) {
+        self.refused_calendar
+            .get_or_create(&NoteRefusal { reason })
+            .inc();
+    }
+
     /// The capture loop's running total of microphone frames a standalone
     /// request did not take in time. There is one capture loop, so the
     /// counter itself holds the total already counted.
@@ -257,6 +267,7 @@ impl Default for Counters {
             speaker_run: Histogram::new(SPEAKER_RUN_BUCKETS),
             profiles: Family::default(),
             refused_notes: Family::default(),
+            refused_calendar: Family::default(),
         }
     }
 }
@@ -528,6 +539,12 @@ pub fn registry(
         "Notes the brain's tools refused, by reason: order, words, full, too_long or unknown_note",
         counters.refused_notes.clone(),
     );
+    r.register(
+        "pinna_calendar_refused",
+        "Events the brain's calendar tools refused to add or remove, by reason: order, words, \
+         which, read_only, time_zone or twice",
+        counters.refused_calendar.clone(),
+    );
     r.register_collector(Box::new(Status {
         info,
         status,
@@ -545,6 +562,15 @@ impl Counters {
     pub fn tool_calls_text(&self) -> String {
         let mut r = Registry::default();
         r.register("pinna_tool_calls", "", self.tool_calls.clone());
+        render(&r)
+    }
+
+    /// The `pinna_calendar_refused` family as `/metrics` renders it, for
+    /// tests of the calendar tools.
+    #[cfg(test)]
+    pub fn calendar_refused_text(&self) -> String {
+        let mut r = Registry::default();
+        r.register("pinna_calendar_refused", "", self.refused_calendar.clone());
         render(&r)
     }
 

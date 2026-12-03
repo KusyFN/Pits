@@ -22,6 +22,9 @@ use serde::{Deserialize, Serialize};
 pub struct SecretsFile {
     pub connections: BTreeMap<String, ConnectionFile>,
     pub mcp: BTreeMap<String, McpFile>,
+    /// The calendar accounts' addresses and passwords (ADR 0044).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub calendars: BTreeMap<String, CalendarFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<GroupKeyFile>,
     /// The satellite's TLS key for its group (ADR 0041). It stays when the
@@ -51,6 +54,19 @@ pub struct McpFile {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<McpCredentialFile>,
+    #[serde(flatten)]
+    pub extra: toml::Table,
+}
+
+/// A calendar account's address, and for CalDAV the user name and password,
+/// which belongs to the address and user name it was entered for.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CalendarFile {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
     #[serde(flatten)]
     pub extra: toml::Table,
 }
@@ -218,6 +234,15 @@ impl fmt::Debug for McpFile {
     }
 }
 
+impl fmt::Debug for CalendarFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CalendarFile")
+            .field("url", &"<redacted>")
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish_non_exhaustive()
+    }
+}
+
 impl fmt::Debug for McpCredentialFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("McpCredentialFile")
@@ -255,6 +280,14 @@ impl Default for Mcp {
 }
 
 #[derive(Clone)]
+struct CalendarSecret {
+    url: Secret,
+    user: String,
+    password: Option<Secret>,
+    extra: toml::Table,
+}
+
+#[derive(Clone)]
 struct GroupKey {
     id: String,
     key: Secret,
@@ -267,6 +300,7 @@ struct GroupKey {
 pub struct Secrets {
     connections: BTreeMap<String, Connection>,
     mcp: BTreeMap<String, Mcp>,
+    calendars: BTreeMap<String, CalendarSecret>,
     group: Option<GroupKey>,
     tls: Option<Secret>,
     dashboard: Option<DashboardFile>,
@@ -342,11 +376,70 @@ impl Secrets {
 
     /// The only MCP location metadata exposed to the dashboard.
     pub fn mcp_host(&self, id: &str) -> Option<String> {
-        let url = url::Url::parse(self.mcp.get(id)?.url.expose()).ok()?;
-        let host = url.host_str()?;
-        Some(match url.port() {
-            Some(port) => format!("{host}:{port}"),
-            None => host.to_owned(),
+        host_of(self.mcp.get(id)?.url.expose())
+    }
+
+    /// Store a calendar account's address and user name. A different address
+    /// or user name drops the password, which belongs to the ones it was
+    /// entered for.
+    pub fn set_calendar(&mut self, id: impl Into<String>, url: Secret, user: &str) {
+        let id = id.into();
+        match self.calendars.get_mut(&id) {
+            Some(stored) => {
+                if stored.url != url || stored.user != user {
+                    stored.password = None;
+                }
+                stored.url = url;
+                user.clone_into(&mut stored.user);
+            }
+            None => {
+                self.calendars.insert(
+                    id,
+                    CalendarSecret {
+                        url,
+                        user: user.to_owned(),
+                        password: None,
+                        extra: toml::Table::new(),
+                    },
+                );
+            }
+        }
+    }
+
+    /// Store the password of an account whose address is stored.
+    pub fn set_calendar_password(&mut self, id: &str, password: Secret) {
+        if let Some(stored) = self.calendars.get_mut(id) {
+            stored.password = Some(password);
+        }
+    }
+
+    /// A calendar account's address. It remains a secret and is never part
+    /// of a dashboard view.
+    pub fn calendar_url(&self, id: &str) -> Option<&Secret> {
+        Some(&self.calendars.get(id)?.url)
+    }
+
+    /// A CalDAV account's user name and password, for the address they were
+    /// entered with.
+    pub fn calendar_sign_in(&self, id: &str) -> Option<(&str, &Secret)> {
+        let stored = self.calendars.get(id)?;
+        Some((stored.user.as_str(), stored.password.as_ref()?))
+    }
+
+    pub fn clear_calendar(&mut self, id: &str) {
+        self.calendars.remove(id);
+    }
+
+    /// The only part of a calendar account's address the dashboard shows.
+    pub fn calendar_host(&self, id: &str) -> Option<String> {
+        host_of(self.calendars.get(id)?.url.expose())
+    }
+
+    /// The address is plain http, so the password crosses the network
+    /// unencrypted.
+    pub fn calendar_plain_http(&self, id: &str) -> bool {
+        self.calendars.get(id).is_some_and(|stored| {
+            url::Url::parse(stored.url.expose()).is_ok_and(|url| url.scheme() == "http")
         })
     }
 
@@ -396,11 +489,22 @@ impl Secrets {
     }
 }
 
+/// An address's host, with its port when it has one.
+fn host_of(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    let host = url.host_str()?;
+    Some(match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    })
+}
+
 impl fmt::Debug for Secrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Secrets")
             .field("connections", &self.connections.len())
             .field("mcp", &self.mcp.len())
+            .field("calendars", &self.calendars.len())
             .field("group", &self.group.as_ref().map(|g| &g.id))
             .field("tls", &self.tls.is_some())
             .field("dashboard", &self.dashboard)
@@ -439,6 +543,21 @@ impl From<SecretsFile> for Secrets {
                                 .and_then(McpCredentialFile::credential),
                             credential_file: server.credential,
                             extra: server.extra,
+                        },
+                    )
+                })
+                .collect(),
+            calendars: file
+                .calendars
+                .into_iter()
+                .map(|(id, stored)| {
+                    (
+                        id,
+                        CalendarSecret {
+                            url: Secret::new(stored.url),
+                            user: stored.user,
+                            password: stored.password.map(Secret::new),
+                            extra: stored.extra,
                         },
                     )
                 })
@@ -486,6 +605,21 @@ impl From<&Secrets> for SecretsFile {
                     )
                 })
                 .collect(),
+            calendars: secrets
+                .calendars
+                .iter()
+                .map(|(id, stored)| {
+                    (
+                        id.clone(),
+                        CalendarFile {
+                            url: stored.url.expose().to_owned(),
+                            user: stored.user.clone(),
+                            password: stored.password.as_ref().map(|p| p.expose().to_owned()),
+                            extra: stored.extra.clone(),
+                        },
+                    )
+                })
+                .collect(),
             group: secrets.group.as_ref().map(|group| GroupKeyFile {
                 id: group.id.clone(),
                 key: group.key.expose().to_owned(),
@@ -504,6 +638,40 @@ impl From<&Secrets> for SecretsFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_calendar_password_belongs_to_its_address_and_user() {
+        let mut secrets = Secrets::default();
+        let url = Secret::new("https://caldav.icloud.com");
+        secrets.set_calendar("cal-1", url.clone(), "anna@example.com");
+        secrets.set_calendar_password("cal-1", Secret::new("abcd-efgh-ijkl-mnop"));
+        assert_eq!(
+            secrets
+                .calendar_sign_in("cal-1")
+                .map(|(u, p)| (u, p.expose())),
+            Some(("anna@example.com", "abcd-efgh-ijkl-mnop"))
+        );
+        // The same address and user keep it.
+        secrets.set_calendar("cal-1", url.clone(), "anna@example.com");
+        assert!(secrets.calendar_sign_in("cal-1").is_some());
+        // Another user drops it, as another address does.
+        secrets.set_calendar("cal-1", url.clone(), "ben@example.com");
+        assert!(secrets.calendar_sign_in("cal-1").is_none());
+        secrets.set_calendar_password("cal-1", Secret::new("pw"));
+        secrets.set_calendar(
+            "cal-1",
+            Secret::new("https://other.example"),
+            "ben@example.com",
+        );
+        assert!(secrets.calendar_sign_in("cal-1").is_none());
+        assert_eq!(
+            secrets.calendar_host("cal-1").as_deref(),
+            Some("other.example")
+        );
+        let back = Secrets::from(secrets.to_file());
+        assert_eq!(back.to_file(), secrets.to_file());
+        assert!(!format!("{:?}", secrets.to_file()).contains("other.example"));
+    }
 
     #[test]
     fn a_key_is_bound_to_the_url_it_was_entered_for() {

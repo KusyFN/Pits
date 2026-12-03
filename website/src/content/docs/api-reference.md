@@ -1126,6 +1126,62 @@ Request:
 
 Returns one field, `assistant`: [`Assistant`](#assistant).
 
+### SetCalendarAccount
+
+Adds or changes a calendar account: a CalDAV server, or a subscription to
+an iCalendar file. The satellite reads the account's calendars before it
+saves anything, so an account that can't be read isn't saved; changing an
+account, or sending it unchanged, reads them again. A calendar it finds
+for the first time starts off. Refused with `invalid_argument` when a
+field is missing or wrong, such as a CalDAV account at Google, or past
+8 accounts or 24 calendars, and with `failed_precondition` when the
+server can't be reached, refuses the sign-in or holds no calendar, with
+the reason.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The account to change. Empty adds an account. |
+| `revision` | `uint64` | The revision the edit was made on; ignored when adding. An account that changed since is refused with `aborted`. |
+| `kind` | [`CalendarAccountKind`](#calendaraccountkind) | What kind of account to add; ignored when changing one. |
+| `url` | optional `string` | The server's or the file's whole address, starting with `https://`, `http://` or `webcal://`. Unset keeps the stored one; needed when adding. |
+| `user` | `string` | A CalDAV account's user name, often the account's email address: needed for a CalDAV account, when adding and when changing it. Empty for a subscription. |
+| `password` | optional `string` | A CalDAV account's password, such as an app password. Write-only: it is never returned. Unset keeps the stored one, unless the address or the user name changes: a password belongs to the address and user name it was typed for. Needed when adding a CalDAV account. |
+
+Returns one field, `assistant`: [`Assistant`](#assistant).
+
+### DeleteCalendarAccount
+
+Removes a calendar account, its calendars, its address and its password.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The id of the account to remove. |
+| `revision` | `uint64` | The revision the edit was made on. An account that changed since is refused with `aborted`. |
+
+Returns one field, `assistant`: [`Assistant`](#assistant).
+
+### SetCalendar
+
+Changes one calendar: whether the brain reads it, its name and whose it
+is. Refused with `invalid_argument` when the name is empty, longer than
+40 characters or another calendar's, or the person isn't there.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The calendar to change. |
+| `revision` | `uint64` | The revision the edit was made on. A calendar that changed since is refused with `aborted`. |
+| `name` | `string` | The name the brain knows it by: 1 to 40 characters, which no other calendar uses. |
+| `enabled` | `bool` | The brain reads it. |
+| `person` | `string` | The id of the person whose calendar it is; empty for everyone. |
+
+Returns one field, `assistant`: [`Assistant`](#assistant).
+
 ### PlaySample
 
 Says a text with the text-to-speech slot, in either mode. Answers once the
@@ -1725,6 +1781,7 @@ The whole standalone setup, as every edit returns it.
 | `prompt_revision` | `string` | Names the prompt as it is now (the owner's text or the voice rules). An edit sends the one it started from, in `UpdateAssistantRequest.prompt_revision`. |
 | `keep_conversation_on_new_speaker` | `bool` | When someone else speaks within a conversation's 5 minutes, keep the conversation. Off starts a new one for the new speaker. |
 | `end_of_speech_pause_ms` | `uint32` | The pause in speech that ends a spoken request or follow-up, in milliseconds: 500 to 2000, 800 by default. |
+| `calendar_accounts` | repeated [`CalendarAccount`](#calendaraccount) | The owner's calendar accounts, at most 8, with their calendars. |
 
 ### AssistantStatus
 
@@ -1778,6 +1835,35 @@ The brain's Advanced settings. Each one unset keeps the preset's.
 | `history_limit` | `uint32` | The turns or bytes of `HISTORY_TURNS` and `HISTORY_BYTES`: 1 to 10 turns, or at most 65536 bytes. Not used with the other values. |
 | `first_text_seconds` | optional `uint32` | How long the brain may take to its first text, 1 to 300 seconds. Unset keeps the preset's. |
 | `reasoning` | [`Reasoning`](#reasoning) | How long a reasoning model thinks. Only a preset with `Preset.thinking` sends it. |
+
+### Calendar
+
+One calendar of an account.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The calendar's id, which edits name it by. |
+| `name` | `string` | The name the brain knows it by, 1 to 40 characters, which no other calendar uses: the server's name until the owner changes it. |
+| `server_name` | `string` | The name the server gives it. |
+| `enabled` | `bool` | The brain reads it, and adds events to it when it is writable. |
+| `person` | `string` | The id of the person whose calendar it is; empty when it is everyone's. A request sees everyone's calendars and its person's. |
+| `writable` | `bool` | The brain can add events to it: a CalDAV calendar the server lets the account write to. |
+| `revision` | `uint64` | Goes up with every change; edits name the revision they were made on. |
+
+### CalendarAccount
+
+A calendar account and its calendars.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The account's id, which edits name it by. |
+| `kind` | [`CalendarAccountKind`](#calendaraccountkind) | A CalDAV server or a subscription. |
+| `host` | `string` | The host, and the port when it has one. The address may carry a token, so it is never returned. |
+| `user` | `string` | The user name; empty for a subscription. |
+| `revision` | `uint64` | Goes up with every change; edits name the revision they were made on. |
+| `plain_http` | `bool` | The address is plain http, so the password crosses the network unencrypted. |
+| `problem` | `string` | Why the last request for its events failed, as one sentence; empty when it worked or none was made since pinnad started. |
+| `calendars` | repeated [`Calendar`](#calendar) | Its calendars, in the server's order. |
 
 ### Calibration
 
@@ -2798,6 +2884,16 @@ The state of Bluetooth audio.
 | `BLUETOOTH_STATE_FAILED` | Bluetooth failed. `Bluetooth.reason` says why. |
 | `BLUETOOTH_STATE_UNAVAILABLE` | The satellite has no Bluetooth adapter or no working speaker, so it refuses the switch. |
 
+### CalendarAccountKind
+
+Where a calendar account's events come from.
+
+| Value | Description |
+| --- | --- |
+| `CALENDAR_ACCOUNT_KIND_UNSPECIFIED` | No kind. The satellite always sends one of the others. |
+| `CALENDAR_ACCOUNT_KIND_CALDAV` | A CalDAV server, with a user name and a password, such as iCloud, Fastmail or Nextcloud. The brain can add events to its calendars that the server lets the account write to. |
+| `CALENDAR_ACCOUNT_KIND_SUBSCRIPTION` | The address of an iCalendar file, such as a calendar's secret address at Google or Outlook. Read-only. |
+
 ### CalibrationEventKind
 
 What a calibration event was.
@@ -3187,6 +3283,7 @@ What one of the satellite's own tools is about.
 | `TOOL_TOPIC_SPEECH` | Speaking, messages to other satellites, and stopping a request. |
 | `TOOL_TOPIC_SYSTEM` | The assistant mode and updates. |
 | `TOOL_TOPIC_NOTES` | Saving and forgetting the notes kept for people and for everyone. |
+| `TOOL_TOPIC_CALENDAR` | Reading the owner's calendars, adding events and removing an event just added. |
 
 ### UpdateChannel
 

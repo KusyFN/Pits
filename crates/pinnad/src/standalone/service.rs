@@ -34,6 +34,7 @@ use pinna_mcp::{CredentialKind, McpCredential};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use super::ack::{self, AckCache};
+use super::calendars::{Calendars, Desk};
 use super::{AssistLive, OwnerMcp};
 use crate::checks;
 use crate::group::Persisted;
@@ -73,6 +74,9 @@ const MCP_URL: &str = "Enter the MCP server's whole address, starting with http:
 /// A server that lists more tools than this when it is saved starts with them
 /// off (ADR 0017). ha-mcp lists 77, most of them for administration.
 const MANY_TOOLS: usize = 32;
+
+mod calendar_edits;
+pub use calendar_edits::{CalendarAccountEdit, CalendarAccountView, CalendarEdit};
 
 /// Where the service keeps its files: beside `settings.toml`.
 #[derive(Clone, Debug)]
@@ -294,6 +298,7 @@ pub struct AssistantView {
     pub stations: Vec<Station>,
     pub mcp_servers: Vec<McpServerView>,
     pub agents: Vec<AgentSeen>,
+    pub calendar_accounts: Vec<CalendarAccountView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -396,6 +401,8 @@ struct State {
     chat: Option<ChatId>,
     /// The MCP servers last published, reused while unchanged.
     mcp: Vec<Arc<OwnerMcp>>,
+    /// What the calendars keep while pinnad runs (ADR 0044).
+    desk: Arc<Desk>,
     /// The adapters last built and what they were built from. An edit that
     /// doesn't change the inputs (a prompt, a station, the acknowledgment
     /// arriving) keeps them, and their open connections.
@@ -474,6 +481,7 @@ impl Service {
             chat: None,
             built: None,
             mcp: Vec::new(),
+            desk: Arc::default(),
         };
         let ack = AckCache::new(paths.cache.clone());
         let (live, _) = watch::channel(Arc::new(state.publish(&ack)));
@@ -507,6 +515,9 @@ impl Service {
         let ready = self.committed.live.borrow().ready;
         let agents = self.agents.lock().unwrap().iter().cloned().collect();
         let mut view = view(&state.config, &state.secrets, ready, agents);
+        for account in &mut view.calendar_accounts {
+            account.problem = state.desk.problem(&account.id);
+        }
         for server in &mut view.mcp_servers {
             server.listing = state
                 .mcp
@@ -1317,6 +1328,10 @@ impl State {
             stations: Arc::new(c.stations.clone()),
             mcp: self.owner_mcp(),
             group,
+            calendars: Calendars {
+                list: Arc::new(calendar_edits::live_calendars(&self.config, &self.secrets)),
+                desk: self.desk.clone(),
+            },
         }
     }
 
@@ -1440,6 +1455,7 @@ fn view(c: &AssistConfig, secrets: &Secrets, ready: bool, agents: Vec<AgentSeen>
             })
             .collect(),
         agents,
+        calendar_accounts: calendar_edits::accounts_view(c, secrets),
     }
 }
 

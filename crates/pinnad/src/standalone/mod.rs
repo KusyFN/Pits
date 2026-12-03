@@ -15,6 +15,7 @@ use pinna_mcp::client::{McpClient, McpToolSet};
 use crate::group::Persisted;
 
 pub mod ack;
+pub mod calendars;
 mod runlog;
 pub mod service;
 pub mod spawn;
@@ -43,6 +44,8 @@ pub struct AssistLive {
     /// The satellite group as saved (ADR 0026). Its Debug output never
     /// shows the key.
     pub group: Persisted,
+    /// The calendars the brain may read (ADR 0044).
+    pub calendars: calendars::Calendars,
 }
 
 impl AssistLive {
@@ -67,6 +70,7 @@ impl AssistLive {
             stations: Arc::new(Vec::new()),
             mcp: Vec::new(),
             group: Persisted::default(),
+            calendars: calendars::Calendars::empty(),
         }
     }
 

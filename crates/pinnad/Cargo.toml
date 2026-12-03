@@ -20,6 +20,7 @@ pinna-bootctl = { path = "../pinna-bootctl" }
 pinna-image = { path = "../pinna-image" }
 pinna-sendspin = { path = "../pinna-sendspin" }
 pinna-speaker = { path = "../pinna-speaker" }
+pinna-calendar = { path = "../pinna-calendar" }
 anyhow.workspace = true
 clap.workspace = true
 libc.workspace = true

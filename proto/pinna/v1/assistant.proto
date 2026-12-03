@@ -59,6 +59,22 @@ service AssistantService {
   rpc SetMcpServer(SetMcpServerRequest) returns (SetMcpServerResponse);
   // Removes an MCP server and its address.
   rpc DeleteMcpServer(DeleteMcpServerRequest) returns (DeleteMcpServerResponse);
+  // Adds or changes a calendar account: a CalDAV server, or a subscription to
+  // an iCalendar file. The satellite reads the account's calendars before it
+  // saves anything, so an account that can't be read isn't saved; changing an
+  // account, or sending it unchanged, reads them again. A calendar it finds
+  // for the first time starts off. Refused with `invalid_argument` when a
+  // field is missing or wrong, such as a CalDAV account at Google, or past
+  // 8 accounts or 24 calendars, and with `failed_precondition` when the
+  // server can't be reached, refuses the sign-in or holds no calendar, with
+  // the reason.
+  rpc SetCalendarAccount(SetCalendarAccountRequest) returns (SetCalendarAccountResponse);
+  // Removes a calendar account, its calendars, its address and its password.
+  rpc DeleteCalendarAccount(DeleteCalendarAccountRequest) returns (DeleteCalendarAccountResponse);
+  // Changes one calendar: whether the brain reads it, its name and whose it
+  // is. Refused with `invalid_argument` when the name is empty, longer than
+  // 40 characters or another calendar's, or the person isn't there.
+  rpc SetCalendar(SetCalendarRequest) returns (SetCalendarResponse);
   // Says a text with the text-to-speech slot, in either mode. Answers once the
   // text sounds, or with why it couldn't. Music gets quieter under it.
   // Refused with `invalid_argument` when the text is empty or too long. Refused
@@ -252,6 +268,8 @@ message Assistant {
   // The pause in speech that ends a spoken request or follow-up, in
   // milliseconds: 500 to 2000, 800 by default.
   uint32 end_of_speech_pause_ms = 22;
+  // The owner's calendar accounts, at most 8, with their calendars.
+  repeated CalendarAccount calendar_accounts = 23;
 }
 
 // A provider's address and key, shared by the slots that use it.
@@ -361,6 +379,63 @@ message McpServer {
   // The address is plain http, so a credential crosses the network
   // unencrypted.
   bool plain_http = 10;
+}
+
+// Where a calendar account's events come from.
+enum CalendarAccountKind {
+  // No kind. The satellite always sends one of the others.
+  CALENDAR_ACCOUNT_KIND_UNSPECIFIED = 0;
+  // A CalDAV server, with a user name and a password, such as iCloud,
+  // Fastmail or Nextcloud. The brain can add events to its calendars that
+  // the server lets the account write to.
+  CALENDAR_ACCOUNT_KIND_CALDAV = 1;
+  // The address of an iCalendar file, such as a calendar's secret address at
+  // Google or Outlook. Read-only.
+  CALENDAR_ACCOUNT_KIND_SUBSCRIPTION = 2;
+}
+
+// A calendar account and its calendars.
+message CalendarAccount {
+  // The account's id, which edits name it by.
+  string id = 1;
+  // A CalDAV server or a subscription.
+  CalendarAccountKind kind = 2;
+  // The host, and the port when it has one. The address may carry a token,
+  // so it is never returned.
+  string host = 3;
+  // The user name; empty for a subscription.
+  string user = 4;
+  // Goes up with every change; edits name the revision they were made on.
+  uint64 revision = 5;
+  // The address is plain http, so the password crosses the network
+  // unencrypted.
+  bool plain_http = 6;
+  // Why the last request for its events failed, as one sentence; empty when
+  // it worked or none was made since pinnad started.
+  string problem = 7;
+  // Its calendars, in the server's order.
+  repeated Calendar calendars = 8;
+}
+
+// One calendar of an account.
+message Calendar {
+  // The calendar's id, which edits name it by.
+  string id = 1;
+  // The name the brain knows it by, 1 to 40 characters, which no other
+  // calendar uses: the server's name until the owner changes it.
+  string name = 2;
+  // The name the server gives it.
+  string server_name = 3;
+  // The brain reads it, and adds events to it when it is writable.
+  bool enabled = 4;
+  // The id of the person whose calendar it is; empty when it is everyone's.
+  // A request sees everyone's calendars and its person's.
+  string person = 5;
+  // The brain can add events to it: a CalDAV calendar the server lets the
+  // account write to.
+  bool writable = 6;
+  // Goes up with every change; edits name the revision they were made on.
+  uint64 revision = 7;
 }
 
 // What tells a stored credential apart. The token, password or value itself
@@ -502,6 +577,9 @@ enum ToolTopic {
   TOOL_TOPIC_SYSTEM = 6;
   // Saving and forgetting the notes kept for people and for everyone.
   TOOL_TOPIC_NOTES = 7;
+  // Reading the owner's calendars, adding events and removing an event just
+  // added.
+  TOOL_TOPIC_CALENDAR = 8;
 }
 
 message GetAssistantRequest {}
@@ -650,6 +728,63 @@ message DeleteMcpServerRequest {
 }
 
 message DeleteMcpServerResponse {
+  Assistant assistant = 1;
+}
+
+message SetCalendarAccountRequest {
+  // The account to change. Empty adds an account.
+  string id = 1;
+  // The revision the edit was made on; ignored when adding. An account that
+  // changed since is refused with `aborted`.
+  uint64 revision = 2;
+  // What kind of account to add; ignored when changing one.
+  CalendarAccountKind kind = 3;
+  // The server's or the file's whole address, starting with `https://`,
+  // `http://` or `webcal://`. Unset keeps the stored one; needed when adding.
+  optional string url = 4;
+  // A CalDAV account's user name, often the account's email address: needed
+  // for a CalDAV account, when adding and when changing it. Empty for a
+  // subscription.
+  string user = 5;
+  // A CalDAV account's password, such as an app password. Write-only: it is
+  // never returned. Unset keeps the stored one, unless the address or the
+  // user name changes: a password belongs to the address and user name it
+  // was typed for. Needed when adding a CalDAV account.
+  optional string password = 6;
+}
+
+message SetCalendarAccountResponse {
+  Assistant assistant = 1;
+}
+
+message DeleteCalendarAccountRequest {
+  // The id of the account to remove.
+  string id = 1;
+  // The revision the edit was made on. An account that changed since is
+  // refused with `aborted`.
+  uint64 revision = 2;
+}
+
+message DeleteCalendarAccountResponse {
+  Assistant assistant = 1;
+}
+
+message SetCalendarRequest {
+  // The calendar to change.
+  string id = 1;
+  // The revision the edit was made on. A calendar that changed since is
+  // refused with `aborted`.
+  uint64 revision = 2;
+  // The name the brain knows it by: 1 to 40 characters, which no other
+  // calendar uses.
+  string name = 3;
+  // The brain reads it.
+  bool enabled = 4;
+  // The id of the person whose calendar it is; empty for everyone.
+  string person = 5;
+}
+
+message SetCalendarResponse {
   Assistant assistant = 1;
 }
 

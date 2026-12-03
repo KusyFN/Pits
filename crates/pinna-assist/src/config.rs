@@ -17,6 +17,12 @@ use crate::prompt::PROMPT_MAX;
 pub const MAX_STATIONS: usize = 50;
 /// At most this many owner MCP servers.
 pub const MAX_MCP_SERVERS: usize = 8;
+/// At most this many calendar accounts (ADR 0044).
+pub const MAX_CALENDAR_ACCOUNTS: usize = 8;
+/// At most this many calendars across the accounts (ADR 0044).
+pub const MAX_CALENDARS: usize = 24;
+/// A calendar's name is at most this many characters.
+pub const CALENDAR_NAME_MAX: usize = 40;
 /// An MCP server name is at most this many characters.
 const MCP_NAME_MAX: usize = 24;
 /// The silence that ends a request, in milliseconds: the default, and the
@@ -54,6 +60,13 @@ pub struct AssistConfig {
     pub tools: BTreeMap<String, bool>,
     pub stations: Vec<Station>,
     pub mcp_servers: Vec<McpServer>,
+    /// The owner's calendar accounts (ADR 0044), without their addresses
+    /// and passwords.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calendar_accounts: Vec<CalendarAccount>,
+    /// The accounts' calendars.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calendars: Vec<Calendar>,
     /// The satellite group's switches and id (ADR 0026).
     #[serde(skip_serializing_if = "GroupConfig::is_default")]
     pub group: GroupConfig,
@@ -84,6 +97,8 @@ impl Default for AssistConfig {
             tools: BTreeMap::new(),
             stations: Vec::new(),
             mcp_servers: Vec::new(),
+            calendar_accounts: Vec::new(),
+            calendars: Vec::new(),
             group: GroupConfig::default(),
             group_member: Vec::new(),
             extra: toml::Table::new(),
@@ -228,6 +243,70 @@ pub struct McpServer {
     pub host: String,
     pub enabled: bool,
     pub revision: u64,
+}
+
+/// A calendar account (ADR 0044). Its address and password are secrets;
+/// only the host is stored here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CalendarAccount {
+    pub id: String,
+    pub kind: CalendarKind,
+    pub host: String,
+    /// The user name; empty for a subscription.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub user: String,
+    /// The account's own addresses as its server lists them, lowercased
+    /// `mailto:` values: an attendee with one is the account's person.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<String>,
+    pub revision: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CalendarKind {
+    /// A CalDAV server, with a user name and a password.
+    Caldav,
+    /// An iCalendar file at an address. Read-only.
+    Subscription,
+}
+
+/// One calendar of an account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Calendar {
+    pub id: String,
+    pub account: String,
+    /// A CalDAV calendar's address, as discovery found it; empty for a
+    /// subscription, whose address is the account's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// The server's name for it.
+    pub server_name: String,
+    /// The name the brain knows it by.
+    pub name: String,
+    pub enabled: bool,
+    /// The id of the person whose calendar it is; empty for everyone.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub person: String,
+    pub writable: bool,
+    pub revision: u64,
+}
+
+/// A calendar's name as it is stored, or why it can't be one.
+pub fn calendar_name(s: &str) -> Result<String, String> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Err("Enter a name for the calendar.".into());
+    }
+    if s.chars().count() > CALENDAR_NAME_MAX {
+        return Err(format!(
+            "A calendar's name has at most {CALENDAR_NAME_MAX} characters."
+        ));
+    }
+    if s.chars().any(char::is_control) {
+        return Err("A calendar's name can't hold control characters.".into());
+    }
+    Ok(s.to_string())
 }
 
 /// A BCP 47 tag as it is stored, or why it can't be one.
@@ -497,6 +576,46 @@ x = 1
         assert!(!text.contains("group"), "{text}");
         let from_bare: AssistConfig = toml::from_str("[group]\n").unwrap();
         assert_eq!(from_bare, c);
+    }
+
+    #[test]
+    fn calendars_round_trip_and_aren_t_written_while_there_are_none() {
+        let c = AssistConfig {
+            calendar_accounts: vec![CalendarAccount {
+                id: "cal-1".into(),
+                kind: CalendarKind::Caldav,
+                host: "caldav.icloud.com".into(),
+                user: "anna@example.com".into(),
+                addresses: vec!["mailto:anna@example.com".into()],
+                revision: 2,
+            }],
+            calendars: vec![Calendar {
+                id: "c1".into(),
+                account: "cal-1".into(),
+                url: "https://p52-caldav.icloud.com/123/calendars/home/".into(),
+                server_name: "Home".into(),
+                name: "Family".into(),
+                enabled: true,
+                person: String::new(),
+                writable: true,
+                revision: 1,
+            }],
+            ..AssistConfig::default()
+        };
+        let text = toml::to_string(&c).unwrap();
+        assert!(text.contains("kind = \"caldav\""), "{text}");
+        assert_eq!(toml::from_str::<AssistConfig>(&text).unwrap(), c);
+        let none = toml::to_string(&AssistConfig::default()).unwrap();
+        assert!(!none.contains("calendar"), "{none}");
+    }
+
+    #[test]
+    fn a_calendar_name_is_short_and_not_empty() {
+        assert_eq!(calendar_name("  Family "), Ok("Family".into()));
+        assert!(calendar_name(" ").is_err());
+        assert!(calendar_name(&"x".repeat(CALENDAR_NAME_MAX + 1)).is_err());
+        assert!(calendar_name("a\nb").is_err());
+        assert!(calendar_name(&"ü".repeat(CALENDAR_NAME_MAX)).is_ok());
     }
 
     #[test]

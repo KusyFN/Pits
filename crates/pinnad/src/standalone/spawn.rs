@@ -132,6 +132,7 @@ impl ProdSpawner {
                 None,
                 None,
                 section.as_deref(),
+                crate::tools::calendar::context(&live, None),
             ),
             history,
             // Speech services take the primary subtag only (`en`, not
@@ -187,7 +188,9 @@ impl RunSpawner for ProdSpawner {
 
 /// The system prompt: the owner's text or the voice rules, the profile's
 /// extra instructions, the notes (ADR 0042), then the context, which names
-/// the speaker when a person was recognized.
+/// the speaker when a person was recognized and the calendars the request
+/// sees (ADR 0044).
+#[allow(clippy::too_many_arguments)]
 fn system_prompt(
     live: &AssistLive,
     device: &DeviceFacts,
@@ -196,6 +199,7 @@ fn system_prompt(
     extra: Option<&str>,
     speaker: Option<String>,
     notes: Option<&str>,
+    calendars: Vec<String>,
 ) -> String {
     let (time, zone) = crate::clock::local_now(device.time_zone.as_deref(), now);
     prompt::system(
@@ -211,6 +215,7 @@ fn system_prompt(
             group,
             speaker,
             web_search: live.web_search(),
+            calendars,
         },
     )
 }
@@ -312,6 +317,10 @@ impl Personalize for Profiled {
                 mine.as_ref().map(|(name, notes)| (*name, notes.as_slice())),
                 &everyone,
             );
+            let person = choice
+                .person
+                .as_ref()
+                .map(|person| (person.id.clone(), person.name.clone()));
             let system = system_prompt(
                 &self.live,
                 &self.device,
@@ -320,6 +329,7 @@ impl Personalize for Profiled {
                 Some(&extra),
                 speaker,
                 section.as_deref(),
+                crate::tools::calendar::context(&self.live, person.as_ref()),
             );
             // Queued before the run's next event, so a reset comes before the
             // run's turn.
@@ -1123,6 +1133,7 @@ mod tests {
                 None,
                 None,
                 None,
+                Vec::new(),
             )
         };
         assert!(prompt(&live(PresetId::Anthropic, Some(true))).contains(prompt::NAME_THE_SOURCE));

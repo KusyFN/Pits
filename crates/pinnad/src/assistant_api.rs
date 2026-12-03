@@ -24,8 +24,13 @@ use pinna_api::{
     SetSatelliteGroupRequest, SetSatelliteGroupResponse, SetSlotRequest, SetSlotResponse,
     SlotChoice, UpdateAssistantRequest, UpdateAssistantResponse,
 };
+use pinna_api::{
+    Calendar as CalendarMessage, CalendarAccount as CalendarAccountMessage, CalendarAccountKind,
+    DeleteCalendarAccountRequest, DeleteCalendarAccountResponse, SetCalendarAccountRequest,
+    SetCalendarAccountResponse, SetCalendarRequest, SetCalendarResponse,
+};
 use pinna_assist::choices::Wanted;
-use pinna_assist::config::{Ack, Station};
+use pinna_assist::config::{Ack, CalendarKind, Station};
 use pinna_assist::presets::{
     self, ChatOverride, ChatProtocol, Delegation, HistoryPolicy, PresetId, Reasoning,
 };
@@ -36,10 +41,12 @@ use pinna_mcp::{CredentialKind, McpCredential};
 use crate::checks;
 use crate::group::Group;
 use crate::group::view::{CandidateState, GroupView};
+use crate::people::People;
 use crate::satellites::Seen;
 use crate::standalone::service::{
-    AssistantPatch, AssistantView, ConnectionEdit, CredentialEdit, CredentialShown, KeyEdit,
-    McpEdit, Refusal, Service, SlotEdit, SlotKind, SlotView,
+    AssistantPatch, AssistantView, CalendarAccountEdit, CalendarAccountView, CalendarEdit,
+    ConnectionEdit, CredentialEdit, CredentialShown, KeyEdit, McpEdit, Refusal, Service, SlotEdit,
+    SlotKind, SlotView,
 };
 use crate::tools;
 use crate::voice::{ApiCommand, Input};
@@ -56,6 +63,8 @@ pub struct AssistantApi {
     /// The satellite group's calls to the other members, and what is known
     /// of them.
     group: Option<Arc<Group>>,
+    /// The people a calendar can belong to (ADR 0044).
+    people: Option<Arc<People>>,
 }
 
 impl AssistantApi {
@@ -66,7 +75,14 @@ impl AssistantApi {
             satellites: watch::channel(Seen::default()).1,
             own_mac: String::new(),
             group: None,
+            people: None,
         }
+    }
+
+    /// The people a calendar can be linked to (ADR 0044).
+    pub fn with_people(mut self, people: Arc<People>) -> Self {
+        self.people = Some(people);
+        self
     }
 
     /// The search's results and this satellite's MAC, for the satellite
@@ -195,6 +211,11 @@ fn render(v: AssistantView) -> Assistant {
         follow_ups: v.follow_ups,
         end_of_speech_pause_ms: v.end_of_speech_pause_ms,
         keep_conversation_on_new_speaker: v.keep_conversation_on_new_speaker,
+        calendar_accounts: v
+            .calendar_accounts
+            .into_iter()
+            .map(calendar_account)
+            .collect(),
         ack: MessageField::some(Acknowledgment {
             enabled: v.ack.enabled,
             phrase: v.ack.phrase,
@@ -363,6 +384,36 @@ fn slot_choice(slot: Option<SlotView>) -> MessageField<SlotChoice, Inline<SlotCh
     })
 }
 
+fn calendar_account(a: CalendarAccountView) -> CalendarAccountMessage {
+    CalendarAccountMessage {
+        id: a.id,
+        kind: EnumValue::Known(match a.kind {
+            CalendarKind::Caldav => CalendarAccountKind::CALENDAR_ACCOUNT_KIND_CALDAV,
+            CalendarKind::Subscription => CalendarAccountKind::CALENDAR_ACCOUNT_KIND_SUBSCRIPTION,
+        }),
+        host: a.host,
+        user: a.user,
+        revision: a.revision,
+        plain_http: a.plain_http,
+        problem: a.problem.unwrap_or_default(),
+        calendars: a
+            .calendars
+            .into_iter()
+            .map(|c| CalendarMessage {
+                id: c.id,
+                name: c.name,
+                server_name: c.server_name,
+                enabled: c.enabled,
+                person: c.person,
+                writable: c.writable,
+                revision: c.revision,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
 fn tool_topic(t: tools::Topic) -> pinna_api::ToolTopic {
     use pinna_api::ToolTopic as T;
     match t {
@@ -373,6 +424,7 @@ fn tool_topic(t: tools::Topic) -> pinna_api::ToolTopic {
         tools::Topic::Speech => T::TOOL_TOPIC_SPEECH,
         tools::Topic::System => T::TOOL_TOPIC_SYSTEM,
         tools::Topic::Notes => T::TOOL_TOPIC_NOTES,
+        tools::Topic::Calendar => T::TOOL_TOPIC_CALENDAR,
     }
 }
 
@@ -645,6 +697,85 @@ impl AssistantService for AssistantApi {
             .await
             .map_err(refused)?;
         Response::ok(DeleteMcpServerResponse {
+            assistant: assistant(view),
+            ..Default::default()
+        })
+    }
+
+    async fn set_calendar_account(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, SetCalendarAccountRequest>,
+    ) -> ServiceResult<SetCalendarAccountResponse> {
+        let kind = match request.kind.as_known() {
+            Some(CalendarAccountKind::CALENDAR_ACCOUNT_KIND_CALDAV) => CalendarKind::Caldav,
+            Some(CalendarAccountKind::CALENDAR_ACCOUNT_KIND_SUBSCRIPTION) => {
+                CalendarKind::Subscription
+            }
+            // Only adding needs one; a change keeps the account's.
+            _ if !request.id.is_empty() => CalendarKind::Caldav,
+            _ => {
+                return Err(ConnectError::invalid_argument(
+                    "Choose a CalDAV account or a subscription.",
+                ));
+            }
+        };
+        let edit = CalendarAccountEdit {
+            id: existing(request.id),
+            revision: request.revision,
+            kind,
+            url: request.url.map(Secret::new),
+            user: request.user.to_owned(),
+            password: request.password.map(Secret::new),
+        };
+        let view = self
+            .service
+            .set_calendar_account(edit)
+            .await
+            .map_err(refused)?;
+        Response::ok(SetCalendarAccountResponse {
+            assistant: assistant(view),
+            ..Default::default()
+        })
+    }
+
+    async fn delete_calendar_account(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, DeleteCalendarAccountRequest>,
+    ) -> ServiceResult<DeleteCalendarAccountResponse> {
+        let view = self
+            .service
+            .delete_calendar_account(request.id, request.revision)
+            .await
+            .map_err(refused)?;
+        Response::ok(DeleteCalendarAccountResponse {
+            assistant: assistant(view),
+            ..Default::default()
+        })
+    }
+
+    async fn set_calendar(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, SetCalendarRequest>,
+    ) -> ServiceResult<SetCalendarResponse> {
+        let person = request.person.trim();
+        let known = |people: &Arc<People>| people.person_now(person).is_some();
+        if !person.is_empty() && !self.people.as_ref().is_some_and(known) {
+            return Err(ConnectError::invalid_argument(
+                "That person isn't on the satellite any more. Reload and choose again.",
+            ));
+        }
+        let edit = CalendarEdit {
+            id: request.id.to_owned(),
+            revision: request.revision,
+            name: request.name.to_owned(),
+            enabled: request.enabled,
+            person: person.to_owned(),
+        };
+        let view = self.service.set_calendar(edit).await.map_err(refused)?;
+        Response::ok(SetCalendarResponse {
             assistant: assistant(view),
             ..Default::default()
         })

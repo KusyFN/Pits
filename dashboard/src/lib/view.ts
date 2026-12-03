@@ -745,6 +745,24 @@ export function installName(value: number | undefined): InstallName {
   return (Object.keys(INSTALL) as InstallName[]).find((k) => INSTALL[k] === value) ?? "manually";
 }
 
+/** pinna.v1.WakeSoundTone values, by the setting's names. */
+export const WAKE_TONE = { soft: 1, low: 2, classic: 3 } as const;
+export type WakeToneName = keyof typeof WAKE_TONE;
+
+/** The "Wake sound tone" choice for a pinna.v1.WakeSoundTone value; soft until set. */
+export function wakeToneName(value: number | undefined): WakeToneName {
+  return (Object.keys(WAKE_TONE) as WakeToneName[]).find((k) => WAKE_TONE[k] === value) ?? "soft";
+}
+
+/** pinna.v1.TimerAlarmSound values, by the setting's names. */
+export const ALARM_SOUND = { beeps: 1, chimes: 2, bell: 3 } as const;
+export type AlarmSoundName = keyof typeof ALARM_SOUND;
+
+/** The "Timer alarm sound" choice for a pinna.v1.TimerAlarmSound value; beeps until set. */
+export function alarmSoundName(value: number | undefined): AlarmSoundName {
+  return (Object.keys(ALARM_SOUND) as AlarmSoundName[]).find((k) => ALARM_SOUND[k] === value) ?? "beeps";
+}
+
 type CheckLike = { checking: boolean; finishedUnixMs: bigint; error: string; noRelease: boolean };
 
 /** Where the update checks stand, in one sentence. */

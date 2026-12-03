@@ -43,8 +43,10 @@ import {
   type Settings,
   type Status,
   StatusSchema,
+  TimerAlarmSound,
   UpdateChannel,
   type UpdateSettingsRequest,
+  WakeSoundTone,
   WifiSecurity,
 } from "../src/gen/pinna/v1/device_pb.ts";
 import {
@@ -125,6 +127,8 @@ const settings: Settings = {
   installWindowStart: "03:00",
   installWindowEnd: "05:00",
   includeInStatistics: true,
+  wakeSoundTone: WakeSoundTone.SOFT,
+  timerAlarmSound: TimerAlarmSound.BEEPS,
 };
 
 const state = {

@@ -11,7 +11,17 @@
   import Slider from "../lib/Slider.svelte";
   import SwitchRow from "../lib/SwitchRow.svelte";
   import { people } from "../lib/people.svelte.ts";
-  import { micHint, wakeHint, wakeWordsHint } from "../lib/view.ts";
+  import {
+    ALARM_SOUND,
+    type AlarmSoundName,
+    alarmSoundName,
+    micHint,
+    WAKE_TONE,
+    type WakeToneName,
+    wakeHint,
+    wakeToneName,
+    wakeWordsHint,
+  } from "../lib/view.ts";
 
   const s = $derived(device.status);
   // The People row shows how many people there are; it stays blank until they are read.
@@ -28,6 +38,16 @@
   const second = $derived(chosen[1] ?? "");
   const standalone = $derived(isStandalone(s));
   const locked = $derived(!live || (!!s?.haConnected && !standalone) || words.length === 0);
+  const WAKE_TONE_CHOICES = [
+    { id: "soft", label: "Soft" },
+    { id: "low", label: "Low" },
+    { id: "classic", label: "Classic" },
+  ];
+  const ALARM_CHOICES = [
+    { id: "beeps", label: "Beeps" },
+    { id: "chimes", label: "Chimes" },
+    { id: "bell", label: "Bell" },
+  ];
   const lockHint = $derived(s ? wakeWordsHint(s) : undefined);
   const asOptions = (except: string) =>
     words.filter((w) => w.id !== except).map((w) => ({ id: w.id, label: w.phrase }));
@@ -151,6 +171,24 @@
       busy={device.busy}
       hint="A short chime when it starts listening."
       toggle={(on) => device.updateSettings({ wakeSound: on })}
+    />
+    <Select
+      id="wake-sound-tone"
+      label="Wake sound tone"
+      hint="Plays once when you choose it."
+      value={wakeToneName(set.wakeSoundTone)}
+      options={WAKE_TONE_CHOICES}
+      disabled={!live}
+      choose={(id) => device.updateSettings({ wakeSoundTone: WAKE_TONE[id as WakeToneName] })}
+    />
+    <Select
+      id="timer-alarm-sound"
+      label="Timer alarm sound"
+      hint="Plays once when you choose it."
+      value={alarmSoundName(set.timerAlarmSound)}
+      options={ALARM_CHOICES}
+      disabled={!live}
+      choose={(id) => device.updateSettings({ timerAlarmSound: ALARM_SOUND[id as AlarmSoundName] })}
     />
     <a class="pn-row" href="#/voice/media-sources">
       <span class="pn-row-text">

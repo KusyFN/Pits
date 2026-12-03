@@ -53,6 +53,8 @@ const settings = (over: Partial<Settings> = {}): Settings => ({
   installWindowStart: "03:00",
   installWindowEnd: "05:00",
   includeInStatistics: true,
+  wakeSoundTone: 1,
+  timerAlarmSound: 1,
   ...over,
 });
 import {
@@ -860,6 +862,18 @@ test("install updates is manual until the satellite says otherwise", async () =>
   assert.equal(installName(INSTALL.manually), "manually");
   assert.equal(installName(0), "manually");
   assert.equal(installName(undefined), "manually");
+});
+
+test("the wake sound tone and the timer alarm sound are soft and beeps until the satellite says otherwise", async () => {
+  const { alarmSoundName, ALARM_SOUND, wakeToneName, WAKE_TONE } = await import("./view.ts");
+  assert.equal(wakeToneName(WAKE_TONE.classic), "classic");
+  assert.equal(wakeToneName(WAKE_TONE.soft), "soft");
+  assert.equal(wakeToneName(0), "soft");
+  assert.equal(wakeToneName(undefined), "soft");
+  assert.equal(alarmSoundName(ALARM_SOUND.bell), "bell");
+  assert.equal(alarmSoundName(ALARM_SOUND.chimes), "chimes");
+  assert.equal(alarmSoundName(0), "beeps");
+  assert.equal(alarmSoundName(undefined), "beeps");
 });
 
 test("held messages from the satellite group are counted only when there are some", () => {

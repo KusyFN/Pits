@@ -39,6 +39,7 @@ use crate::auth::Auth;
 use crate::mcp::McpServer;
 use crate::metrics::Counters;
 use crate::monitor::BabyMonitor;
+use crate::monitor::play::Player;
 use crate::satellites::{Found, Seen};
 use crate::settings::Mode;
 use crate::standalone::AssistLive;
@@ -214,6 +215,8 @@ struct Sat {
     auth: Arc<Auth>,
     /// Its baby monitor, off until a test turns it on.
     monitor: Arc<BabyMonitor>,
+    /// The room it plays for another member (ADR 0046). No speaker here.
+    listener: Player,
     counters: Counters,
     _inputs: mpsc::Receiver<Input>,
     _dir: tempfile::TempDir,
@@ -259,11 +262,13 @@ impl Sat {
         group.set_baby_monitor(monitor.clone());
         group.watch_baby_monitor();
         let (inputs, inputs_rx) = mpsc::channel(8);
+        let brain = FakeBrain::start();
+        let listener = Player::new(group.clone(), monitor.clone(), None, brain.inputs.clone());
         let assistant = AssistantApi::new(service.clone(), inputs)
             .with_satellites(seen_rx, mac.clone())
             .with_group(group.clone())
-            .with_baby_monitor(monitor.clone());
-        let brain = FakeBrain::start();
+            .with_baby_monitor(monitor.clone())
+            .with_listener(listener.clone());
         let counters = Counters::default();
         let mcp = Arc::new(McpServer::new(
             service.clone(),
@@ -300,6 +305,7 @@ impl Sat {
             mcp,
             auth,
             monitor,
+            listener,
             counters,
             _inputs: inputs_rx,
             _dir: dir,
@@ -4372,4 +4378,55 @@ async fn a_member_that_stops_reading_loses_its_place_after_the_stall_limit() {
             .subscribe(crate::monitor::tap::Mode::Always)
             .is_ok()
     );
+}
+
+/// A room plays only from a group the satellite is in, and only a member of
+/// it (ADR 0046). A refusal reaches the caller, and nothing is saved.
+#[tokio::test]
+async fn a_room_is_refused_and_saved_nothing_when_it_cannot_play() {
+    use crate::monitor::tap::Mode as Listen;
+    let sats = Sat::switched_on(&["Kitchen", "Hall"]).await;
+    let (kitchen, hall) = (&sats[0], &sats[1]);
+    let no_group = kitchen
+        .listener
+        .start(&hall.mac, Listen::OnNoise)
+        .await
+        .unwrap_err();
+    assert!(
+        no_group.sentence().contains("no group"),
+        "{}",
+        no_group.sentence()
+    );
+    grouped(&[kitchen, hall]).await;
+    let own = kitchen
+        .listener
+        .start(&kitchen.mac, Listen::OnNoise)
+        .await
+        .unwrap_err();
+    assert!(own.sentence().contains("own room"), "{}", own.sentence());
+    let stranger = kitchen
+        .listener
+        .start("02:00:00:00:00:09", Listen::Always)
+        .await
+        .unwrap_err();
+    assert!(
+        stranger.sentence().contains("isn't in"),
+        "{}",
+        stranger.sentence()
+    );
+    // No speaker in the harness: refused before any stream is opened.
+    let speaker = kitchen
+        .listener
+        .start(&hall.mac, Listen::OnNoise)
+        .await
+        .unwrap_err();
+    assert!(
+        speaker.sentence().contains("speaker"),
+        "{}",
+        speaker.sentence()
+    );
+    assert!(kitchen.service.group().room.is_none());
+    assert!(kitchen.listener.playing().is_none());
+    // Nothing plays, so stopping is quiet.
+    kitchen.listener.stop().await;
 }

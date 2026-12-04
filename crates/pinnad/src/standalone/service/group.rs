@@ -10,6 +10,7 @@ use pinna_assist::config::AssistConfig;
 
 use super::{Draft, Refusal, Service};
 use crate::group::model::{self, Member};
+use crate::group::persisted::Room;
 use crate::group::tls::{Identity, KeyHash};
 use crate::group::view::{self, GroupView};
 use crate::group::{Joined, Persisted, seal};
@@ -107,6 +108,19 @@ impl Service {
             tracing::info!("left the satellite group {}", left.id);
         }
         Ok(left)
+    }
+
+    /// Save the room this satellite plays, or forget it (ADR 0046). The room
+    /// is kept with the group, so it ends with it.
+    pub(crate) async fn set_room(&self, room: Option<Room>) -> Result<(), Refusal> {
+        self.commit(|d| {
+            let mut group = d.group();
+            group.room = room.clone();
+            d.put_group(&group);
+            Ok(())
+        })
+        .await?;
+        Ok(())
     }
 
     /// Turn *Control from the group* on or off.

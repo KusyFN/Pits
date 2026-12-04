@@ -9,7 +9,10 @@
 
 #![allow(dead_code)]
 
+pub mod listener;
 pub mod noise;
+pub mod phrases;
+pub mod play;
 pub mod tap;
 
 use std::sync::atomic::{AtomicU64, Ordering};

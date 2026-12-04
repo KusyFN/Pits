@@ -197,6 +197,7 @@ mod tests {
 
     fn in_group(members: Vec<Member>) -> Persisted {
         Persisted {
+            room: None,
             tls: None,
             on: true,
             control: true,

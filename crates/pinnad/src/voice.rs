@@ -149,6 +149,9 @@ pub enum Input {
     },
     /// A message from another member of the satellite group (ADR 0026).
     Message(Delivery),
+    /// The listener of a baby monitor says a sentence or sounds the alarm
+    /// (ADR 0046).
+    Monitor(crate::monitor::play::Note),
     /// The dashboard waits for a press of Action (ADR 0029).
     Presence(Presence),
     /// A recording from the microphones started (ADR 0030). The Brain shows
@@ -1282,6 +1285,7 @@ impl Brain {
             Input::Assist { run, ev } => self.assist_event(run, ev).await,
             Input::RunTool { run, cmd } => self.run_tool(run, cmd).await,
             Input::Message(delivery) => self.take_message(delivery, Instant::now()),
+            Input::Monitor(note) => self.baby_monitor_note(note),
             Input::Claim(claim) => {
                 let sink = self.claims.clone().filter(|sink| sink.on());
                 if let Some(sink) = sink
@@ -4254,6 +4258,40 @@ impl Brain {
         self.next_token += 1;
         let _ = kind;
         token
+    }
+
+    /// What the listener of a room asks for (ADR 0046): a sentence, which
+    /// waits its turn, or the alarm tone at its floor, which doesn't wait.
+    fn baby_monitor_note(&mut self, note: crate::monitor::play::Note) {
+        match note {
+            crate::monitor::play::Note::Say(phrase) => {
+                let language = self.local.live().language.clone();
+                let text = crate::monitor::phrases::say(language.as_deref(), &phrase);
+                self.take_phrase(text, Instant::now());
+            }
+            crate::monitor::play::Note::Alarm => self.play_baby_monitor_alarm(),
+        }
+    }
+
+    /// One round of the baby monitor's alarm tone, at its floor volume
+    /// (ADR 0046). It sounds beside whatever plays: it doesn't stop it, and
+    /// it doesn't change the phase, so the reply's end is still the reply's.
+    fn play_baby_monitor_alarm(&mut self) {
+        let Some(speaker) = self.speaker.clone() else {
+            tracing::warn!("baby monitor: the alarm can't sound, this satellite has no speaker");
+            return;
+        };
+        tokio::spawn(async move {
+            let played = speaker
+                .play_pcm_floor(
+                    tone::baby_monitor_alarm(),
+                    crate::monitor::play::ALARM_FLOOR,
+                )
+                .await;
+            if let Err(e) = played {
+                tracing::warn!("baby monitor: the alarm didn't play: {e}");
+            }
+        });
     }
 
     fn play_pcm(&mut self, pcm: pinna_audio::Pcm, kind: PlaybackKind) {

@@ -670,6 +670,51 @@ async fn a_hold_of_action_turns_the_baby_monitor_on_and_off_without_a_request() 
     }
 }
 
+/// The alarm sounds beside a reply: the reply keeps its playback and its
+/// phase, and its own end still ends it (ADR 0046).
+#[tokio::test]
+async fn an_alarm_during_a_reply_leaves_the_reply_as_it_was() {
+    let mut d = Device::new();
+    let token = 7;
+    let task = tokio::spawn(std::future::pending::<()>());
+    d.brain.playback = Some((token, PlaybackKind::Tts, task));
+    d.brain.phase = Phase::Speaking;
+    d.brain
+        .handle(Input::Monitor(crate::monitor::play::Note::Alarm))
+        .await;
+    assert_eq!(d.brain.phase, Phase::Speaking);
+    assert!(matches!(&d.brain.playback, Some((t, PlaybackKind::Tts, _)) if *t == token));
+    d.brain
+        .handle(Input::PlaybackDone { token, ok: true })
+        .await;
+    assert!(d.brain.playback.is_none());
+}
+
+/// An idle satellite sounds the alarm on its speaker and keeps no playback
+/// of its own for it (ADR 0046).
+#[tokio::test]
+async fn an_idle_satellite_sounds_the_alarm_on_its_speaker() {
+    let mut d = Device::new();
+    let dir = tempfile::tempdir().unwrap();
+    let speaker = Arc::new(Speaker::new(pinna_audio::SpeakerConfig::new(
+        pinna_audio::Backend::WavFile(dir.path().join("out.wav")),
+    )));
+    d.brain.speaker = Some(speaker.clone());
+    let mut state = speaker.state();
+    d.brain
+        .handle(Input::Monitor(crate::monitor::play::Note::Alarm))
+        .await;
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        state.wait_for(|s| *s != pinna_audio::PlaybackState::Idle),
+    )
+    .await
+    .expect("the alarm sounds")
+    .unwrap();
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(d.brain.playback.is_none());
+}
+
 #[tokio::test]
 async fn in_a_group_a_tap_of_action_starts_its_request_at_the_release() {
     let mut d = Device::new();

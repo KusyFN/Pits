@@ -10,13 +10,14 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use pinna_assist::config::{GroupConfig, GroupMember};
+use pinna_assist::config::{GroupConfig, GroupMember, RoomConfig};
 use pinna_assist::secrets::Secrets;
 use pinna_http::Secret;
 
 use super::model::{Member, merge};
 use super::seal::{self, Key};
 use super::tls::{Identity, KeyHash};
+use crate::monitor::tap::Mode as RoomMode;
 
 /// The group's part of the standalone configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +36,18 @@ pub struct Persisted {
     /// The satellite's own TLS key (ADR 0041). Kept whatever the group is:
     /// its key hash is what the other members know it by.
     pub tls: Option<Identity>,
+    /// The room this satellite plays (ADR 0046). Only in a group: it ends
+    /// with the group.
+    pub room: Option<Room>,
+}
+
+/// The room this satellite plays, as it is saved (ADR 0046).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Room {
+    /// The member's MAC, in lowercase colon form.
+    pub mac: String,
+    /// The mode the listener asked for.
+    pub mode: RoomMode,
 }
 
 impl Default for Persisted {
@@ -46,6 +59,7 @@ impl Default for Persisted {
             share_notes: false,
             joined: None,
             tls: None,
+            room: None,
         }
     }
 }
@@ -111,6 +125,10 @@ impl Persisted {
             .tls_key()
             .and_then(|key| STANDARD.decode(key.expose()).ok())
             .and_then(|pkcs8| Identity::from_pkcs8(&pkcs8).ok());
+        let room = joined
+            .as_ref()
+            .and(config.room.as_ref())
+            .and_then(room_from_file);
         Self {
             on: config.on,
             control: config.control,
@@ -118,6 +136,7 @@ impl Persisted {
             share_notes: config.share_notes,
             joined,
             tls,
+            room,
         }
     }
 
@@ -133,6 +152,16 @@ impl Persisted {
         config.control = self.control;
         config.answer_once = self.answer_once;
         config.share_notes = self.share_notes;
+        // A room belongs to the group it was played in: another group, or
+        // none, takes it away.
+        let same_group = self.joined.as_ref().is_some_and(|j| j.id == config.id);
+        config.room = match &self.room {
+            Some(room) if same_group => Some(RoomConfig {
+                mac: room.mac.clone(),
+                mode: room_to_file(room.mode).to_owned(),
+            }),
+            _ => None,
+        };
         // Kept as it is when there is none: leaving a group keeps the key.
         if let Some(tls) = &self.tls {
             let encoded = STANDARD.encode(tls.pkcs8());
@@ -156,6 +185,26 @@ impl Persisted {
                 secrets.clear_group_key();
             }
         }
+    }
+}
+
+/// The saved room, if its mode is one this image knows.
+fn room_from_file(room: &RoomConfig) -> Option<Room> {
+    let mode = match room.mode.as_str() {
+        "on_noise" => RoomMode::OnNoise,
+        "always" => RoomMode::Always,
+        _ => return None,
+    };
+    Some(Room {
+        mac: room.mac.clone(),
+        mode,
+    })
+}
+
+fn room_to_file(mode: RoomMode) -> &'static str {
+    match mode {
+        RoomMode::OnNoise => "on_noise",
+        RoomMode::Always => "always",
     }
 }
 
@@ -238,6 +287,7 @@ mod tests {
     #[test]
     fn a_group_round_trips_through_its_files() {
         let group = Persisted {
+            room: None,
             tls: None,
             on: true,
             control: false,
@@ -267,6 +317,7 @@ mod tests {
     #[test]
     fn a_group_missing_any_part_reads_as_no_group() {
         let on = Persisted {
+            room: None,
             tls: None,
             on: true,
             control: true,
@@ -328,6 +379,7 @@ mod tests {
     #[test]
     fn members_from_disk_are_sorted_and_need_a_mac() {
         let (config, _, secrets) = written(&Persisted {
+            room: None,
             tls: None,
             on: true,
             control: true,
@@ -347,6 +399,7 @@ mod tests {
     #[test]
     fn a_group_that_ended_takes_its_id_members_and_key_along() {
         let (mut config, mut members, mut secrets) = written(&Persisted {
+            room: None,
             tls: None,
             on: true,
             control: true,
@@ -355,6 +408,7 @@ mod tests {
             joined: Some(joined()),
         });
         Persisted {
+            room: None,
             tls: None,
             on: true,
             control: true,
@@ -385,6 +439,7 @@ mod tests {
     #[test]
     fn debug_output_never_shows_the_key() {
         let group = Persisted {
+            room: None,
             tls: None,
             on: true,
             control: true,

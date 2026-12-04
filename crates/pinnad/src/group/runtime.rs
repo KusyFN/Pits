@@ -13,14 +13,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use buffa::MessageField;
+use connectrpc::ConnectError;
 use futures::future::join_all;
 use pinna_api::{
-    PeerDelivery, PeerHello, PeerJoinRequest, PeerMember, PeerMemberList, PeerMessage, PeerNotes,
-    PeerNotesDigest, PeerSender, PeerToolCall, PeerToolResult,
+    BabyMonitorMode, PeerDelivery, PeerHello, PeerJoinRequest, PeerMember, PeerMemberList,
+    PeerMessage, PeerMonitorMessage, PeerMonitorRequest, PeerNotes, PeerNotesDigest, PeerSender,
+    PeerToolCall, PeerToolResult,
 };
+use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::watch;
 
-use super::client::{Client, Failed, To};
+use super::client::{Client, Failed, Monitor, To};
 use super::envelope::Rpc;
 use super::model::{self, Member, mac_form, same_mac};
 use super::notes::{NotesStore, Shared};
@@ -49,6 +52,7 @@ const REMOVE_ITSELF: &str =
     "To take this satellite out of the group, switch Satellite group off here.";
 const UPDATE_THERE: &str = "Update Pinna there. It can't join a group until it runs this version.";
 const STOPPING: &str = "pinnad is shutting down. Try again once it runs.";
+const NO_NONCE: &str = "This satellite couldn't draw a random number for the stream. Try again.";
 const NO_KEY: &str =
     "This satellite has no TLS key yet. Switch Satellite group off and on, then try again.";
 
@@ -678,6 +682,43 @@ impl Group {
             None,
         );
         Ok(())
+    }
+
+    /// Open the stream that plays the room of the member `peer_mac` at `to`
+    /// in `mode` (ADR 0046). The request has a nonce of its own, and the
+    /// call returns once the member has accepted it with `started`, within
+    /// `deadline`.
+    pub async fn monitor(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        mode: BabyMonitorMode,
+        deadline: Duration,
+    ) -> Result<(Monitor, PeerMonitorMessage), Failed> {
+        let mut nonce = [0u8; 16];
+        SystemRandom::new()
+            .fill(&mut nonce)
+            .map_err(|_| Failed::Unreachable(ConnectError::internal(NO_NONCE)))?;
+        let request = PeerMonitorRequest {
+            sender: MessageField::some(self.sender()),
+            mode: mode.into(),
+            nonce: nonce.to_vec(),
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        self.client
+            .monitor(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                group,
+                &self.own_mac,
+                peer_mac,
+                &request,
+                deadline,
+            )
+            .await
     }
 
     /// Hand `text` to the member `peer_mac` at `to`, to say. Its signed

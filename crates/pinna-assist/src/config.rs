@@ -131,6 +131,10 @@ pub struct GroupConfig {
     pub answer_once: bool,
     /// The *Share notes in the group* switch (ADR 0043).
     pub share_notes: bool,
+    /// The baby monitor this satellite plays (ADR 0046), kept across
+    /// restarts. Cleared with the group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<RoomConfig>,
     /// Switches a newer pinnad keeps here, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -144,9 +148,20 @@ impl Default for GroupConfig {
             control: true,
             answer_once: true,
             share_notes: false,
+            room: None,
             extra: toml::Table::new(),
         }
     }
+}
+
+/// The room a satellite plays (ADR 0046): the member's MAC and the mode the
+/// listener asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomConfig {
+    /// In lowercase colon form.
+    pub mac: String,
+    /// `on_noise` or `always`.
+    pub mode: String,
 }
 
 impl GroupConfig {

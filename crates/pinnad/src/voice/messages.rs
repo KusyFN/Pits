@@ -90,6 +90,10 @@ impl Default for Times {
     }
 }
 
+/// How long a sentence of the baby monitor waits for the satellite to be
+/// free. Later, it is dropped: a "Connected again" said late is wrong.
+const PHRASE_WAIT: Duration = Duration::from_secs(60);
+
 /// A message taken, held or playing. Not `Debug`: its text stays out of
 /// every log line.
 pub(super) struct Message {
@@ -101,6 +105,10 @@ pub(super) struct Message {
     failed: bool,
     /// After its speech failed: not tried again before this.
     not_before: Option<Instant>,
+    /// A sentence of the baby monitor (ADR 0046): said as it is, without an
+    /// opening, and dropped at `until` rather than said late.
+    phrase: bool,
+    until: Option<Instant>,
 }
 
 impl Message {
@@ -167,6 +175,10 @@ impl Messages {
     fn expire(&mut self, now: Instant) {
         let keep = self.times.keep;
         self.held.retain(|m| {
+            if m.until.is_some_and(|until| now >= until) {
+                tracing::info!("a baby monitor sentence dropped: it waited too long");
+                return false;
+            }
             let kept = now.saturating_duration_since(m.arrived) < keep;
             if !kept {
                 tracing::info!(
@@ -223,6 +235,8 @@ impl Brain {
             arrived: now,
             failed: false,
             not_before: None,
+            phrase: false,
+            until: None,
         };
         self.messages.hold(message, false);
         self.play_held(now);
@@ -288,13 +302,18 @@ impl Brain {
             self.message_failed(now);
             return;
         };
-        tracing::info!(
-            "saying a message from {}, {} characters",
-            message.from,
-            message.characters()
-        );
-        let said =
-            crate::standalone::ack::message(language.as_deref(), &message.from, &message.text);
+        if !message.phrase {
+            tracing::info!(
+                "saying a message from {}, {} characters",
+                message.from,
+                message.characters()
+            );
+        }
+        let said = if message.phrase {
+            message.text.clone()
+        } else {
+            crate::standalone::ack::message(language.as_deref(), &message.from, &message.text)
+        };
         let token = self.begin_playback(PlaybackKind::Message);
         let task = tokio::spawn(say_message(
             speaker,
@@ -357,6 +376,32 @@ impl Brain {
         if let Some(message) = self.messages.playing.take() {
             tracing::info!("message from {} stopped by {by}", message.from);
         }
+    }
+
+    /// A sentence of the baby monitor's listener (ADR 0046). It waits its turn
+    /// as a group message does, and is dropped after [`PHRASE_WAIT`]. Skipped
+    /// without a checked voice and a speaker.
+    pub(super) fn take_phrase(&mut self, text: String, now: Instant) {
+        let live = self.local.live();
+        if !live.slots.tts || live.speech.is_none() || self.speaker.is_none() {
+            tracing::info!("a baby monitor sentence skipped: text-to-speech isn't ready");
+            return;
+        }
+        self.messages.expire(now);
+        let id = self.messages.next_id;
+        self.messages.next_id += 1;
+        let message = Message {
+            id,
+            from: String::new(),
+            text,
+            arrived: now,
+            failed: false,
+            not_before: None,
+            phrase: true,
+            until: Some(now + PHRASE_WAIT),
+        };
+        self.messages.hold(message, false);
+        self.play_held(now);
     }
 
     /// After every input and tick: forget what may not wait any more, then

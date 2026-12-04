@@ -227,6 +227,8 @@ pub(crate) struct Clip {
     samples: Vec<i16>,
     pos: usize,
     done: oneshot::Sender<Result<()>>,
+    /// The volume percent the clip plays at least at; 0 for none.
+    floor: u8,
 }
 
 /// A URL streaming on the voice lane.
@@ -503,6 +505,13 @@ impl Speaker {
     /// Resolves when it has finished sounding, or `Ok` early if [`stop`](Self::stop)
     /// cancelled it; `Err` if the speaker could not be opened.
     pub async fn play_pcm(&self, pcm: Pcm) -> Result<()> {
+        self.play_pcm_floor(pcm, 0).await
+    }
+
+    /// As [`play_pcm`](Self::play_pcm), but at least at volume `floor`
+    /// (0..=100), however low the master volume is. The alarm uses it
+    /// (ADR 0046).
+    pub async fn play_pcm_floor(&self, pcm: Pcm, floor: u8) -> Result<()> {
         let pcm = if pcm.rate == OUT_RATE && pcm.channels == 2 {
             pcm
         } else {
@@ -517,6 +526,7 @@ impl Speaker {
                 samples: pcm.samples,
                 pos: 0,
                 done,
+                floor: floor.min(100),
             }))
             .map_err(|_| Error::Other("speaker task ended".into()))?;
         wait.await
@@ -731,6 +741,14 @@ impl Feeder {
         !self.queue.is_empty()
     }
 
+    /// The floor of the clip at the front of the voice lane, if it has one.
+    fn floor(&self) -> Option<u8> {
+        match self.queue.front() {
+            Some(VoiceItem::Clip(clip)) if clip.floor > 0 => Some(clip.floor),
+            _ => None,
+        }
+    }
+
     /// Fill `out` with `frames` frames of s16le stereo (silence when nothing is
     /// queued): `voice * voice_gain + media * duck * live_duck + live * duck *
     /// live_gain`, saturated, then the master gain ramped linearly to
@@ -746,6 +764,9 @@ impl Feeder {
         let (mut voice_power, mut voice_samples) = (0.0f64, 0u32);
         let mut stalled = false;
         for f in 0..frames {
+            // Decided before the frame takes the item's last sample, which
+            // may pop the item (ADR 0046).
+            let alarm = self.floor().is_some();
             let mut voice = None;
             let mut waiting = false;
             loop {
@@ -812,7 +833,9 @@ impl Feeder {
                 voice_samples += 2;
             }
             let duck = self.ducker.tick(voice.is_some() || waiting, self.held_duck);
-            let vg = self.voice_gain.tick();
+            let reply_gain = self.voice_gain.tick();
+            // An alarm ignores the reply volume: it sounds at its floor (ADR 0046).
+            let vg = if alarm { 1.0 } else { reply_gain };
             let (vl, vr) = voice.unwrap_or((0.0, 0.0));
             let (ml, mr) = self.media.pull();
             let live = self.live.pull();
@@ -1453,8 +1476,12 @@ impl Actor {
                 continue; // not due yet
             }
             let volume = self.volume.load(Ordering::Relaxed);
-            let gain =
-                curve_gain(self.cfg.volume_curve, volume) * 10f32.powf(self.cfg.pre_gain_db / 20.0);
+            let pre = 10f32.powf(self.cfg.pre_gain_db / 20.0);
+            let mut gain = curve_gain(self.cfg.volume_curve, volume) * pre;
+            // An alarm sounds at least at its floor, however low the volume (ADR 0046).
+            if let Some(floor) = self.feeder.floor() {
+                gain = gain.max(curve_gain(self.cfg.volume_curve, floor) * pre);
+            }
             let boost = if self.cfg.volume_boost {
                 10f32.powf(top_boost_db(volume) / 20.0)
             } else {
@@ -1734,6 +1761,7 @@ mod tests {
                 samples,
                 pos: 0,
                 done,
+                floor: 0,
             }),
             rx,
         )
@@ -1851,6 +1879,39 @@ mod tests {
         f.queue.push_back(c);
         f.next_chunk(1, 4.0, &mut out);
         assert_eq!(decode_chunk(&out), [i16::MAX, i16::MIN]);
+    }
+
+    /// Reply volume 0 silences a reply, but not an alarm: at master volume 10
+    /// the alarm sounds at its floor of 60, times the pre-gain (ADR 0046).
+    #[test]
+    fn an_alarm_clip_ignores_the_reply_volume() {
+        let pre = 10f32.powf(-3.0 / 20.0);
+        let floor = curve_gain(VolumeCurve::LibreEcho, 60) * pre;
+        let mut f = Feeder {
+            gain: floor,
+            ..Default::default()
+        };
+        f.voice_gain.jump(0.0);
+        let (done, _rx) = oneshot::channel();
+        f.queue.push_back(VoiceItem::Clip(Clip {
+            samples: vec![1000; 4],
+            pos: 0,
+            done,
+            floor: 60,
+        }));
+        let mut out = Vec::new();
+        f.next_chunk(2, floor, &mut out);
+        assert_eq!(decode_chunk(&out), [(1000.0 * floor).round() as i16; 4]);
+        // The same clip without a floor is silent at reply volume 0.
+        let mut f = Feeder {
+            gain: floor,
+            ..Default::default()
+        };
+        f.voice_gain.jump(0.0);
+        let (c, _rx) = clip(vec![1000; 4]);
+        f.queue.push_back(c);
+        f.next_chunk(2, floor, &mut out);
+        assert_eq!(decode_chunk(&out), [0; 4]);
     }
 
     #[test]

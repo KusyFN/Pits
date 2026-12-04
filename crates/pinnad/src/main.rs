@@ -1222,6 +1222,17 @@ async fn main() -> Result<()> {
     ));
     group.set_baby_monitor(shared.baby_monitor.clone());
     group.watch_baby_monitor();
+    // The room this satellite plays for another member (ADR 0046). It is
+    // saved with the group, so a restart plays it again.
+    let listener = monitor::play::Player::new(
+        group.clone(),
+        shared.baby_monitor.clone(),
+        speaker
+            .as_ref()
+            .map(|s| Arc::new(s.live()) as Arc<dyn monitor::play::Lane>),
+        in_tx.clone(),
+    );
+    listener.resume().await;
     tokio::spawn(group::exchange::run(group.clone()));
     // The notes for everyone are shared with the group (ADR 0043): the group
     // merges into the people's store, and a change here is pushed at once.
@@ -1340,7 +1351,8 @@ async fn main() -> Result<()> {
             .with_satellites(satellites_rx, dc_mac)
             .with_group(group.clone())
             .with_people(people.clone())
-            .with_baby_monitor(shared.baby_monitor.clone()),
+            .with_baby_monitor(shared.baby_monitor.clone())
+            .with_listener(listener.clone()),
     );
     let people_api = Arc::new(
         people_api::PeopleApi::new(people.clone())

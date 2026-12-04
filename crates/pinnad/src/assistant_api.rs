@@ -48,6 +48,7 @@ use crate::group::client::{Failed, To};
 use crate::group::model::same_mac;
 use crate::group::view::{CandidateState, GroupView};
 use crate::monitor::BabyMonitor;
+use crate::monitor::play::{self, Player};
 use crate::people::People;
 use crate::satellites::Seen;
 use crate::standalone::service::{
@@ -74,6 +75,8 @@ pub struct AssistantApi {
     people: Option<Arc<People>>,
     /// This satellite's baby monitor, which its dashboard turns off (ADR 0046).
     baby_monitor: Option<Arc<BabyMonitor>>,
+    /// The room this satellite plays for another member (ADR 0046).
+    listener: Option<Player>,
 }
 
 impl AssistantApi {
@@ -86,12 +89,19 @@ impl AssistantApi {
             group: None,
             people: None,
             baby_monitor: None,
+            listener: None,
         }
     }
 
     /// This satellite's baby monitor, for `TurnOffBabyMonitor` (ADR 0046).
     pub fn with_baby_monitor(mut self, monitor: Arc<BabyMonitor>) -> Self {
         self.baby_monitor = Some(monitor);
+        self
+    }
+
+    /// The room this satellite plays for another member (ADR 0046).
+    pub fn with_listener(mut self, listener: Player) -> Self {
+        self.listener = Some(listener);
         self
     }
 
@@ -976,9 +986,20 @@ impl AssistantService for AssistantApi {
     async fn play_baby_monitor(
         &self,
         _ctx: RequestContext,
-        _request: ServiceRequest<'_, PlayBabyMonitorRequest>,
+        request: ServiceRequest<'_, PlayBabyMonitorRequest>,
     ) -> ServiceResult<PlayBabyMonitorResponse> {
-        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+        let listener = self.listener.as_ref().ok_or_else(|| {
+            ConnectError::unimplemented("This satellite can't play a baby monitor.")
+        })?;
+        let mode = request
+            .mode
+            .as_known()
+            .and_then(play::from_proto)
+            .ok_or_else(|| {
+                ConnectError::invalid_argument("Choose what the member sends: on noise or always.")
+            })?;
+        listener.start(request.mac, mode).await.map_err(refused)?;
+        Response::ok(PlayBabyMonitorResponse::default())
     }
 
     async fn stop_playing_baby_monitor(
@@ -986,12 +1007,13 @@ impl AssistantService for AssistantApi {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, StopPlayingBabyMonitorRequest>,
     ) -> ServiceResult<StopPlayingBabyMonitorResponse> {
-        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+        let listener = self.listener.as_ref().ok_or_else(|| {
+            ConnectError::unimplemented("This satellite can't play a baby monitor.")
+        })?;
+        listener.stop().await;
+        Response::ok(StopPlayingBabyMonitorResponse::default())
     }
 }
-
-/// The baby monitor's calls are in the API before their handlers (ADR 0046).
-const BABY_MONITOR_NOT_BUILT: &str = "The baby monitor isn't built yet.";
 
 #[cfg(test)]
 mod tests {

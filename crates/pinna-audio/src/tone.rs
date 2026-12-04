@@ -212,6 +212,21 @@ pub fn baby_monitor_off() -> Pcm {
     )
 }
 
+/// The baby monitor's alarm: four pulses of one high tone, then a pause. One
+/// round, which the listener plays again every two minutes while the link to
+/// the room is lost (ADR 0046). The timer's alarms loop; this one doesn't.
+pub fn baby_monitor_alarm() -> Pcm {
+    let mut notes = Vec::new();
+    for pulse in 0..4 {
+        if pulse > 0 {
+            notes.push(Note { hz: 0.0, ms: 120 });
+        }
+        notes.push(Note { hz: 740.0, ms: 180 });
+    }
+    notes.push(Note { hz: 0.0, ms: 1000 });
+    render(&notes, 0.7)
+}
+
 /// Low falling two-note tone: something went wrong.
 pub fn error_tone() -> Pcm {
     render(
@@ -312,6 +327,10 @@ mod tests {
             3 * 220 + 600
         );
         assert_eq!(timer_alarm(AlarmSound::Chimes).duration().as_millis(), 1600);
+        assert_eq!(
+            baby_monitor_alarm().duration().as_millis(),
+            4 * 180 + 3 * 120 + 1000
+        );
         assert_eq!(timer_alarm(AlarmSound::Bell).duration().as_millis(), 2400);
     }
 

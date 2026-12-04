@@ -10,6 +10,10 @@ use crate::vad::Vad;
 /// VAD frame size (10 ms at 16 kHz), as in the wake word path.
 const FRAME_SAMPLES: usize = 160;
 const FRAME_MS: u64 = 10;
+/// Speech restarts the silence only after this many frames in a row (30 ms):
+/// a shorter burst, a click or a clatter, counts as silence. A syllable lasts
+/// 100 ms or more.
+const RESUME_FRAMES: u32 = 3;
 
 /// Times that shape one listen. The defaults are the limits in the standalone
 /// design (ADR 0017); a follow-up window only shortens `no_speech`.
@@ -76,6 +80,8 @@ pub struct Endpointer {
     elapsed_ms: u64,
     onset_ms: u64,
     silence_ms: u64,
+    /// Speech frames in a row since the last silent one.
+    run: u32,
     state: Endpoint,
 }
 
@@ -96,6 +102,7 @@ impl Endpointer {
             elapsed_ms: 0,
             onset_ms: 0,
             silence_ms: 0,
+            run: 0,
             state: Endpoint::Waiting,
         }
     }
@@ -147,6 +154,7 @@ impl Endpointer {
                     if self.onset_ms >= millis(self.cfg.onset) {
                         self.state = Endpoint::Speech;
                         self.silence_ms = 0;
+                        self.run = RESUME_FRAMES;
                     }
                 } else {
                     self.onset_ms = 0;
@@ -158,8 +166,17 @@ impl Endpointer {
             }
             Endpoint::Speech => {
                 if speech {
-                    self.silence_ms = 0;
+                    self.run = self.run.saturating_add(1);
+                    if self.run >= RESUME_FRAMES {
+                        self.silence_ms = 0;
+                    } else {
+                        // Part of the pause until it lasts, but the listen
+                        // doesn't end inside it: if it lasts, it is a word
+                        // that resumes.
+                        self.silence_ms += FRAME_MS;
+                    }
                 } else {
+                    self.run = 0;
                     self.silence_ms += FRAME_MS;
                     if self.silence_ms >= millis(self.cfg.silence) {
                         self.state = Endpoint::Ended;
@@ -292,6 +309,42 @@ mod tests {
         let (frames, state, _) = run(EndpointConfig::REQUEST, Some(seed), &amps);
         assert_eq!(state, Endpoint::Capped);
         assert_eq!(frames, 1500);
+    }
+
+    #[test]
+    fn a_short_burst_in_the_pause_does_not_restart_it() {
+        // 1.1 s of speech, then silence with a 20 ms click every 300 ms: it
+        // still ends 800 ms after the speech, as without the clicks.
+        let mut amps = vec![LOUD; 110];
+        for _ in 0..10 {
+            amps.extend(std::iter::repeat_n(QUIET, 28));
+            amps.extend([LOUD, LOUD]);
+        }
+        let (frames, state, _) = run(EndpointConfig::REQUEST, Some(SEED), &amps);
+        assert_eq!(state, Endpoint::Ended);
+        assert_eq!(frames, 190, "1.1 s speech + 0.8 s silence, clicks included");
+
+        // 30 ms of it is speech again, and restarts the pause.
+        let mut amps = vec![LOUD; 110];
+        amps.extend(std::iter::repeat_n(QUIET, 50));
+        amps.extend([LOUD; 3]);
+        amps.extend(std::iter::repeat_n(QUIET, 200));
+        let (frames, state, _) = run(EndpointConfig::REQUEST, Some(SEED), &amps);
+        assert_eq!(state, Endpoint::Ended);
+        assert_eq!(frames, 110 + 50 + 3 + 80);
+    }
+
+    #[test]
+    fn a_word_that_resumes_at_the_end_of_the_pause_is_not_cut() {
+        // The pause reaches 800 ms on the word's first frames: the listen
+        // waits to see whether they last, and they do.
+        let mut amps = vec![LOUD; 110];
+        amps.extend(std::iter::repeat_n(QUIET, 79));
+        amps.extend([LOUD; 50]);
+        amps.extend(std::iter::repeat_n(QUIET, 200));
+        let (frames, state, _) = run(EndpointConfig::REQUEST, Some(SEED), &amps);
+        assert_eq!(state, Endpoint::Ended);
+        assert_eq!(frames, 110 + 79 + 50 + 80);
     }
 
     #[test]

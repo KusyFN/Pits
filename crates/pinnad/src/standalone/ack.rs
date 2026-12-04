@@ -279,7 +279,7 @@ impl AckCache {
             files.current = Some(path);
             return Some(false);
         }
-        let made = match synthesise(tts.as_ref(), source.phrase()).await {
+        let made = match synthesise(tts.as_ref(), source.phrase(), MAX_BYTES).await {
             Ok(audio) => {
                 let keep = files.current.clone();
                 let (dir, target) = (self.dir.clone(), path.clone());
@@ -314,8 +314,9 @@ fn warn(why: &str) {
     tracing::warn!("{why}");
 }
 
-/// The phrase's audio, at most [`MAX_BYTES`].
-async fn synthesise(tts: &dyn Tts, phrase: &str) -> Result<Vec<u8>, String> {
+/// The phrase's audio, at most `max` bytes. Also records a reminder's words
+/// (ADR 0047), which must play when the voice service can't be reached.
+pub(crate) async fn synthesise(tts: &dyn Tts, phrase: &str, max: usize) -> Result<Vec<u8>, String> {
     let read = async {
         let audio = tts.speak(phrase).await.map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
@@ -323,8 +324,8 @@ async fn synthesise(tts: &dyn Tts, phrase: &str) -> Result<Vec<u8>, String> {
             AudioBody::Stream(mut body) => {
                 while let Some(chunk) = body.next().await {
                     let chunk = chunk.map_err(|_| "the audio broke off".to_owned())?;
-                    if chunk.len() > MAX_BYTES - bytes.len() {
-                        return Err(too_large());
+                    if chunk.len() > max - bytes.len() {
+                        return Err(too_large(max));
                     }
                     bytes.extend_from_slice(&chunk);
                 }
@@ -333,8 +334,8 @@ async fn synthesise(tts: &dyn Tts, phrase: &str) -> Result<Vec<u8>, String> {
                 bytes = tokio::fs::read(&path)
                     .await
                     .map_err(|e| format!("the audio can't be read: {e}"))?;
-                if bytes.len() > MAX_BYTES {
-                    return Err(too_large());
+                if bytes.len() > max {
+                    return Err(too_large(max));
                 }
             }
         }
@@ -353,8 +354,8 @@ async fn synthesise(tts: &dyn Tts, phrase: &str) -> Result<Vec<u8>, String> {
         })
 }
 
-fn too_large() -> String {
-    format!("the audio is larger than {} KiB", MAX_BYTES / 1024)
+fn too_large(max: usize) -> String {
+    format!("the audio is larger than {} KiB", max / 1024)
 }
 
 /// Write `audio` to `path`, then delete every other acknowledgment file in

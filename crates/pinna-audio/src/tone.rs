@@ -195,6 +195,23 @@ pub fn wake_chime(tone: WakeTone) -> Pcm {
     }
 }
 
+/// Two rising notes: the baby monitor turned on (ADR 0046). Higher and
+/// shorter than the error tone, so the two can't be confused.
+pub fn baby_monitor_on() -> Pcm {
+    render(
+        &[Note { hz: 523.0, ms: 120 }, Note { hz: 784.0, ms: 160 }],
+        0.4,
+    )
+}
+
+/// Two falling notes: the baby monitor turned off (ADR 0046).
+pub fn baby_monitor_off() -> Pcm {
+    render(
+        &[Note { hz: 784.0, ms: 120 }, Note { hz: 523.0, ms: 160 }],
+        0.4,
+    )
+}
+
 /// Low falling two-note tone: something went wrong.
 pub fn error_tone() -> Pcm {
     render(

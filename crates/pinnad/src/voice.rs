@@ -2869,6 +2869,36 @@ impl Brain {
         }
     }
 
+    /// Whether holding Action turns the baby monitor on or off here: in
+    /// standalone mode and in a group (ADR 0046), or while it is on, so it can
+    /// always be turned off where it was turned on. In Home Assistant mode the
+    /// long press stays Home Assistant's alone.
+    fn hold_toggles_baby_monitor(&self) -> bool {
+        let in_group = self.local.group_record().is_some_and(|id| !id.is_empty());
+        (self.mode() == Mode::Standalone && in_group) || self.shared.baby_monitor.is_on()
+    }
+
+    /// The long press, bound in one place so a later setting can choose
+    /// what it does (ADR 0046). The microphones must be on to turn it on; it
+    /// turns off with them off.
+    fn toggle_baby_monitor(&mut self) {
+        if !self.shared.baby_monitor.is_on() && self.muted() {
+            tracing::info!("Action button: the microphones are muted, the baby monitor stays off");
+            return self.error_feedback("The microphones are muted.");
+        }
+        let monitor = &self.shared.baby_monitor;
+        let pcm = if monitor.is_on() {
+            monitor.turn_off();
+            tracing::info!("baby monitor: turned off with the Action button");
+            tone::baby_monitor_off()
+        } else {
+            monitor.turn_on();
+            tracing::info!("baby monitor: turned on with the Action button");
+            tone::baby_monitor_on()
+        };
+        self.play_pcm(pcm, PlaybackKind::Cue);
+    }
+
     // --- Home Assistant entities ------------------------------------------------
 
     async fn event(&self, object_id: &str, event_type: &str) {

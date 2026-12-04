@@ -613,6 +613,95 @@ async fn a_confirmation_takes_the_action_press_for_itself() {
     d.expect(&[event("action", "press")]);
 }
 
+/// A device in standalone mode, in a group: where holding Action turns the
+/// baby monitor on and off (ADR 0046). Keep the sender: the group is live.
+fn in_a_group(d: &mut Device) -> watch::Sender<Arc<crate::standalone::AssistLive>> {
+    use crate::group::{Joined, Persisted, seal::Key};
+    use crate::standalone::AssistLive;
+    let group = Persisted {
+        on: true,
+        joined: Some(Joined {
+            id: "00112233445566778899aabbccddeeff".into(),
+            key: Key::new([9; 32]),
+            members: Vec::new(),
+        }),
+        ..Persisted::default()
+    };
+    let (live, live_rx) = watch::channel(Arc::new(AssistLive {
+        group,
+        ..AssistLive::empty()
+    }));
+    d.brain.local = local::Local::new(live_rx, Arc::new(local::NoopSpawner));
+    d.brain.settings.mode = Mode::Standalone;
+    live
+}
+
+/// The overlay the ring shows now, if any.
+fn overlay(d: &Device) -> Option<Effect> {
+    d.brain.leds.borrow().overlay.map(|(effect, _)| effect)
+}
+
+#[tokio::test]
+async fn a_hold_of_action_turns_the_baby_monitor_on_and_off_without_a_request() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let monitor = d.brain.shared.baby_monitor.clone();
+    for on in [true, false] {
+        d.brain
+            .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+            .await;
+        // Nothing started: no request, and no refusal of one.
+        assert_eq!(d.brain.phase, Phase::Idle);
+        assert_eq!(overlay(&d), None);
+        d.brain
+            .handle(Input::Button(ButtonEvent::LongPress(Button::Action)))
+            .await;
+        assert_eq!(monitor.is_on(), on);
+        d.brain
+            .handle(Input::Button(ButtonEvent::Release(Button::Action)))
+            .await;
+        assert_eq!(monitor.is_on(), on);
+        assert_eq!(d.brain.phase, Phase::Idle);
+        assert_eq!(overlay(&d), None);
+        // Home Assistant still hears both.
+        d.expect(&[event("action", "press"), event("action", "long_press")]);
+        // Far enough apart not to count as a double press.
+        d.brain.last_press.clear();
+    }
+}
+
+#[tokio::test]
+async fn in_a_group_a_tap_of_action_starts_its_request_at_the_release() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    assert_eq!(overlay(&d), None);
+    d.brain
+        .handle(Input::Button(ButtonEvent::Release(Button::Action)))
+        .await;
+    // The request was started: with no assistant set up, it is refused.
+    assert_eq!(overlay(&d), Some(Effect::Error));
+    assert!(!d.brain.shared.baby_monitor.is_on());
+}
+
+#[tokio::test]
+async fn in_home_assistant_mode_a_hold_of_action_only_tells_home_assistant() {
+    let mut d = Device::new();
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    while d.events.try_recv().is_ok() {}
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    // The request starts at the press, as before.
+    assert!(matches!(d.brain.phase, Phase::Starting(_)));
+    d.brain
+        .handle(Input::Button(ButtonEvent::LongPress(Button::Action)))
+        .await;
+    assert!(!d.brain.shared.baby_monitor.is_on());
+}
+
 #[tokio::test]
 async fn a_confirmation_nobody_presses_ends_on_its_own() {
     let mut d = Device::new();

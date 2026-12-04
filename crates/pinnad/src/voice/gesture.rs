@@ -26,7 +26,8 @@ impl Brain {
     /// is the gesture that waited before this press, if one did.
     pub(super) async fn action_free_press(&mut self, pending: Option<Pending>, now: Instant) {
         let double = self.settings.action(Gesture::DoublePress) != ButtonAction::Nothing;
-        let hold = self.settings.action(Gesture::Hold) != ButtonAction::Nothing;
+        let hold = self.settings.action(Gesture::Hold) != ButtonAction::Nothing
+            || self.hold_toggles_baby_monitor();
         if double
             && pending.is_some_and(|p| p.released && now.duration_since(p.since) < DOUBLE_PRESS)
         {
@@ -61,14 +62,23 @@ impl Brain {
     }
 
     /// Action has been down for 2 s. Without a Hold action the press still
-    /// waits for its release.
+    /// waits for its release. Where the hold turns the baby monitor on or
+    /// off (ADR 0046), it does that instead of the Hold action.
     pub(super) async fn action_held(&mut self) {
-        if self.settings.action(Gesture::Hold) == ButtonAction::Nothing {
+        let baby = self.hold_toggles_baby_monitor();
+        if !baby && self.settings.action(Gesture::Hold) == ButtonAction::Nothing {
             return;
         }
         if self.action_gesture.as_ref().is_some_and(|p| !p.released) {
             self.action_gesture = None;
-            self.run_gesture(Gesture::Hold).await;
+            if !baby {
+                return self.run_gesture(Gesture::Hold).await;
+            }
+            if !self.action_free() {
+                tracing::info!("Action Hold: the satellite got busy first");
+                return;
+            }
+            self.toggle_baby_monitor();
         }
     }
 

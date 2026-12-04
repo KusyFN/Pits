@@ -596,6 +596,10 @@ pub struct Mics {
     /// The lanes the stock firmware uses for speech, as a bit mask. The
     /// beamformer that points the ring at the talker listens to these.
     pub speech_mask: u8,
+    /// The fixed gain the baby monitor's tap applies to the processed
+    /// microphone stream in place of the AGC (ADR 0046). A placeholder until
+    /// measured on each board.
+    pub monitor_gain_db: f32,
 }
 
 impl Mics {
@@ -729,6 +733,8 @@ const MT8163_MICS: Mics = Mics {
     },
     // Rear-left, rear-right, front-right, front-left.
     speech_mask: (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4),
+    // Not measured (ADR 0046): a placeholder until measured on this board.
+    monitor_gain_db: 12.0,
 };
 
 const MT8163_RING: Ring = Ring {
@@ -872,6 +878,8 @@ const ECHO_DOT_5_MICS: Mics = Mics {
     loopback: &[Channel::Left, Channel::Right],
     geometry: MicGeometry::Points(&[(-1.72, -16.68), (10.35, 2.30), (-8.63, 14.38)]),
     speech_mask: 0b111,
+    // Not measured (ADR 0046): a placeholder until measured on this board.
+    monitor_gain_db: 12.0,
 };
 
 impl Board {

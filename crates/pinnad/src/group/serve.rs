@@ -10,6 +10,7 @@
 
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,6 +35,10 @@ pub const PORT: u16 = 6054;
 
 /// How long a caller has to finish its TLS handshake.
 const HANDSHAKE: Duration = Duration::from_secs(10);
+
+/// hyper's HTTP/1 buffer for a call, in bytes (ADR 0046): the most it holds
+/// for a listener that doesn't read.
+const WRITE_BUFFER: usize = 64 * 1024;
 
 /// The key a call's TLS handshake showed, set on each request the listener
 /// serves: the handlers compare it with the sender's entry (ADR 0041).
@@ -76,7 +81,33 @@ pub async fn serve(listener: TcpListener, app: axum::Router, tls: Arc<rustls::Se
     }
 }
 
+/// The kernel's send buffer for an accepted call, kept small on purpose
+/// (ADR 0046). A listener that stops reading then fills the baby monitor's
+/// queue, which reports how much audio it missed, and not the kernel's
+/// buffers, which would hold seconds of it. The kernel doubles the size given.
+fn small_send_buffer(tcp: &TcpStream) {
+    const BYTES: libc::c_int = 32 * 1024;
+    // SAFETY: the descriptor belongs to `tcp`, which is open for the call, and
+    // the kernel only reads the value, which lives as long as the call.
+    let set = unsafe {
+        libc::setsockopt(
+            tcp.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_SNDBUF,
+            std::ptr::from_ref(&BYTES).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if set != 0 {
+        tracing::debug!(
+            "satellite group: a call's send buffer: {}",
+            io::Error::last_os_error()
+        );
+    }
+}
+
 async fn connection(acceptor: TlsAcceptor, app: axum::Router, tcp: TcpStream, address: SocketAddr) {
+    small_send_buffer(&tcp);
     let tls = match timeout(HANDSHAKE, acceptor.accept(tcp)).await {
         Ok(Ok(tls)) => tls,
         Ok(Err(e)) => {
@@ -105,10 +136,12 @@ async fn connection(acceptor: TlsAcceptor, app: axum::Router, tcp: TcpStream, ad
         .layer(Extension(PeerKey(key)))
         .layer(Extension(PeerAddr(address)));
     let service = TowerToHyperService::new(service.into_service::<Incoming>());
-    if let Err(e) = Builder::new(TokioExecutor::new())
-        .serve_connection(TokioIo::new(tls), service)
-        .await
-    {
+    let mut builder = Builder::new(TokioExecutor::new());
+    // hyper's write buffer, about 400 KiB by default, is what a stalled
+    // listener fills before the stream waits (ADR 0046). A body is at most
+    // 64 KiB (peer.rs), so one whole body still fits without a wait.
+    builder.http1().max_buf_size(WRITE_BUFFER);
+    if let Err(e) = builder.serve_connection(TokioIo::new(tls), service).await {
         tracing::debug!("satellite group: the call from {address} ended: {e}");
     }
 }

@@ -19,6 +19,12 @@
 //! inside the caller's. It never passes a call on. A tool it won't run is a
 //! signed result with the reason, as for a message.
 //!
+//! `Monitor` plays this satellite's baby monitor to a member over a stream,
+//! and `MonitorOff` turns it off (ADR 0046). A stream ends when the monitor is
+//! off, pinnad stops, the member is removed, the group is switched off or the
+//! satellite leaves standalone mode. A member that doesn't read for the stall
+//! limit loses its place.
+//!
 //! With a dashboard password (ADR 0029), `Join` is accepted only inside the
 //! window the owner opens on this satellite, and `Call` and `Deliver` are
 //! refused from a member that has none, so nobody reaches a protected
@@ -32,10 +38,14 @@ use buffa::MessageField;
 use connectrpc::{
     ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
 };
+use futures::stream;
 use pinna_api::peer_delivery::Outcome;
+use pinna_api::peer_monitor_message::Event;
 use pinna_api::{
-    PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList,
-    PeerMessage, PeerNotes, PeerNotesDigest, PeerSender, PeerService, PeerToolCall, PeerToolResult,
+    BabyMonitorMode, PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse,
+    PeerMemberList, PeerMessage, PeerMonitorEnd, PeerMonitorEndReason, PeerMonitorHeartbeat,
+    PeerMonitorMessage, PeerMonitorRequest, PeerMonitorStarted, PeerNotes, PeerNotesDigest,
+    PeerSender, PeerService, PeerToolCall, PeerToolResult,
 };
 use pinna_mcp::ToolOutput;
 use serde_json::{Map, Value};
@@ -54,6 +64,8 @@ use super::serve::PeerKey;
 use super::tls::KeyHash;
 use crate::auth::{self, Auth};
 use crate::mcp::McpServer;
+use crate::monitor::BabyMonitor;
+use crate::monitor::tap::{self, Item, Refused, Subscriber};
 use crate::settings::Mode;
 use crate::standalone::service::Refusal;
 use crate::tools::{self, SATELLITE};
@@ -75,6 +87,22 @@ const JOIN_CLOSED: &str = "This satellite has a dashboard password. On its dashb
 const EMPTY: &str = "The message is empty.";
 const NOT_JSON: &str = "The call's arguments aren't JSON.";
 const NO_KEY_SHOWN: &str = "The call didn't show a TLS key.";
+const NO_BABY_MONITOR: &str = "This satellite can't play a baby monitor.";
+const BAD_MODE: &str = "The baby monitor's mode is neither On noise nor Always.";
+const BAD_NONCE: &str = "The stream's nonce isn't 16 bytes.";
+/// The refusal of a stream for a satellite that isn't in standalone mode.
+const HOME_ASSISTANT_MODE: &str =
+    "is in Home Assistant mode. A baby monitor needs standalone mode.";
+/// The nonce a stream's messages carry (ADR 0046).
+const NONCE_LEN: usize = 16;
+/// The rate of the audio: 16 kHz, mono.
+const SAMPLE_RATE: u32 = 16_000;
+/// Messages a stream holds for its member. Audio the member is too slow for
+/// is dropped in the baby monitor's queue, which reports it as a gap, so this
+/// stays small.
+const STREAM_CHANNEL: usize = 4;
+/// How often a stream says how the room is.
+const HEARTBEAT: Duration = Duration::from_secs(1);
 
 /// Requests and messages are a member list at most: far below the default
 /// 4 MiB, and `Join` is open to anyone on the LAN.
@@ -89,6 +117,9 @@ pub struct PeerApi {
     /// Where the owner allows a `Join` (ADR 0029). Without it, a satellite
     /// with a password accepts none.
     auth: Option<Arc<Auth>>,
+    /// This satellite's baby monitor (ADR 0046). Without it, both of its
+    /// calls are refused.
+    monitor: Option<Arc<BabyMonitor>>,
 }
 
 impl PeerApi {
@@ -98,7 +129,20 @@ impl PeerApi {
             brain: None,
             tools: None,
             auth: None,
+            monitor: None,
         }
+    }
+
+    /// Serve the baby monitor's calls from `monitor` (ADR 0046).
+    pub fn with_monitor(mut self, monitor: Arc<BabyMonitor>) -> Self {
+        self.monitor = Some(monitor);
+        self
+    }
+
+    fn baby_monitor(&self) -> Result<&Arc<BabyMonitor>, ConnectError> {
+        self.monitor
+            .as_ref()
+            .ok_or_else(|| ConnectError::unimplemented(NO_BABY_MONITOR))
     }
 
     /// Take the owner's say on a `Join` from `auth` (ADR 0029).
@@ -758,20 +802,263 @@ impl PeerService for PeerApi {
 
     async fn monitor(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, PeerEnvelope>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<ServiceStream<PeerEnvelope>> {
-        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, req): (_, PeerMonitorRequest) = self.open(Rpc::Monitor, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = sender_of(req.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, &sender, ctx.peer_addr(), key)
+            .await?;
+        let mode = match req.mode.as_known() {
+            Some(BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS) => tap::Mode::Always,
+            Some(BabyMonitorMode::BABY_MONITOR_MODE_ON_NOISE) => tap::Mode::OnNoise,
+            _ => return Err(ConnectError::invalid_argument(BAD_MODE)),
+        };
+        let nonce: [u8; NONCE_LEN] = req
+            .nonce
+            .as_slice()
+            .try_into()
+            .map_err(|_| ConnectError::invalid_argument(BAD_NONCE))?;
+        let monitor = self.baby_monitor()?.clone();
+        let name = self.group.own_name();
+        if let Some(why) = self.password_refusal(&sender) {
+            return Err(ConnectError::failed_precondition(why));
+        }
+        if self.group.status().mode != Mode::Standalone {
+            return Err(ConnectError::failed_precondition(format!(
+                "{name} {HOME_ASSISTANT_MODE}"
+            )));
+        }
+        let subscriber = match monitor.tap.subscribe(mode) {
+            Ok(subscriber) => subscriber,
+            Err(Refused::NotArmed) => {
+                return Err(ConnectError::failed_precondition(format!(
+                    "The baby monitor on {name} is off. Hold Action on it for 2 seconds."
+                )));
+            }
+            Err(Refused::Full) => {
+                return Err(ConnectError::failed_precondition(format!(
+                    "{} satellites play {name} already.",
+                    tap::MAX_LISTENERS
+                )));
+            }
+        };
+        let play = Play {
+            group: self.group.clone(),
+            from: name_in(&joined, &caller),
+            joined,
+            caller,
+            nonce: nonce.to_vec(),
+            stall: self.group.limits().stall,
+        };
+        let (tx, rx) = mpsc::channel(STREAM_CHANNEL);
+        tokio::spawn(play.run(monitor, subscriber, tx));
+        Response::ok(Box::pin(stream::unfold(rx, |mut rx| async move {
+            rx.recv()
+                .await
+                .map(|message| (Ok::<_, ConnectError>(message), rx))
+        })))
     }
 
     async fn monitor_off(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, PeerEnvelope>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<PeerEnvelope> {
-        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, hello): (_, PeerHello) = self.open(Rpc::MonitorOff, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = sender_of(hello.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, &sender, ctx.peer_addr(), key)
+            .await?;
+        if let Some(why) = self.password_refusal(&sender) {
+            return Err(ConnectError::failed_precondition(why));
+        }
+        let monitor = self.baby_monitor()?;
+        let from = name_in(&joined, &caller);
+        if monitor.turn_off() {
+            tracing::info!("baby monitor: {from} turned this satellite's baby monitor off");
+        } else {
+            tracing::info!("baby monitor: {from} asked to turn off a baby monitor that is off");
+        }
+        let answer = PeerHello {
+            sender: MessageField::some(self.group.sender()),
+            ..Default::default()
+        };
+        Response::ok(self.answer(&joined, Rpc::MonitorOff, &answer))
     }
 }
 
-/// The baby monitor's calls are in the API before their handlers (ADR 0046).
-const BABY_MONITOR_NOT_BUILT: &str = "The baby monitor isn't built yet.";
+/// One stream that plays this satellite's room to a member (ADR 0046).
+struct Play {
+    group: Arc<Group>,
+    joined: Joined,
+    /// The member that plays the room, by MAC.
+    caller: String,
+    /// The member's name in the group's list, for the log.
+    from: String,
+    /// The request's nonce, which every message carries.
+    nonce: Vec<u8>,
+    /// How long the member may take to read one message.
+    stall: Duration,
+}
+
+impl Play {
+    /// Runs the stream until it ends, sending `ended` when it can. The member
+    /// is listed as playing the room while this runs (`played_by`), and the
+    /// subscriber drops when it returns, which frees its place.
+    async fn run(
+        self,
+        monitor: Arc<BabyMonitor>,
+        mut subscriber: Subscriber,
+        tx: mpsc::Sender<PeerEnvelope>,
+    ) {
+        let _playing = monitor.played_by(self.from.clone());
+        let started = Instant::now();
+        let mut seq = 0u64;
+        let mut dropped = 0u64;
+        let first = Event::Started(Box::new(PeerMonitorStarted {
+            sample_rate: SAMPLE_RATE,
+            ..Default::default()
+        }));
+        if !self.send(&tx, &mut seq, first).await {
+            return;
+        }
+        let mut stopping = monitor.stopping_watch();
+        let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + HEARTBEAT, HEARTBEAT);
+        // Err is the reason the stream ends with; Ok is the next message.
+        let ended = loop {
+            let next = tokio::select! {
+                _ = stopping.wait_for(|stop| *stop) => {
+                    Err(PeerMonitorEndReason::PEER_MONITOR_END_REASON_RESTARTING)
+                }
+                item = subscriber.recv() => match item {
+                    None => Err(PeerMonitorEndReason::PEER_MONITOR_END_REASON_TURNED_OFF),
+                    Some(Item::Audio(chunk)) => Ok(Event::Audio(pcm_bytes(&chunk))),
+                    Some(Item::Gap { chunks }) => {
+                        dropped += u64::from(chunks);
+                        Ok(Event::Gap(chunks))
+                    }
+                },
+                _ = beat.tick() => match self.ending() {
+                    Some(reason) => Err(reason),
+                    None => {
+                        let now = Instant::now();
+                        Ok(Event::Heartbeat(Box::new(PeerMonitorHeartbeat {
+                            muted: monitor.tap.muted(now),
+                            capture_ok: monitor.tap.capture_ok(now),
+                            ..Default::default()
+                        })))
+                    }
+                },
+            };
+            match next {
+                Ok(event) => {
+                    if !self.send(&tx, &mut seq, event).await {
+                        break None;
+                    }
+                }
+                Err(reason) => break Some(reason),
+            }
+        };
+        if let Some(reason) = ended {
+            self.send(
+                &tx,
+                &mut seq,
+                Event::Ended(Box::new(PeerMonitorEnd {
+                    reason: reason.into(),
+                    ..Default::default()
+                })),
+            )
+            .await;
+        }
+        tracing::info!(
+            "baby monitor: {} played this satellite's room for {}s, {dropped} chunks dropped, ended: {}",
+            self.from,
+            started.elapsed().as_secs(),
+            ended.map_or("the member stopped reading", reason_name),
+        );
+    }
+
+    /// Why the stream has to end, as a heartbeat finds it: the group is off
+    /// here, this satellite left standalone mode, or the member was removed.
+    fn ending(&self) -> Option<PeerMonitorEndReason> {
+        let saved = self.group.service().group();
+        if !saved.on {
+            return Some(PeerMonitorEndReason::PEER_MONITOR_END_REASON_GROUP_OFF);
+        }
+        if self.group.status().mode != Mode::Standalone {
+            return Some(PeerMonitorEndReason::PEER_MONITOR_END_REASON_MODE);
+        }
+        match saved.joined {
+            Some(joined) if is_member(&joined, &self.caller) => None,
+            Some(_) => Some(PeerMonitorEndReason::PEER_MONITOR_END_REASON_REMOVED),
+            None => Some(PeerMonitorEndReason::PEER_MONITOR_END_REASON_GROUP_OFF),
+        }
+    }
+
+    /// Seals `event` as the stream's next message and hands it to the
+    /// member. False once the member is gone, or hasn't taken the message
+    /// within the stall limit: the stream stops then, and frees its place.
+    async fn send(&self, tx: &mpsc::Sender<PeerEnvelope>, seq: &mut u64, event: Event) -> bool {
+        let body = PeerMonitorMessage {
+            sender: MessageField::some(self.group.sender()),
+            nonce: self.nonce.clone(),
+            seq: *seq,
+            event: Some(event),
+            ..Default::default()
+        };
+        *seq += 1;
+        let sealed = envelope::seal(
+            &self.joined,
+            self.group.own_mac(),
+            Rpc::Monitor.answer(),
+            &body,
+        );
+        match tokio::time::timeout(self.stall, tx.send(sealed)).await {
+            Ok(Ok(())) => true,
+            Ok(Err(_)) => false,
+            Err(_) => {
+                tracing::info!(
+                    "baby monitor: {} didn't read a message for {}s",
+                    self.from,
+                    self.stall.as_secs()
+                );
+                false
+            }
+        }
+    }
+}
+
+/// The reason a stream ended with, for the log.
+fn reason_name(reason: PeerMonitorEndReason) -> &'static str {
+    match reason {
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_TURNED_OFF => "turned off",
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_RESTARTING => "pinnad restarts",
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_REMOVED => "the member was removed",
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_GROUP_OFF => "satellite group is off",
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_MODE => "standalone mode ended",
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_UNSPECIFIED => "unspecified",
+    }
+}
+
+/// The audio as a stream carries it: signed 16-bit little-endian samples.
+fn pcm_bytes(chunk: &[i16]) -> Vec<u8> {
+    chunk.iter().flat_map(|s| s.to_le_bytes()).collect()
+}

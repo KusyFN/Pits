@@ -27,6 +27,7 @@ use super::notes::{NotesStore, Shared};
 use super::persisted::Joined;
 use super::tls::{Identity, KeyHash};
 use super::view::CandidateState;
+use crate::monitor::BabyMonitor;
 use crate::satellites::{Found, Seen, mac_digits};
 use crate::settings::Mode;
 use crate::standalone::service::group::{
@@ -73,6 +74,10 @@ pub struct Limits {
     /// limit: the call-back for a caller it doesn't list counts too. `/mcp`
     /// has no limit of its own.
     pub run: Duration,
+    /// How long a baby monitor's stream waits for a listener to take one
+    /// message (ADR 0046). A listener that doesn't read for this long loses
+    /// its place.
+    pub stall: Duration,
 }
 
 impl Default for Limits {
@@ -83,6 +88,7 @@ impl Default for Limits {
             exchange: Duration::from_secs(5),
             deliver: Duration::from_secs(2),
             run: Duration::from_secs(7),
+            stall: Duration::from_secs(10),
         }
     }
 }
@@ -102,6 +108,9 @@ pub struct Peer {
     /// Whether it has *Share notes in the group* on, from its last signed
     /// call or answer (ADR 0043). Off until one says otherwise.
     pub share_notes: bool,
+    /// Whether its baby monitor is on (ADR 0046), from its last signed call
+    /// or answer. Off until one says otherwise.
+    pub baby_monitor: bool,
     /// When it last answered the search, a call, or called.
     pub last_seen: Option<SystemTime>,
     /// Searches in a row that listed it outside this group while it refused
@@ -155,6 +164,9 @@ pub struct Group {
     /// The notes for everyone (ADR 0043). Set once, before the group runs;
     /// `None` until then, and the group takes no notes.
     notes: OnceLock<Arc<dyn NotesStore>>,
+    /// This satellite's baby monitor (ADR 0046), set once like the notes:
+    /// its facts are in every signed call, and `None` until then.
+    baby_monitor: OnceLock<Arc<BabyMonitor>>,
 }
 
 impl Group {
@@ -179,6 +191,7 @@ impl Group {
             peers: Mutex::new(HashMap::new()),
             change: Mutex::new(None),
             notes: OnceLock::new(),
+            baby_monitor: OnceLock::new(),
         }
     }
 
@@ -196,6 +209,18 @@ impl Group {
     /// The store of the notes for everyone, once one is set.
     pub fn notes(&self) -> Option<Arc<dyn NotesStore>> {
         self.notes.get().cloned()
+    }
+
+    /// Sets this satellite's baby monitor (ADR 0046), once.
+    pub fn set_baby_monitor(&self, monitor: Arc<BabyMonitor>) {
+        if self.baby_monitor.set(monitor).is_err() {
+            tracing::warn!("satellite group: the baby monitor was set already");
+        }
+    }
+
+    /// This satellite's baby monitor, once one is set.
+    pub fn baby_monitor(&self) -> Option<Arc<BabyMonitor>> {
+        self.baby_monitor.get().cloned()
     }
 
     /// Whether this satellite is in a group and shares the notes for everyone
@@ -248,6 +273,7 @@ impl Group {
             has_password: crate::auth::has_password(&self.service.dashboard()),
             answer_once: self.service.group().answer_once,
             share_notes: self.service.group().share_notes,
+            baby_monitor: self.baby_monitor().is_some_and(|m| m.is_on()),
             ..Default::default()
         }
     }
@@ -294,6 +320,7 @@ impl Group {
             peer.has_password = Some(sender.has_password);
             peer.answer_once = sender.answer_once;
             peer.share_notes = sender.share_notes;
+            peer.baby_monitor = sender.baby_monitor;
             peer.last_seen = Some(SystemTime::now());
             peer.failure_logged = false;
             // Signed with the key: it is in this group.
@@ -617,6 +644,42 @@ impl Group {
         Ok(())
     }
 
+    /// Turn off the baby monitor of the member `peer_mac` at `to`. Its signed
+    /// answer is its own facts, which say it is off (ADR 0046).
+    pub async fn monitor_off(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        deadline: Duration,
+    ) -> Result<(), Failed> {
+        let hello = PeerHello {
+            sender: MessageField::some(self.sender()),
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        let (answer, _): (PeerHello, _) = self
+            .client
+            .signed(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                Rpc::MonitorOff,
+                group,
+                &self.own_mac,
+                peer_mac,
+                &hello,
+                deadline,
+            )
+            .await?;
+        self.heard(
+            peer_mac,
+            answer.sender.as_option().unwrap_or(&PeerSender::default()),
+            None,
+        );
+        Ok(())
+    }
+
     /// Hand `text` to the member `peer_mac` at `to`, to say. Its signed
     /// answer says whether it plays now, is held or is refused.
     pub async fn deliver(
@@ -772,6 +835,55 @@ impl Group {
         let this = self.clone();
         tokio::spawn(async move {
             this.push_notes(&joined, &macs, &changes).await;
+        });
+    }
+
+    /// Tells the members whenever this satellite's baby monitor turns on or
+    /// off, whatever turned it, so their view of it is right before the next
+    /// minute's exchange (ADR 0046). Started once, with the monitor.
+    pub fn watch_baby_monitor(self: &Arc<Self>) {
+        let Some(monitor) = self.baby_monitor() else {
+            return;
+        };
+        let this = self.clone();
+        tokio::spawn(async move {
+            let mut changes = monitor.watch();
+            let mut on = changes.borrow_and_update().on_since.is_some();
+            while changes.changed().await.is_ok() {
+                let now = changes.borrow_and_update().on_since.is_some();
+                if now != on {
+                    on = now;
+                    this.tell_baby_monitor();
+                }
+            }
+        });
+    }
+
+    /// Each other listed member gets a `GetGroup`, whose signed call carries
+    /// this satellite's facts; its answer is dropped. It doesn't wait: a
+    /// member that misses it learns the facts at its next exchange.
+    fn tell_baby_monitor(self: &Arc<Self>) {
+        let Some(joined) = self.service.group().joined else {
+            return;
+        };
+        let macs: Vec<String> = others(&joined, &self.own_mac).collect();
+        let this = self.clone();
+        tokio::spawn(async move {
+            let seen = this.seen();
+            join_all(macs.iter().map(|mac| async {
+                let Some(found) = seen.by_mac(mac) else {
+                    return;
+                };
+                let expect = Self::key_of(&joined, mac);
+                let limit = this.limits.exchange;
+                if let Err(e) = this
+                    .get_group(&To::heard(found), &joined, mac, expect, limit)
+                    .await
+                {
+                    this.failed(mac, &found.friendly_name, "telling", &e);
+                }
+            }))
+            .await;
         });
     }
 

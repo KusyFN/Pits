@@ -100,6 +100,8 @@ struct State {
     detector: NoiseDetector,
     /// When the last frame arrived, muted or not.
     last_frame: Option<Instant>,
+    /// Whether that frame was one mute dropped.
+    last_muted: bool,
 }
 
 impl State {
@@ -116,6 +118,9 @@ pub struct Tap {
     /// The fixed gain, linear: the board's `monitor_gain_db` (ADR 0046).
     gain: f32,
     armed: AtomicBool,
+    /// Audio left the room with the last chunk: an `Always` listener is
+    /// queued, or an `OnNoise` one while the room is noisy. Set per chunk.
+    sending: AtomicBool,
     state: Mutex<State>,
     /// Lock order: `state`, then `listeners`, then a queue's state.
     listeners: Arc<Mutex<Vec<Arc<Queue>>>>,
@@ -126,6 +131,7 @@ impl Tap {
         Tap {
             gain: 10f32.powf(gain_db / 20.0),
             armed: AtomicBool::new(false),
+            sending: AtomicBool::new(false),
             state: Mutex::new(State::default()),
             listeners: Arc::default(),
         }
@@ -140,9 +146,11 @@ impl Tap {
     pub fn disarm(&self) {
         let mut st = self.state.lock().unwrap();
         self.armed.store(false, Ordering::Relaxed);
+        self.sending.store(false, Ordering::Relaxed);
         // The owner's Sensitivity outlasts the room.
         st.clear();
         st.last_frame = None;
+        st.last_muted = false;
         for q in self.listeners.lock().unwrap().drain(..) {
             let mut qs = q.state.lock().unwrap();
             qs.closed = true;
@@ -173,6 +181,21 @@ impl Tap {
             .unwrap()
             .last_frame
             .is_some_and(|t| now.saturating_duration_since(t) <= ALIVE)
+    }
+
+    /// Whether the last frame, within the last second, was one mute dropped.
+    /// The heartbeat says so, so a listener can tell mute from a dead room.
+    pub fn muted(&self, now: Instant) -> bool {
+        let st = self.state.lock().unwrap();
+        st.last_muted
+            && st
+                .last_frame
+                .is_some_and(|t| now.saturating_duration_since(t) <= ALIVE)
+    }
+
+    /// Whether audio leaves the room now, as of the last chunk.
+    pub fn sending(&self) -> bool {
+        self.sending.load(Ordering::Relaxed)
     }
 
     /// Whether the room is noisy now.
@@ -217,6 +240,7 @@ impl Tap {
             return;
         }
         st.last_frame = Some(now);
+        st.last_muted = false;
         st.partial
             .extend(before_gain.iter().map(|&s| gained(s, self.gain)));
         st.frames += 1;
@@ -234,6 +258,10 @@ impl Tap {
             return;
         }
         st.last_frame = Some(now);
+        st.last_muted = true;
+        // Nothing from before the mute may leave the room, so not even the
+        // chunk the listeners last got.
+        self.sending.store(false, Ordering::Relaxed);
         st.clear();
     }
 
@@ -242,11 +270,16 @@ impl Tap {
     fn complete(&self, st: &mut State, chunk: Vec<i16>) {
         let verdict = st.detector.push(pinna_audio::agc::mean_square(&chunk));
         let listeners = self.listeners.lock().unwrap();
+        let mut sending = false;
         for q in listeners.iter() {
             let mut qs = q.state.lock().unwrap();
             match q.mode {
-                Mode::Always => offer(&mut qs, chunk.clone()),
+                Mode::Always => {
+                    sending = true;
+                    offer(&mut qs, chunk.clone());
+                }
                 Mode::OnNoise if verdict.noisy => {
+                    sending = true;
                     if !qs.live {
                         for old in &st.preroll {
                             offer(&mut qs, old.clone());
@@ -260,6 +293,7 @@ impl Tap {
             q.ready.notify_one();
         }
         drop(listeners);
+        self.sending.store(sending, Ordering::Relaxed);
         st.preroll.push_back(chunk);
         if st.preroll.len() > PREROLL_CHUNKS {
             st.preroll.pop_front();
@@ -527,6 +561,50 @@ mod tests {
         tap.muted_frame_at(t1);
         assert!(tap.capture_ok(t1 + Duration::from_millis(500)));
         assert!(!tap.capture_ok(t1 + Duration::from_millis(1500)));
+    }
+
+    #[test]
+    fn muted_follows_the_last_frame_for_a_second() {
+        let tap = armed(0.0);
+        let t0 = Instant::now();
+        assert!(!tap.muted(t0));
+        tap.muted_frame_at(t0);
+        assert!(tap.muted(t0 + Duration::from_millis(500)));
+        assert!(!tap.muted(t0 + Duration::from_millis(1500)));
+        // A frame that isn't muted ends the mute at once.
+        let t1 = t0 + Duration::from_secs(2);
+        tap.muted_frame_at(t1);
+        tap.frame_at(&frame(QUIET), t1 + Duration::from_millis(10));
+        assert!(!tap.muted(t1 + Duration::from_millis(20)));
+    }
+
+    #[tokio::test]
+    async fn sending_follows_the_listeners_and_the_noise() {
+        let tap = armed(0.0);
+        assert!(!tap.sending());
+        // An `Always` listener: audio leaves with every chunk.
+        let always = tap.subscribe(Mode::Always).unwrap();
+        chunk(&tap, QUIET);
+        assert!(tap.sending());
+        drop(always);
+        // The listener leaves: the next chunk says so.
+        chunk(&tap, QUIET);
+        assert!(!tap.sending());
+        // An `OnNoise` listener sends only while the room is noisy.
+        let _on_noise = tap.subscribe(Mode::OnNoise).unwrap();
+        chunk(&tap, QUIET);
+        assert!(!tap.sending());
+        for _ in 0..3 {
+            chunk(&tap, LOUD);
+        }
+        assert!(tap.sending());
+        // Mute stops it at once, and disarm too.
+        tap.muted_frame();
+        assert!(!tap.sending());
+        chunk(&tap, LOUD);
+        assert!(!tap.sending());
+        tap.disarm();
+        assert!(!tap.sending());
     }
 
     #[test]

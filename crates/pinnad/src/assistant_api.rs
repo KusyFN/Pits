@@ -44,7 +44,10 @@ use pinna_mcp::{CredentialKind, McpCredential};
 
 use crate::checks;
 use crate::group::Group;
+use crate::group::client::{Failed, To};
+use crate::group::model::same_mac;
 use crate::group::view::{CandidateState, GroupView};
+use crate::monitor::BabyMonitor;
 use crate::people::People;
 use crate::satellites::Seen;
 use crate::standalone::service::{
@@ -69,6 +72,8 @@ pub struct AssistantApi {
     group: Option<Arc<Group>>,
     /// The people a calendar can belong to (ADR 0044).
     people: Option<Arc<People>>,
+    /// This satellite's baby monitor, which its dashboard turns off (ADR 0046).
+    baby_monitor: Option<Arc<BabyMonitor>>,
 }
 
 impl AssistantApi {
@@ -80,7 +85,14 @@ impl AssistantApi {
             own_mac: String::new(),
             group: None,
             people: None,
+            baby_monitor: None,
         }
+    }
+
+    /// This satellite's baby monitor, for `TurnOffBabyMonitor` (ADR 0046).
+    pub fn with_baby_monitor(mut self, monitor: Arc<BabyMonitor>) -> Self {
+        self.baby_monitor = Some(monitor);
+        self
     }
 
     /// The people a calendar can be linked to (ADR 0044).
@@ -342,6 +354,7 @@ fn render_group(v: GroupView, group: Option<&Group>) -> SatelliteGroupView {
                     has_password: peer.has_password,
                     // Heard from the same signed call or answer as the mode.
                     shares_notes: peer.mode.map(|_| peer.share_notes),
+                    baby_monitor: peer.mode.map(|_| peer.baby_monitor),
                     last_seen_unix_ms: peer.last_seen.map_or(0, unix_ms),
                     mac: m.mac,
                     name: m.name,
@@ -911,9 +924,53 @@ impl AssistantService for AssistantApi {
     async fn turn_off_baby_monitor(
         &self,
         _ctx: RequestContext,
-        _request: ServiceRequest<'_, TurnOffBabyMonitorRequest>,
+        request: ServiceRequest<'_, TurnOffBabyMonitorRequest>,
     ) -> ServiceResult<TurnOffBabyMonitorResponse> {
-        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+        if request.mac.is_empty() {
+            let monitor = self.baby_monitor.as_ref().ok_or_else(|| {
+                ConnectError::unimplemented("This satellite can't play a baby monitor.")
+            })?;
+            if monitor.turn_off() {
+                tracing::info!("baby monitor: turned off from this satellite's dashboard");
+            }
+            return Response::ok(TurnOffBabyMonitorResponse::default());
+        }
+        let group = self.group()?;
+        let joined =
+            group.service().group().joined.ok_or_else(|| {
+                ConnectError::failed_precondition("This satellite isn't in a group.")
+            })?;
+        let Some((member, _)) = group
+            .other_members()
+            .into_iter()
+            .find(|(m, _)| same_mac(&m.mac, request.mac))
+        else {
+            return Err(ConnectError::failed_precondition(format!(
+                "{} isn't a member of this group.",
+                request.mac
+            )));
+        };
+        let seen = group.seen();
+        let Some(found) = seen
+            .by_mac(&member.mac)
+            .filter(|f| !f.ipv4.is_empty() || !f.ipv6.is_empty())
+        else {
+            return Err(ConnectError::unavailable(format!(
+                "The search doesn't list {}, so it can't be reached. Check that it is on and on \
+                 the same network, then try again.",
+                member.name
+            )));
+        };
+        group
+            .monitor_off(&To::heard(found), &joined, &member.mac, group.limits().call)
+            .await
+            .map_err(|failed| match failed {
+                Failed::Refused(e) => {
+                    ConnectError::failed_precondition(e.message.unwrap_or_default())
+                }
+                other => ConnectError::unavailable(format!("{}: {other}", member.name)),
+            })?;
+        Response::ok(TurnOffBabyMonitorResponse::default())
     }
 
     async fn play_baby_monitor(

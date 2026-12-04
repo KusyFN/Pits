@@ -480,13 +480,13 @@ async fn capture_loop(
             }
             levels.reset();
             if shared.baby_monitor.tap.armed() {
-                shared.baby_monitor.tap.muted_frame();
+                shared.baby_monitor.muted_frame();
             }
             continue;
         }
         // The baby monitor hears the frame before the AGC (ADR 0046).
         if shared.baby_monitor.tap.armed() {
-            shared.baby_monitor.tap.frame(&frame);
+            shared.baby_monitor.frame(&frame);
         }
         let pre_gain = pinna_audio::agc::mean_square(&frame);
         // The recording hears the frame before and after the gain (ADR 0030).
@@ -1220,6 +1220,8 @@ async fn main() -> Result<()> {
         satellites_rx.clone(),
         group::Limits::default(),
     ));
+    group.set_baby_monitor(shared.baby_monitor.clone());
+    group.watch_baby_monitor();
     tokio::spawn(group::exchange::run(group.clone()));
     // The notes for everyone are shared with the group (ADR 0043): the group
     // merges into the people's store, and a change here is pushed at once.
@@ -1337,7 +1339,8 @@ async fn main() -> Result<()> {
         assistant_api::AssistantApi::new(assistant.clone(), in_tx.clone())
             .with_satellites(satellites_rx, dc_mac)
             .with_group(group.clone())
-            .with_people(people.clone()),
+            .with_people(people.clone())
+            .with_baby_monitor(shared.baby_monitor.clone()),
     );
     let people_api = Arc::new(
         people_api::PeopleApi::new(people.clone())
@@ -1366,7 +1369,8 @@ async fn main() -> Result<()> {
         group::peer::PeerApi::new(group.clone())
             .with_auth(auth.clone())
             .with_brain(in_tx.clone())
-            .with_tools(mcp_server.clone()),
+            .with_tools(mcp_server.clone())
+            .with_monitor(shared.baby_monitor.clone()),
     );
     // The satellite group's calls are served on their own TLS port while the
     // switch is on (ADR 0041).
@@ -1408,6 +1412,7 @@ async fn main() -> Result<()> {
         people.clone(),
         shared.speaker.clone(),
     );
+    let monitor = shared.baby_monitor.clone();
     let brain = Brain::new_with_local(
         esp,
         speaker,
@@ -1440,9 +1445,36 @@ async fn main() -> Result<()> {
         },
     )
     .with_arbitration(claims);
-    tokio::select! {
-        _ = brain.run(in_rx) => {}
-        _ = tokio::signal::ctrl_c() => tracing::info!("shutting down"),
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .context("listening for SIGTERM")?;
+    // systemd stops pinnad with SIGTERM. Both signals end the baby monitor's
+    // streams as restarting, which the listeners must hear, before pinnad exits.
+    let terminated = tokio::select! {
+        _ = brain.run(in_rx) => return Ok(()),
+        _ = tokio::signal::ctrl_c() => {
+            tracing::info!("shutting down");
+            false
+        }
+        _ = terminate.recv() => {
+            tracing::info!("shutting down");
+            true
+        }
+    };
+    monitor.stopping();
+    // Only a stream that plays the room has an `ended` to send.
+    if !monitor.snapshot().played_by.is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    if terminated {
+        // Before the handler, SIGTERM ended pinnad by its default action, and
+        // systemd counts that as the stop it asked for. Restoring the default
+        // and raising the signal again keeps that exit for systemd.
+        // SAFETY: signal and raise take no pointers; SIG_DFL is the kernel's
+        // own default disposition.
+        unsafe {
+            libc::signal(libc::SIGTERM, libc::SIG_DFL);
+            libc::raise(libc::SIGTERM);
+        }
     }
     Ok(())
 }

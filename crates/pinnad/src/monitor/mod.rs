@@ -74,6 +74,8 @@ pub struct BabyMonitor {
     /// Turning on and off, one at a time, so `on_since` and the tap agree.
     switch: Mutex<()>,
     next_listener: AtomicU64,
+    /// Set once pinnad stops (`stopping`), for every stream that plays the room.
+    stop: watch::Sender<bool>,
 }
 
 impl BabyMonitor {
@@ -84,7 +86,32 @@ impl BabyMonitor {
             state: watch::Sender::new(Snapshot::default()),
             switch: Mutex::new(()),
             next_listener: AtomicU64::new(0),
+            stop: watch::Sender::new(false),
         }
+    }
+
+    /// A frame before the gain, as `capture_loop` gets it. Updates whether
+    /// audio leaves the room.
+    pub fn frame(&self, before_gain: &[i16]) {
+        self.tap.frame(before_gain);
+        self.set_sending(self.tap.sending());
+    }
+
+    /// A frame that mute dropped. No audio leaves the room while muted.
+    pub fn muted_frame(&self) {
+        self.tap.muted_frame();
+        self.set_sending(false);
+    }
+
+    /// pinnad is stopping: every stream that plays this room ends as
+    /// restarting, while it still can (ADR 0046).
+    pub fn stopping(&self) {
+        self.stop.send_replace(true);
+    }
+
+    /// Fires once `stopping` has run, or at once if it ran before.
+    pub fn stopping_watch(&self) -> watch::Receiver<bool> {
+        self.stop.subscribe()
     }
 
     /// Whether this satellite's baby monitor is on.
@@ -142,8 +169,10 @@ impl BabyMonitor {
         }
     }
 
-    /// Whether audio leaves the room now.
+    /// Whether audio leaves the room now. Never while the room is off: a
+    /// frame that was read before `turn_off` may land after it.
     pub fn set_sending(&self, sending: bool) {
+        let sending = sending && self.tap.armed();
         self.state.send_if_modified(|s| {
             let changed = s.sending != sending;
             s.sending = sending;
@@ -225,6 +254,8 @@ pub fn render(s: &Snapshot) -> pinna_api::BabyMonitor {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     #[test]
@@ -240,6 +271,44 @@ mod tests {
         let s = m.snapshot();
         assert!(!m.is_on() && s.on_since.is_none() && !s.sending);
     }
+
+    #[test]
+    fn audio_leaves_the_room_only_while_a_listener_takes_it() {
+        let m = BabyMonitor::default();
+        m.turn_on();
+        // No listener: nothing leaves, however loud.
+        for _ in 0..5 {
+            m.frame(&[2000; 320]);
+        }
+        assert!(!m.snapshot().sending);
+        let _always = m.tap.subscribe(Mode::Always).unwrap();
+        for _ in 0..5 {
+            m.frame(&[QUIET_FRAME; 320]);
+        }
+        assert!(m.snapshot().sending);
+        // Mute: nothing leaves, and the heartbeat says so.
+        m.muted_frame();
+        assert!(!m.snapshot().sending);
+        assert!(m.tap.muted(Instant::now()));
+        // A room that is off sends nothing.
+        m.turn_off();
+        assert!(!m.snapshot().sending);
+        m.set_sending(true);
+        assert!(!m.snapshot().sending);
+    }
+
+    #[tokio::test]
+    async fn stopping_is_seen_by_a_watcher_that_starts_later() {
+        let m = BabyMonitor::default();
+        let mut watch = m.stopping_watch();
+        m.stopping();
+        watch.changed().await.unwrap();
+        assert!(*watch.borrow());
+        assert!(*m.stopping_watch().borrow());
+    }
+
+    /// Quiet, below the noise floor's minimum.
+    const QUIET_FRAME: i16 = 10;
 
     #[test]
     fn a_member_plays_the_room_until_its_guard_drops() {

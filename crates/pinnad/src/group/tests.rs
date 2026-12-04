@@ -14,11 +14,13 @@ use connectrpc::{
 };
 use futures::future::BoxFuture;
 use pinna_api::peer_delivery::Outcome;
+use pinna_api::peer_monitor_message::Event;
 use pinna_api::{
-    AddGroupMemberRequest, AssistantServiceClient, GetSatelliteGroupRequest, PeerDelivery,
-    PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList, PeerMessage,
-    PeerSender, PeerService, PeerServiceClient, PeerToolCall, PeerToolResult,
-    RemoveGroupMemberRequest, SatelliteGroupView, SetSatelliteGroupRequest,
+    AddGroupMemberRequest, AssistantServiceClient, BabyMonitorMode, GetSatelliteGroupRequest,
+    PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList,
+    PeerMessage, PeerMonitorEndReason, PeerMonitorMessage, PeerMonitorRequest, PeerSender,
+    PeerService, PeerServiceClient, PeerToolCall, PeerToolResult, RemoveGroupMemberRequest,
+    SatelliteGroupView, SetSatelliteGroupRequest, TurnOffBabyMonitorRequest,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -36,6 +38,7 @@ use crate::assistant_api::AssistantApi;
 use crate::auth::Auth;
 use crate::mcp::McpServer;
 use crate::metrics::Counters;
+use crate::monitor::BabyMonitor;
 use crate::satellites::{Found, Seen};
 use crate::settings::Mode;
 use crate::standalone::AssistLive;
@@ -68,6 +71,7 @@ fn limits() -> Limits {
         exchange: Duration::from_secs(2),
         deliver: Duration::from_millis(300),
         run: Duration::from_millis(300),
+        stall: Duration::from_secs(5),
     }
 }
 
@@ -208,6 +212,8 @@ struct Sat {
     mcp: Arc<McpServer>,
     /// The owner's say on a Join, and its windows (ADR 0029).
     auth: Arc<Auth>,
+    /// Its baby monitor, off until a test turns it on.
+    monitor: Arc<BabyMonitor>,
     counters: Counters,
     _inputs: mpsc::Receiver<Input>,
     _dir: tempfile::TempDir,
@@ -249,10 +255,14 @@ impl Sat {
             seen_rx.clone(),
             limits,
         ));
+        let monitor = Arc::new(BabyMonitor::default());
+        group.set_baby_monitor(monitor.clone());
+        group.watch_baby_monitor();
         let (inputs, inputs_rx) = mpsc::channel(8);
         let assistant = AssistantApi::new(service.clone(), inputs)
             .with_satellites(seen_rx, mac.clone())
-            .with_group(group.clone());
+            .with_group(group.clone())
+            .with_baby_monitor(monitor.clone());
         let brain = FakeBrain::start();
         let counters = Counters::default();
         let mcp = Arc::new(McpServer::new(
@@ -269,7 +279,8 @@ impl Sat {
             PeerApi::new(group.clone())
                 .with_auth(auth.clone())
                 .with_brain(brain.inputs.clone())
-                .with_tools(mcp.clone()),
+                .with_tools(mcp.clone())
+                .with_monitor(monitor.clone()),
         );
         let url = format!("http://127.0.0.1:{port}");
         let config = || ClientConfig::new(url.parse().unwrap());
@@ -288,6 +299,7 @@ impl Sat {
             brain,
             mcp,
             auth,
+            monitor,
             counters,
             _inputs: inputs_rx,
             _dir: dir,
@@ -3910,5 +3922,454 @@ async fn save_note_says_that_the_note_for_everyone_is_shared_with_the_group() {
     assert_eq!(
         replaced.text,
         "Replaced n1 in the notes for everyone, shared with the satellite group: The key is in the green pot."
+    );
+}
+
+/// The baby monitor (ADR 0046): a member plays a room over a stream on the
+/// group's TLS port.
+const NONCE: [u8; 16] = [7; 16];
+
+/// What a listener's stream yields: each message as it opened, or the
+/// refusal or error that ended the call.
+type Messages = mpsc::UnboundedReceiver<Result<PeerMonitorMessage, ConnectError>>;
+
+/// `from`'s request to play `sat`'s room in `mode`, signed with `group`'s key.
+fn monitor_request(group: &Joined, from: &Sat, mode: BabyMonitorMode) -> PeerEnvelope {
+    let request = PeerMonitorRequest {
+        sender: hello(from).sender,
+        mode: mode.into(),
+        nonce: NONCE.to_vec(),
+        ..Default::default()
+    };
+    Sat::sealed(group, from, Rpc::Monitor, &request)
+}
+
+/// `from` plays `sat`'s room. The stream's messages, opened with `group`'s
+/// key, come on the returned channel, which closes when the stream ends.
+fn listen(sat: &Sat, from: &Sat, group: &Joined, request: PeerEnvelope) -> Messages {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let client = sat.peer_as(from);
+    let (group, sat_mac) = (group.clone(), sat.mac.clone());
+    tokio::spawn(async move {
+        let mut stream = match client.monitor(request).await {
+            Ok(stream) => stream,
+            Err(e) => {
+                let _ = tx.send(Err(e));
+                return;
+            }
+        };
+        loop {
+            match stream.message::<PeerEnvelope>().await {
+                Ok(Some(message)) => {
+                    let envelope = message.to_owned_message();
+                    let opened = if same_mac(&envelope.sender_mac, &sat_mac) {
+                        envelope::open::<PeerMonitorMessage>(
+                            &group,
+                            Rpc::Monitor.answer(),
+                            (&envelope).into(),
+                        )
+                        .map_err(|e| ConnectError::internal(format!("{e:?}")))
+                    } else {
+                        Err(ConnectError::internal("signed by another satellite"))
+                    };
+                    if tx.send(opened).is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            }
+        }
+    });
+    rx
+}
+
+/// The stream's next item, within five seconds. `None` once it has closed.
+async fn next_item(rx: &mut Messages) -> Option<Result<PeerMonitorMessage, ConnectError>> {
+    tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .expect("an item within 5 s")
+}
+
+/// The stream's next message, which must open.
+async fn next_message(rx: &mut Messages) -> PeerMonitorMessage {
+    next_item(rx)
+        .await
+        .expect("the stream is open")
+        .expect("a message that opens")
+}
+
+/// The next message, which must follow `seq` by one, with the request's
+/// nonce.
+async fn next_in_order(rx: &mut Messages, seq: &mut u64) -> PeerMonitorMessage {
+    let message = next_message(rx).await;
+    assert_eq!(message.seq, *seq + 1, "the sequence numbers rise by one");
+    assert_eq!(message.nonce, NONCE.to_vec());
+    *seq = message.seq;
+    message
+}
+
+/// The stream's `started`, which must come first with sequence number 0.
+/// Returns that number.
+async fn started(rx: &mut Messages) -> u64 {
+    let message = next_message(rx).await;
+    assert_eq!(message.seq, 0);
+    assert_eq!(message.nonce, NONCE.to_vec());
+    let Some(Event::Started(body)) = &message.event else {
+        panic!("started first");
+    };
+    assert_eq!(body.sample_rate, 16_000);
+    0
+}
+
+/// Reads the stream until it ends with `ended`, and returns the reason. The
+/// stream closes after it.
+async fn until_ended(rx: &mut Messages, seq: &mut u64) -> PeerMonitorEndReason {
+    let reason = loop {
+        let message = next_in_order(rx, seq).await;
+        if let Some(Event::Ended(end)) = &message.event {
+            break end.reason.as_known().expect("a known reason");
+        }
+    };
+    assert!(
+        next_item(rx).await.is_none(),
+        "the stream closes after ended"
+    );
+    reason
+}
+
+/// 100 ms of `value`, as `capture_loop` feeds it.
+fn feed(monitor: &BabyMonitor, value: i16) {
+    for _ in 0..5 {
+        monitor.frame(&[value; 320]);
+    }
+}
+
+/// The first sample of an audio message.
+fn first_sample(message: &PeerMonitorMessage) -> i16 {
+    let Some(Event::Audio(bytes)) = &message.event else {
+        panic!("audio");
+    };
+    i16::from_le_bytes([bytes[0], bytes[1]])
+}
+
+#[tokio::test]
+async fn a_room_that_is_off_refuses_a_listener_with_the_reason() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    let mut rx = listen(
+        a,
+        b,
+        &group,
+        monitor_request(&group, b, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let Some(Err(e)) = next_item(&mut rx).await else {
+        panic!("refused");
+    };
+    assert_eq!(e.code, ErrorCode::FailedPrecondition);
+    assert_eq!(
+        e.message.as_deref(),
+        Some("The baby monitor on Nursery is off. Hold Action on it for 2 seconds.")
+    );
+    assert!(a.monitor.snapshot().played_by.is_empty());
+}
+
+#[tokio::test]
+async fn a_member_hears_a_room_that_is_on_in_always_mode_in_order() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    let mut rx = listen(
+        a,
+        b,
+        &group,
+        monitor_request(&group, b, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let mut seq = started(&mut rx).await;
+    for k in 1..=3i16 {
+        feed(&a.monitor, k * 100);
+    }
+    // Heartbeats may come between the chunks; the audio is in order.
+    for k in 1..=3i16 {
+        let message = loop {
+            let message = next_in_order(&mut rx, &mut seq).await;
+            if matches!(message.event, Some(Event::Audio(_))) {
+                break message;
+            }
+        };
+        assert_eq!(first_sample(&message), k * 100);
+    }
+    let names: Vec<String> = a
+        .monitor
+        .snapshot()
+        .played_by
+        .into_iter()
+        .map(|l| l.name)
+        .collect();
+    assert_eq!(names, ["Kitchen"]);
+}
+
+#[tokio::test]
+async fn a_member_gets_a_heartbeat_that_says_the_room_is_not_muted() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    let mut rx = listen(
+        a,
+        b,
+        &group,
+        monitor_request(&group, b, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let mut seq = started(&mut rx).await;
+    let heartbeat = loop {
+        let message = next_in_order(&mut rx, &mut seq).await;
+        if let Some(Event::Heartbeat(beat)) = &message.event {
+            break beat.clone();
+        }
+    };
+    assert!(!heartbeat.muted);
+}
+
+#[tokio::test]
+async fn three_members_play_a_room_and_a_fourth_is_refused() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen", "Hall", "Office", "Attic"]).await;
+    let a = &s[0];
+    grouped(&s.iter().collect::<Vec<&Sat>>()).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    // The first three stay connected.
+    let mut playing = Vec::new();
+    for listener in &s[1..4] {
+        let mut rx = listen(
+            a,
+            listener,
+            &group,
+            monitor_request(&group, listener, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+        );
+        started(&mut rx).await;
+        playing.push(rx);
+    }
+    let mut names: Vec<String> = a
+        .monitor
+        .snapshot()
+        .played_by
+        .into_iter()
+        .map(|l| l.name)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Hall", "Kitchen", "Office"]);
+    let mut fourth = listen(
+        a,
+        &s[4],
+        &group,
+        monitor_request(&group, &s[4], BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let Some(Err(e)) = next_item(&mut fourth).await else {
+        panic!("refused");
+    };
+    assert_eq!(
+        e.message.as_deref(),
+        Some("3 satellites play Nursery already.")
+    );
+}
+
+#[tokio::test]
+async fn a_room_with_a_password_refuses_a_listener_without_one() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    a.auth.set_password_for_test("correct horse").await;
+    let mode = BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS;
+    let mut rx = listen(a, b, &group, monitor_request(&group, b, mode));
+    let Some(Err(e)) = next_item(&mut rx).await else {
+        panic!("refused");
+    };
+    assert_eq!(e.code, ErrorCode::FailedPrecondition);
+    assert_eq!(
+        e.message.as_deref(),
+        Some(
+            "Nursery has a dashboard password and this satellite doesn't. \
+             Set one on this satellite first."
+        )
+    );
+    // Once the listener has one too, it plays.
+    b.auth.set_password_for_test("another horse").await;
+    let mut rx = listen(a, b, &group, monitor_request(&group, b, mode));
+    started(&mut rx).await;
+}
+
+#[tokio::test]
+async fn a_member_turns_a_room_off_and_its_listeners_hear_it() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    let mut rx = listen(
+        a,
+        b,
+        &group,
+        monitor_request(&group, b, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let mut seq = started(&mut rx).await;
+    let body = PeerHello {
+        sender: hello(b).sender,
+        ..Default::default()
+    };
+    let answer = a
+        .peer_as(b)
+        .monitor_off(Sat::sealed(&group, b, Rpc::MonitorOff, &body))
+        .await
+        .unwrap()
+        .into_view()
+        .to_owned_message();
+    assert!(same_mac(&answer.sender_mac, &a.mac));
+    envelope::open::<PeerHello>(&group, Rpc::MonitorOff.answer(), (&answer).into()).unwrap();
+    assert!(!a.monitor.is_on());
+    assert_eq!(
+        until_ended(&mut rx, &mut seq).await,
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_TURNED_OFF
+    );
+}
+
+#[tokio::test]
+async fn turning_off_a_room_that_is_off_succeeds() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    let body = PeerHello {
+        sender: hello(b).sender,
+        ..Default::default()
+    };
+    let answer = a
+        .peer_as(b)
+        .monitor_off(Sat::sealed(&group, b, Rpc::MonitorOff, &body))
+        .await;
+    assert!(answer.is_ok(), "{answer:?}");
+}
+
+#[tokio::test]
+async fn a_listener_that_is_removed_hears_it_and_the_stream_ends() {
+    // Removing one of two leaves the group with one member, which ends it:
+    // a third keeps it a group (ADR 0026).
+    let s = Sat::switched_on(&["Nursery", "Kitchen", "Hall"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[&s[0], &s[1], &s[2]]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    let mut rx = listen(
+        a,
+        b,
+        &group,
+        monitor_request(&group, b, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let mut seq = started(&mut rx).await;
+    a.remove(b).await.unwrap();
+    assert_eq!(
+        until_ended(&mut rx, &mut seq).await,
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_REMOVED
+    );
+}
+
+#[tokio::test]
+async fn a_member_dashboard_turns_a_room_off_for_its_listeners() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    let mut rx = listen(
+        a,
+        b,
+        &group,
+        monitor_request(&group, b, BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS),
+    );
+    let mut seq = started(&mut rx).await;
+    b.assistant
+        .turn_off_baby_monitor(TurnOffBabyMonitorRequest {
+            mac: a.mac.clone(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!a.monitor.is_on());
+    assert_eq!(
+        until_ended(&mut rx, &mut seq).await,
+        PeerMonitorEndReason::PEER_MONITOR_END_REASON_TURNED_OFF
+    );
+}
+
+#[tokio::test]
+async fn a_members_view_shows_its_room_and_the_change_reaches_it_at_once() {
+    let s = Sat::switched_on(&["Nursery", "Kitchen"]).await;
+    let (a, b) = (&s[0], &s[1]);
+    grouped(&[a, b]).await;
+    a.monitor.turn_on();
+    arrives(|| b.group.peer(&a.mac).is_some_and(|peer| peer.baby_monitor)).await;
+    let view = b.view().await;
+    let member = view.members.iter().find(|m| m.mac == a.mac).unwrap();
+    assert_eq!(member.baby_monitor, Some(true));
+
+    a.assistant
+        .turn_off_baby_monitor(TurnOffBabyMonitorRequest::default())
+        .await
+        .unwrap();
+    arrives(|| b.group.peer(&a.mac).is_some_and(|peer| !peer.baby_monitor)).await;
+    let view = b.view().await;
+    let member = view.members.iter().find(|m| m.mac == a.mac).unwrap();
+    assert_eq!(member.baby_monitor, Some(false));
+}
+
+#[tokio::test]
+async fn a_member_that_stops_reading_loses_its_place_after_the_stall_limit() {
+    let stall = Limits {
+        stall: Duration::from_millis(300),
+        ..limits()
+    };
+    let a = Sat::start_with(1, "Nursery", stall).await;
+    a.service.set_group_switch(true).await.unwrap();
+    a.listen().await;
+    let b = Sat::start(2, "Kitchen").await;
+    b.service.set_group_switch(true).await.unwrap();
+    b.listen().await;
+    grouped(&[&a, &b]).await;
+    let group = a.joined().unwrap();
+    a.monitor.turn_on();
+    // The stream is open, and nothing reads it.
+    let _stream = a
+        .peer_as(&b)
+        .monitor(monitor_request(
+            &group,
+            &b,
+            BabyMonitorMode::BABY_MONITOR_MODE_ALWAYS,
+        ))
+        .await
+        .unwrap();
+    tokio::task::yield_now().await;
+    assert_eq!(a.monitor.snapshot().played_by.len(), 1);
+    // Each chunk is read by the stream only while the test yields: the
+    // stream's messages fill the kernel's buffers, and then the stream stalls.
+    for _ in 0..20_000 {
+        feed(&a.monitor, 1000);
+        tokio::task::yield_now().await;
+    }
+    arrives(|| a.monitor.snapshot().played_by.is_empty()).await;
+    assert!(
+        a.monitor
+            .tap
+            .subscribe(crate::monitor::tap::Mode::Always)
+            .is_ok()
     );
 }

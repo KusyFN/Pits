@@ -76,6 +76,9 @@ impl To {
     }
 }
 
+/// `Monitor` is a stream: it is never sent as a signed call.
+const STREAM_NOT_SIGNED: &str = "A baby monitor is a stream, not a signed call.";
+
 /// Why a call brought no usable answer.
 #[derive(Debug)]
 pub enum Failed {
@@ -163,6 +166,11 @@ impl Client {
                 "Its TLS key isn't known yet, so nothing but its list is asked for.",
             )));
         }
+        if rpc == Rpc::Monitor {
+            return Err(Failed::Unreachable(ConnectError::internal(
+                STREAM_NOT_SIGNED,
+            )));
+        }
         let call = envelope::seal(group, own_mac, rpc.call(), body);
         let (answer, key) = self
             .reach(
@@ -181,6 +189,8 @@ impl Client {
                             Rpc::PutNotes => client.put_notes_with_options(call, options).await,
                             Rpc::Deliver => client.deliver_with_options(call, options).await,
                             Rpc::Call => client.call_with_options(call, options).await,
+                            Rpc::MonitorOff => client.monitor_off_with_options(call, options).await,
+                            Rpc::Monitor => Err(ConnectError::internal(STREAM_NOT_SIGNED)),
                         }?;
                         Ok(answer.into_view().to_owned_message())
                     }

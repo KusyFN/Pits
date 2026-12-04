@@ -20,6 +20,8 @@ pub enum Rpc {
     PutNotes,
     Deliver,
     Call,
+    Monitor,
+    MonitorOff,
 }
 
 impl Rpc {
@@ -32,6 +34,8 @@ impl Rpc {
             Self::PutNotes => "PutNotes",
             Self::Deliver => "Deliver",
             Self::Call => "Call",
+            Self::Monitor => "Monitor",
+            Self::MonitorOff => "MonitorOff",
         }
     }
 
@@ -44,6 +48,8 @@ impl Rpc {
             Self::PutNotes => "PutNotes/call",
             Self::Deliver => "Deliver/call",
             Self::Call => "Call/call",
+            Self::Monitor => "Monitor/call",
+            Self::MonitorOff => "MonitorOff/call",
         }
     }
 
@@ -56,6 +62,8 @@ impl Rpc {
             Self::PutNotes => "PutNotes/answer",
             Self::Deliver => "Deliver/answer",
             Self::Call => "Call/answer",
+            Self::Monitor => "Monitor/answer",
+            Self::MonitorOff => "MonitorOff/answer",
         }
     }
 }
@@ -220,6 +228,8 @@ mod tests {
             Rpc::PutNotes,
             Rpc::Deliver,
             Rpc::Call,
+            Rpc::Monitor,
+            Rpc::MonitorOff,
         ];
         let mut purposes: Vec<&str> = all.iter().flat_map(|r| [r.call(), r.answer()]).collect();
         purposes.sort_unstable();

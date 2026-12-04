@@ -83,6 +83,8 @@ pub struct Shared {
     pub recording: crate::recording::Tap,
     /// Who speaks in the current request, as recognition found out (ADR 0038).
     pub speaker: Arc<crate::people::Speaker>,
+    /// The baby monitor's frames, while it is armed (ADR 0046).
+    pub baby_monitor: crate::monitor::tap::Tap,
 }
 
 /// Someone must press Action (ADR 0029): the dashboard asked for presence at

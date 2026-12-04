@@ -22,6 +22,7 @@ mod logs;
 mod mcp;
 mod metrics;
 mod mic;
+mod monitor;
 mod network;
 mod people;
 mod people_api;
@@ -478,7 +479,14 @@ async fn capture_loop(
                 d.reset();
             }
             levels.reset();
+            if shared.baby_monitor.armed() {
+                shared.baby_monitor.muted_frame();
+            }
             continue;
+        }
+        // The baby monitor hears the frame before the AGC (ADR 0046).
+        if shared.baby_monitor.armed() {
+            shared.baby_monitor.frame(&frame);
         }
         let pre_gain = pinna_audio::agc::mean_square(&frame);
         // The recording hears the frame before and after the gain (ADR 0030).
@@ -984,7 +992,11 @@ async fn main() -> Result<()> {
     // speaking. It is spawned once the control API answers, below: until then
     // the stage helper keeps drawing the boot stages (ADR 0012).
 
-    let shared = Arc::new(Shared::default());
+    let shared = Arc::new(Shared {
+        // A computer has no board, so the monitor's tap takes no gain.
+        baby_monitor: monitor::tap::Tap::new(board.map_or(0.0, |b| b.mics.monitor_gain_db)),
+        ..Shared::default()
+    });
     // The speaker model loads in the background when someone is enrolled
     // (ADR 0038).
     let people = people::People::open(

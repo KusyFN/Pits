@@ -13,6 +13,7 @@ pub mod clock;
 pub mod decode;
 pub mod dsp;
 pub mod echocancel;
+pub mod live;
 pub mod media;
 pub(crate) mod mix;
 pub mod mixer;

@@ -8,15 +8,18 @@
 //! Volume is applied digitally in this pipeline using LibreEcho's
 //! curve; the codec stays at its 0 dB reference.
 //!
-//! The session mixes two lanes: the *voice* lane (queued in order: clips such
+//! The session mixes three lanes: the *voice* lane (queued in order: clips such
 //! as chimes and the alarm, and streamed URLs such as replies and
-//! announcements, which sound as they download) and the *media* lane (a
-//! streamed URL, see [`crate::media`]). Media is ducked under the voice lane
-//! and while [`Speaker::duck`] is held.
+//! announcements, which sound as they download), the *media* lane (a
+//! streamed URL, see [`crate::media`]) and the *live* lane (a room's audio as
+//! it arrives, see [`crate::live`]). Media is ducked under the voice lane,
+//! under the live lane and while [`Speaker::duck`] is held. The live lane is
+//! ducked under the voice lane and while the duck is held.
 
 use crate::chain::LOOKAHEAD;
 use crate::clock::{PointerAnchor, monotonic_now, parse_avail_min, parse_boundary, parse_pointer};
 use crate::decode::{OUT_RATE, Pcm};
+use crate::live::{LiveCmd, LiveHandle, LiveLane};
 use crate::media::{
     Decoder, MediaHandle, MediaLane, MediaPhase, MediaState, Pull, VoiceSource, open_voice,
     open_voice_stream,
@@ -406,6 +409,8 @@ pub(crate) enum Cmd {
         source: String,
         track: Track,
     },
+    /// The live lane (ADR 0046).
+    Live(LiveCmd),
 }
 
 struct Inner {
@@ -632,6 +637,12 @@ impl Speaker {
         self.inner.media.clone()
     }
 
+    /// The live lane: a room's audio as it arrives (ADR 0046). Neither
+    /// [`stop`](Self::stop) nor [`MediaHandle::stop`] touches it.
+    pub fn live(&self) -> LiveHandle {
+        LiveHandle::new(self.inner.tx.clone())
+    }
+
     /// Band levels of the media lane as it sounds (the ring's equalizer).
     pub fn spectrum(&self) -> Spectrum {
         self.inner.spectrum.clone()
@@ -651,7 +662,8 @@ impl Speaker {
     /// Whether anything plays: the voice lane ([`is_playing`](Self::is_playing):
     /// replies, announcements, chimes, a ringing alarm) or unmuted media
     /// (music, AirPlay, Bluetooth, Sendspin). Paused or buffering media
-    /// plays nothing.
+    /// plays nothing. The live lane doesn't count: the wake word's bar drops
+    /// while this is true, and a room playing must not lower it (ADR 0046).
     pub fn plays_anything(&self) -> bool {
         if self.is_playing() {
             return true;
@@ -682,6 +694,9 @@ struct Feeder {
     held_duck: bool,
     ducker: Ducker,
     media: MediaLane,
+    live: LiveLane,
+    /// Ducks media while the live lane sounds.
+    live_ducker: Ducker,
     /// The last chunk's media lane as mono (before ducking and gain).
     media_mono: Vec<f32>,
     /// RMS of the voice samples in the last chunk (before any gain); `None`
@@ -705,6 +720,8 @@ impl Feeder {
             held_duck: false,
             ducker: Ducker::new(duck_db),
             media: MediaLane::default(),
+            live: LiveLane::new(),
+            live_ducker: Ducker::new(duck_db),
             media_mono: Vec::new(),
             voice_rms: None,
         }
@@ -715,8 +732,9 @@ impl Feeder {
     }
 
     /// Fill `out` with `frames` frames of s16le stereo (silence when nothing is
-    /// queued): `voice * voice_gain + media * duck`, saturated, then the master
-    /// gain ramped linearly to `target_gain` across the chunk.
+    /// queued): `voice * voice_gain + media * duck * live_duck + live * duck *
+    /// live_gain`, saturated, then the master gain ramped linearly to
+    /// `target_gain` across the chunk.
     ///
     /// A stream at the front with nothing to sound yet holds the lane: its
     /// frames are silent (the items behind it wait), and media stays ducked.
@@ -797,11 +815,17 @@ impl Feeder {
             let vg = self.voice_gain.tick();
             let (vl, vr) = voice.unwrap_or((0.0, 0.0));
             let (ml, mr) = self.media.pull();
+            let live = self.live.pull();
+            let live_duck = self.live_ducker.tick(live.is_some(), false);
+            let live_gain = self.live.gain;
+            let (ll, lr) = live.unwrap_or((0.0, 0.0));
             self.media_mono.push((ml + mr) * 0.5);
             let t = f as f32 / frames as f32;
             let g = start_gain + (target_gain - start_gain) * t;
-            for (v, m) in [(vl, ml), (vr, mr)] {
-                let mix = (v * vg + m * duck).round().clamp(-32768.0, 32767.0);
+            for (v, m, l) in [(vl, ml, ll), (vr, mr, lr)] {
+                let mix = (v * vg + m * duck * live_duck + l * duck * live_gain)
+                    .round()
+                    .clamp(-32768.0, 32767.0);
                 let s = (mix * g).round().clamp(-32768.0, 32767.0) as i16;
                 out.extend_from_slice(&s.to_le_bytes());
             }
@@ -1272,6 +1296,7 @@ impl Actor {
             Cmd::MediaMute(m) => media.set_muted(m),
             Cmd::MediaTrack { gen_, track } => media.set_track(gen_, track),
             Cmd::StreamTrack { source, track } => media.set_stream_track(source, track),
+            Cmd::Live(cmd) => self.feeder.live.apply(cmd),
             Cmd::Play(clip) => {
                 if clip.samples.len() < 2 {
                     let _ = clip.done.send(Ok(()));
@@ -1309,6 +1334,7 @@ impl Actor {
                 let due = keep_open.is_some_and(|t| Instant::now() >= t);
                 if !self.feeder.has_audio()
                     && !self.feeder.media.wants_session()
+                    && !self.feeder.live.wants_session()
                     && !self.warm
                     && !due
                 {
@@ -1348,7 +1374,8 @@ impl Actor {
             let s = self.session.as_ref().unwrap();
             let now = Instant::now();
             let voice_busy = self.feeder.has_audio() || !self.finishing.is_empty();
-            let busy = voice_busy || self.feeder.media.wants_session();
+            let busy =
+                voice_busy || self.feeder.media.wants_session() || self.feeder.live.wants_session();
             if voice_busy {
                 self.set_state(PlaybackState::Playing);
             } else {
@@ -1409,6 +1436,7 @@ impl Actor {
             if self.feeder.has_audio()
                 || !self.finishing.is_empty()
                 || self.feeder.media.wants_session()
+                || self.feeder.live.wants_session()
             {
                 self.idle_since = now;
             } else if self
@@ -1877,6 +1905,7 @@ mod tests {
 
     // -- two-lane mixing ---------------------------------------------------
 
+    use crate::live::LiveCmd;
     use crate::media::{Item, MediaPhase};
     use std::sync::mpsc::{SyncSender, sync_channel};
 
@@ -2102,6 +2131,102 @@ mod tests {
         assert!(l[ms(99)] > 1000);
         let l = left(&mut f, ms(100));
         assert!(l[ms(99)] > 3000);
+    }
+
+    /// Sound the live lane at `level` (16 kHz) for `out_ms` of output, pushing
+    /// 100 ms of the room as each 100 ms of output is due. Returns the left
+    /// samples.
+    fn feed_live(f: &mut Feeder, level: i16, out_ms: usize) -> Vec<i16> {
+        let mut out = Vec::new();
+        for _ in 0..out_ms / 100 {
+            f.live.apply(LiveCmd::Push(vec![level; 1600]));
+            out.extend(left(f, ms(100)));
+        }
+        out
+    }
+
+    /// A feeder whose live lane is open and has sounded for half a second.
+    fn live_feeder(duck_db: f32, level: i16) -> Feeder {
+        let mut f = Feeder::new(duck_db);
+        f.gain = 1.0;
+        f.live.apply(LiveCmd::Open);
+        feed_live(&mut f, level, 500);
+        f
+    }
+
+    #[test]
+    fn live_lane_follows_its_gain_and_the_master_gain() {
+        let mut f = live_feeder(-20.0, 4000);
+        let l = feed_live(&mut f, 4000, 100);
+        assert!(
+            (f64::from(l[ms(50)]) - 4000.0).abs() < 200.0,
+            "{}",
+            l[ms(50)]
+        );
+        f.live.apply(LiveCmd::Gain(0.5));
+        let l = feed_live(&mut f, 4000, 100);
+        assert!(
+            (f64::from(l[ms(50)]) - 2000.0).abs() < 100.0,
+            "{}",
+            l[ms(50)]
+        );
+        f.gain = 0.5;
+        f.live.apply(LiveCmd::Push(vec![4000; 1600]));
+        let mut out = Vec::new();
+        f.next_chunk(ms(100), 0.5, &mut out);
+        let l = decode_chunk(&out);
+        assert!((f64::from(l[ms(50) * 2]) - 1000.0).abs() < 100.0);
+    }
+
+    #[test]
+    fn the_voice_lane_ducks_the_live_lane() {
+        let mut f = live_feeder(-20.0, 10000);
+        // A silent 400 ms clip: the duck is what changes the live lane.
+        let (c, _rx) = clip(vec![0; ms(400) * 2]);
+        f.queue.push_back(c);
+        let l = feed_live(&mut f, 10000, 700);
+        assert!(
+            (f64::from(l[ms(300)]) - 1000.0).abs() < 150.0,
+            "{}",
+            l[ms(300)]
+        );
+        assert!(
+            (f64::from(l[ms(450)]) - 1000.0).abs() < 150.0,
+            "{}",
+            l[ms(450)]
+        );
+        // Held for 300 ms after the clip ends at 400 ms.
+        assert!(
+            (f64::from(l[ms(650)]) - 1000.0).abs() < 150.0,
+            "{}",
+            l[ms(650)]
+        );
+    }
+
+    #[test]
+    fn the_held_duck_ducks_the_live_lane() {
+        let mut f = live_feeder(-20.0, 10000);
+        f.held_duck = true;
+        let l = feed_live(&mut f, 10000, 400);
+        assert!(
+            (f64::from(l[ms(300)]) - 1000.0).abs() < 150.0,
+            "{}",
+            l[ms(300)]
+        );
+    }
+
+    #[test]
+    fn a_sounding_live_lane_ducks_media() {
+        // Media at 10000 for 1.4 s. A room of silence sounding under it still
+        // ducks it: the lane is playing, not its level.
+        let (mut f, _tx) = media_feeder(-20.0, 10000, 70);
+        f.live.apply(LiveCmd::Open);
+        let l = feed_live(&mut f, 0, 500);
+        assert!(
+            (f64::from(l[ms(450)]) - 1000.0).abs() < 150.0,
+            "{}",
+            l[ms(450)]
+        );
     }
 
     #[test]
@@ -2453,6 +2578,25 @@ mod tests {
         })
         .await
         .unwrap();
+        assert!(!sp.plays_anything());
+    }
+
+    #[tokio::test]
+    async fn a_live_room_holds_the_session_but_is_not_playing() {
+        let sp = null_speaker(Duration::from_secs(5));
+        let live = sp.live();
+        live.open();
+        live.push(vec![4000; 16_000]);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !sp.is_session_open() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(sp.is_session_open());
+        assert!(!sp.is_playing());
         assert!(!sp.plays_anything());
     }
 

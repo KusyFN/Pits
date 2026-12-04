@@ -479,14 +479,14 @@ async fn capture_loop(
                 d.reset();
             }
             levels.reset();
-            if shared.baby_monitor.armed() {
-                shared.baby_monitor.muted_frame();
+            if shared.baby_monitor.tap.armed() {
+                shared.baby_monitor.tap.muted_frame();
             }
             continue;
         }
         // The baby monitor hears the frame before the AGC (ADR 0046).
-        if shared.baby_monitor.armed() {
-            shared.baby_monitor.frame(&frame);
+        if shared.baby_monitor.tap.armed() {
+            shared.baby_monitor.tap.frame(&frame);
         }
         let pre_gain = pinna_audio::agc::mean_square(&frame);
         // The recording hears the frame before and after the gain (ADR 0030).
@@ -994,7 +994,9 @@ async fn main() -> Result<()> {
 
     let shared = Arc::new(Shared {
         // A computer has no board, so the monitor's tap takes no gain.
-        baby_monitor: monitor::tap::Tap::new(board.map_or(0.0, |b| b.mics.monitor_gain_db)),
+        baby_monitor: Arc::new(monitor::BabyMonitor::new(
+            board.map_or(0.0, |b| b.mics.monitor_gain_db),
+        )),
         ..Shared::default()
     });
     // The speaker model loads in the background when someone is enrolled

@@ -703,6 +703,15 @@ async fn in_home_assistant_mode_a_hold_of_action_only_tells_home_assistant() {
 }
 
 #[tokio::test]
+async fn a_baby_monitor_on_keeps_an_update_from_restarting_the_satellite() {
+    let d = Device::new();
+    assert!(!d.brain.baby_monitor_busy());
+    d.brain.shared.baby_monitor.turn_on();
+    assert!(d.brain.baby_monitor_busy());
+    assert!(d.brain.snapshot().baby_monitor.on_since.is_some());
+}
+
+#[tokio::test]
 async fn a_confirmation_nobody_presses_ends_on_its_own() {
     let mut d = Device::new();
     let (pressed, press) = oneshot::channel();

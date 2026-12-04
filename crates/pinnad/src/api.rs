@@ -433,6 +433,7 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
                 ..Default::default()
             })
         }),
+        baby_monitor: MessageField::some(crate::monitor::render(&s.baby_monitor)),
         recording: s.recording.map_or_else(MessageField::none, |r| {
             MessageField::some(pinna_api::Recording {
                 seconds_left: r.until.saturating_duration_since(now).as_secs_f32().ceil() as u32,

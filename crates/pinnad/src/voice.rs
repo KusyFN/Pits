@@ -528,6 +528,8 @@ pub struct Snapshot {
     pub answered_by: String,
     /// The running recording (ADR 0030).
     pub recording: Option<RecordingSnapshot>,
+    /// The baby monitor, both sides (ADR 0046).
+    pub baby_monitor: crate::monitor::Snapshot,
     /// Debugging (ADR 0036).
     pub debugging: Option<DebuggingSnapshot>,
     /// Nothing runs that a reconnect or an enrollment would cut off: see
@@ -578,6 +580,7 @@ impl Default for Snapshot {
             held_messages: 0,
             answered_by: String::new(),
             recording: None,
+            baby_monitor: Default::default(),
             debugging: None,
             quiet: true,
         }
@@ -1068,6 +1071,7 @@ impl Brain {
         // however it opened or closed.
         let mut sent_pairing = false;
         let mut updates = self.opts.updates.as_ref().map(|u| u.subscribe());
+        let mut baby_monitor = self.shared.baby_monitor.watch();
         loop {
             // A single press waiting for a second one acts on time, not at
             // the next tick (ADR 0048).
@@ -1077,6 +1081,8 @@ impl Brain {
                     Some(input) => self.handle(input).await,
                     None => return,
                 },
+                // The refresh below publishes it.
+                Ok(()) = baby_monitor.changed() => {}
                 _ = tick.tick() => self.tick().await,
                 _ = async {
                     match action_deadline {
@@ -1579,6 +1585,7 @@ impl Brain {
             held_messages: self.messages.held() as u32,
             answered_by: self.answered_by.clone(),
             recording: self.recording,
+            baby_monitor: self.shared.baby_monitor.snapshot(),
             debugging: self.debugging,
             quiet: self.quiet(),
             airplay: self.airplay_report.borrow().clone(),
@@ -1984,7 +1991,8 @@ impl Brain {
     }
 
     /// After an update from Home Assistant or a tool: restart once nothing would be
-    /// cut off, no timer runs and nothing plays (ADR 0022).
+    /// cut off, no timer runs, nothing plays, and no baby monitor is on or
+    /// played (ADR 0022, ADR 0046).
     async fn restart_for_update(&mut self) {
         let Some(u) = self.opts.updates.clone() else {
             return;
@@ -1993,6 +2001,7 @@ impl Brain {
         if !self.quiet()
             || self.recording.is_some()
             || !self.timers.is_empty()
+            || self.baby_monitor_busy()
             || self
                 .update_restart_tried
                 .is_some_and(|t| now - t < UPDATE_RESTART_RETRY)
@@ -2897,6 +2906,13 @@ impl Brain {
             tone::baby_monitor_on()
         };
         self.play_pcm(pcm, PlaybackKind::Cue);
+    }
+
+    /// The baby monitor is on here, or this satellite plays a room: either
+    /// would stop at a restart (ADR 0046).
+    fn baby_monitor_busy(&self) -> bool {
+        let monitor = &self.shared.baby_monitor;
+        monitor.is_on() || monitor.snapshot().playing.is_some()
     }
 
     // --- Home Assistant entities ------------------------------------------------

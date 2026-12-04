@@ -29,6 +29,9 @@ import {
 import {
   ActionGestureSchema,
   AirPlayState,
+  BabyMonitorLink,
+  BabyMonitorMode,
+  BabyMonitorSensitivity,
   BluetoothState,
   ButtonAction,
   ConfirmationState,
@@ -135,6 +138,14 @@ const settings: Settings = {
   actionPress: create(ActionGestureSchema, { action: ButtonAction.REQUEST }),
   actionDoublePress: create(ActionGestureSchema, { action: ButtonAction.NOTHING }),
   actionHold: create(ActionGestureSchema, { action: ButtonAction.NOTHING }),
+  babyMonitorSensitivity: BabyMonitorSensitivity.MEDIUM,
+};
+
+// The baby monitor (ADR 0046): this satellite's is on, and this satellite plays
+// no room until the owner plays one.
+const baby: { on: boolean; onSince: number; playing?: { mac: string; name: string; mode: BabyMonitorMode } } = {
+  on: true,
+  onSince: Date.now() - 20 * MINUTE,
 };
 
 const state = {
@@ -206,6 +217,15 @@ function status(): Status {
       label: "openai: gpt-4o-mini",
     },
     recording: state.enrolling ? { secondsLeft: 10, from: "192.168.1.30", kind: RecordingKind.ENROLLMENT } : undefined,
+    babyMonitor: {
+      on: baby.on,
+      onSinceUnixMs: BigInt(baby.onSince),
+      playedBy: [],
+      sending: false,
+      playing: baby.playing
+        ? { mac: baby.playing.mac, name: baby.playing.name, mode: baby.playing.mode, link: BabyMonitorLink.CONNECTED, linkSinceUnixMs: BigInt(Date.now()) }
+        : undefined,
+    },
     heldMessages: 0,
     sendspin: { state: settings.sendspin ? SendspinState.READY : SendspinState.OFF, name: settings.sendspin ? "Kitchen" : "" },
   });
@@ -793,8 +813,8 @@ const group: SatelliteGroupView = {
   shareNotes: false,
   members: [
     { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:2a:91:4e", name: "Kitchen", thisSatellite: true, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now()), hasPassword: false },
-    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:5c:17:a3", name: "Living room", thisSatellite: false, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now() - 40_000), hasPassword: false, sharesNotes: true },
-    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:83:e0:6d", name: "Bedroom", thisSatellite: false, mode: Mode.STANDALONE, lastSeenUnixMs: BigInt(Date.now() - 3 * MINUTE), hasPassword: true, sharesNotes: false },
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:5c:17:a3", name: "Living room", thisSatellite: false, mode: Mode.HOME_ASSISTANT, lastSeenUnixMs: BigInt(Date.now() - 40_000), hasPassword: false, sharesNotes: true, babyMonitor: true },
+    { $typeName: "pinna.v1.SatelliteGroupMember", mac: "02:00:00:83:e0:6d", name: "Bedroom", thisSatellite: false, mode: Mode.STANDALONE, lastSeenUnixMs: BigInt(Date.now() - 3 * MINUTE), hasPassword: true, sharesNotes: false, babyMonitor: false },
   ],
   candidates: [],
 };
@@ -860,6 +880,36 @@ const assistant: Partial<ServiceImpl<typeof AssistantService>> = {
           ],
   }),
   getSatelliteGroup: () => ({ group }),
+  turnOffBabyMonitor: (req) => {
+    if (!req.mac) {
+      baby.on = false;
+    } else {
+      const member = group.members.find((m) => m.mac === req.mac);
+      if (!member) throw new ConnectError("That satellite isn't in the group.", Code.InvalidArgument);
+      member.babyMonitor = false;
+      if (baby.playing?.mac === req.mac) baby.playing = undefined;
+    }
+    changed();
+    return {};
+  },
+  playBabyMonitor: (req) => {
+    const member = group.members.find((m) => m.mac === req.mac && !m.thisSatellite);
+    if (!member) throw new ConnectError("That satellite isn't in the group.", Code.InvalidArgument);
+    if (settings.mode !== Mode.STANDALONE) {
+      throw new ConnectError("This satellite isn't in standalone mode. Choose Standalone under Runs requests with on the Assistant page.", Code.FailedPrecondition);
+    }
+    if (!member.babyMonitor) {
+      throw new ConnectError(`The baby monitor on ${member.name} is off. Hold Action on it for 2 seconds.`, Code.FailedPrecondition);
+    }
+    baby.playing = { mac: member.mac, name: member.name, mode: req.mode };
+    changed();
+    return {};
+  },
+  stopPlayingBabyMonitor: () => {
+    baby.playing = undefined;
+    changed();
+    return {};
+  },
   setCalendarAccount: (req) => {
     const accounts = assistantView.calendarAccounts;
     if (!req.id) {

@@ -12,6 +12,7 @@
   import { device } from "../../lib/device.svelte.ts";
   import Group from "../../lib/Group.svelte";
   import { satelliteGroup as group } from "../../lib/group.svelte.ts";
+  import { babyMonitorSummary } from "../../lib/baby.ts";
   import { groupSummary } from "../../lib/group.ts";
   import HomeAssistantWindow from "../../lib/HomeAssistantWindow.svelte";
   import Icon from "../../lib/Icon.svelte";
@@ -32,6 +33,10 @@
   $effect(() => group.watch());
   $effect(() => windows.watch());
   const groupRow = $derived(groupSummary(group.view, standalone, windows.groupJoinLeft));
+  // The Baby monitor row (ADR 0046), read the way its page reads it.
+  const babyRow = $derived(
+    babyMonitorSummary(s?.babyMonitor, standalone, group.view ? group.view.on && group.view.inGroup : undefined),
+  );
   let wasLive = device.link === "live";
   $effect(() => {
     if (live && !wasLive) void group.load();
@@ -199,6 +204,14 @@
         <span class="pn-row-hint" class:is-caution={groupRow.tone === "caution"}>{groupRow.hint}</span>
       </span>
       {#if groupRow.value}<span class="pn-row-value">{groupRow.value}</span>{/if}
+      <Icon name="chevron-right" class="pn-icon pn-row-chev" />
+    </a>
+    <a class="pn-row" href="#/assistant/baby-monitor">
+      <span class="pn-row-text">
+        <span class="pn-row-label">Baby monitor</span>
+        <span class="pn-row-hint">{babyRow.hint}</span>
+      </span>
+      {#if babyRow.value}<span class="pn-row-value">{babyRow.value}</span>{/if}
       <Icon name="chevron-right" class="pn-icon pn-row-chev" />
     </a>
   </Group>

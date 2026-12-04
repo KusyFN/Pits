@@ -100,6 +100,11 @@ const SUBPAGES: Omit<Page, "section">[] = [
     description: "Satellites that pass messages to each other and act on each other by name.",
   },
   {
+    path: "/assistant/baby-monitor",
+    title: "Baby monitor",
+    description: "Turn a satellite in a room into a baby monitor, and play that room on another satellite.",
+  },
+  {
     path: "/system/password",
     title: "Password and tokens",
     description: "Who can use the dashboard: its password, signing out, and tokens for Prometheus and agents.",

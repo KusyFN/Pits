@@ -374,6 +374,14 @@
   @apply mt-4;
 }
 
+.docs-content h4 {
+  @apply text-ink mt-6 mb-2 font-semibold;
+}
+
+.docs-content h3 + h4 {
+  @apply mt-3;
+}
+
 .docs-content p {
   @apply my-4;
 }

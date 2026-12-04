@@ -27,8 +27,10 @@ import {
   SlotChoiceSchema,
 } from "../src/gen/pinna/v1/assistant_pb.ts";
 import {
+  ActionGestureSchema,
   AirPlayState,
   BluetoothState,
+  ButtonAction,
   ConfirmationState,
   DeviceService,
   InstallUpdates,
@@ -40,6 +42,7 @@ import {
   ReleaseAction,
   SendspinState,
   RecordingKind,
+  type ActionGesture,
   type Settings,
   type Status,
   StatusSchema,
@@ -129,6 +132,9 @@ const settings: Settings = {
   includeInStatistics: true,
   wakeSoundTone: WakeSoundTone.SOFT,
   timerAlarmSound: TimerAlarmSound.BEEPS,
+  actionPress: create(ActionGestureSchema, { action: ButtonAction.REQUEST }),
+  actionDoublePress: create(ActionGestureSchema, { action: ButtonAction.NOTHING }),
+  actionHold: create(ActionGestureSchema, { action: ButtonAction.NOTHING }),
 };
 
 const state = {
@@ -207,13 +213,21 @@ function status(): Status {
 
 const reply = () => ({ status: status() });
 
+/** An Action button gesture as an update sets it: an empty prompt keeps the saved question (ADR 0048). */
+function gestureUpdate(saved: ActionGesture | undefined, req: ActionGesture): ActionGesture {
+  return create(ActionGestureSchema, { action: req.action, prompt: req.prompt.trim() || saved?.prompt || "" });
+}
+
 /** Apply the fields a request sets; an unset optional field leaves the setting alone. */
 function applySettings(req: UpdateSettingsRequest) {
-  const { wakeWords, replyFollowsVolume, hostname: _hostname, ...fields } = req;
+  const { wakeWords, replyFollowsVolume, hostname: _hostname, actionPress, actionDoublePress, actionHold, ...fields } = req;
   for (const [key, value] of Object.entries(fields)) {
     if (key === "$typeName" || value === undefined) continue;
     (settings as Record<string, unknown>)[key] = value;
   }
+  if (actionPress) settings.actionPress = gestureUpdate(settings.actionPress, actionPress);
+  if (actionDoublePress) settings.actionDoublePress = gestureUpdate(settings.actionDoublePress, actionDoublePress);
+  if (actionHold) settings.actionHold = gestureUpdate(settings.actionHold, actionHold);
   if (wakeWords) settings.wakeWords = wakeWords.ids;
   if (replyFollowsVolume) settings.replyVolume = undefined;
   if (req.friendlyName !== undefined) settings.defaultName = false;

@@ -876,6 +876,58 @@ test("the wake sound tone and the timer alarm sound are soft and beeps until the
   assert.equal(alarmSoundName(undefined), "beeps");
 });
 
+test("the Action button's gestures do their defaults until the satellite says otherwise", async () => {
+  const { buttonActionName, BUTTON_ACTION } = await import("./view.ts");
+  assert.equal(buttonActionName(undefined, "press"), "request");
+  assert.equal(buttonActionName(undefined, "doublePress"), "nothing");
+  assert.equal(buttonActionName(undefined, "hold"), "nothing");
+  assert.equal(buttonActionName(0, "press"), "request");
+  assert.equal(buttonActionName(BUTTON_ACTION.mute, "press"), "mute");
+  assert.equal(buttonActionName(BUTTON_ACTION.prompt, "hold"), "prompt");
+});
+
+test("Switch mode is offered on Hold only", async () => {
+  const { buttonActionOptions } = await import("./view.ts");
+  const ids = (gesture: "press" | "doublePress" | "hold") =>
+    buttonActionOptions(gesture, true, "nothing").map((o) => o.id);
+  assert.deepEqual(ids("press"), ["nothing", "request", "playPause", "mute", "prompt"]);
+  assert.deepEqual(ids("doublePress"), ["nothing", "request", "playPause", "mute", "prompt"]);
+  assert.deepEqual(ids("hold"), ["nothing", "request", "playPause", "mute", "switchMode", "prompt"]);
+  assert.equal(buttonActionOptions("hold", true, "nothing").find((o) => o.id === "switchMode")?.label, "Switch mode");
+});
+
+test("Ask a question is offered in standalone mode, or while it is the current choice", async () => {
+  const { buttonActionOptions } = await import("./view.ts");
+  const has = (standalone: boolean, current: "request" | "prompt") =>
+    buttonActionOptions("press", standalone, current).some((o) => o.id === "prompt");
+  assert.equal(has(true, "request"), true);
+  assert.equal(has(false, "request"), false);
+  assert.equal(has(false, "prompt"), true);
+  assert.equal(buttonActionOptions("press", false, "prompt").at(-1)?.label, "Ask a question");
+});
+
+test("the Action button's hints say what the timing does", async () => {
+  const { buttonActionHint } = await import("./view.ts");
+  assert.equal(buttonActionHint("doublePress", "nothing", true), "Two presses within 0.4 seconds.");
+  assert.equal(
+    buttonActionHint("doublePress", "mute", true),
+    "Two presses within 0.4 seconds. A single press now waits 0.4 seconds for a second one.",
+  );
+  assert.equal(buttonActionHint("hold", "nothing", true), "Holding the button for 2 seconds.");
+  assert.equal(
+    buttonActionHint("hold", "playPause", true),
+    "Holding the button for 2 seconds. A single press now acts when you let go.",
+  );
+  assert.equal(
+    buttonActionHint("hold", "switchMode", true),
+    "Holding the button for 2 seconds. A single press now acts when you let go. Switches between Home Assistant and standalone mode and says the new mode. It doesn't switch while a timer is set, or before standalone mode is set up.",
+  );
+  assert.equal(
+    buttonActionHint("press", "prompt", false),
+    "What a press does when the ring shows nothing for it to stop, clear or confirm. Asks a question only in standalone mode.",
+  );
+});
+
 test("held messages from the satellite group are counted only when there are some", () => {
   assert.equal(heldText(0, false), null);
   assert.equal(heldText(1, false), "1 message held");

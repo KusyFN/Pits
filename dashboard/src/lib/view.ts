@@ -763,6 +763,71 @@ export function alarmSoundName(value: number | undefined): AlarmSoundName {
   return (Object.keys(ALARM_SOUND) as AlarmSoundName[]).find((k) => ALARM_SOUND[k] === value) ?? "beeps";
 }
 
+/** The Action button's gestures (ADR 0048), by the setting's names. */
+export type ActionGestureName = "press" | "doublePress" | "hold";
+
+/** pinna.v1.ButtonAction values, by the names the Action button's selects use. */
+export const BUTTON_ACTION = { nothing: 1, request: 2, playPause: 3, mute: 4, switchMode: 5, prompt: 6 } as const;
+export type ButtonActionName = keyof typeof BUTTON_ACTION;
+
+const BUTTON_ACTION_LABEL: Record<ButtonActionName, string> = {
+  nothing: "Nothing",
+  request: "Start a request",
+  playPause: "Play or pause",
+  mute: "Mute microphones",
+  switchMode: "Switch mode",
+  prompt: "Ask a question",
+};
+
+const BUTTON_ACTION_DEFAULT: Record<ActionGestureName, ButtonActionName> = {
+  press: "request",
+  doublePress: "nothing",
+  hold: "nothing",
+};
+
+/** The "Press", "Double press" or "Hold" choice for a pinna.v1.ButtonAction value; the gesture's default until set. */
+export function buttonActionName(value: number | undefined, gesture: ActionGestureName): ButtonActionName {
+  return (Object.keys(BUTTON_ACTION) as ButtonActionName[]).find((k) => BUTTON_ACTION[k] === value) ?? BUTTON_ACTION_DEFAULT[gesture];
+}
+
+/** The choices for a gesture. Switch mode is offered on Hold only. Ask a question is offered in standalone mode, or while it is the current choice. */
+export function buttonActionOptions(
+  gesture: ActionGestureName,
+  standalone: boolean,
+  current: ButtonActionName,
+): { id: string; label: string }[] {
+  return (Object.keys(BUTTON_ACTION) as ButtonActionName[])
+    .filter((k) => k !== "switchMode" || gesture === "hold")
+    .filter((k) => k !== "prompt" || standalone || current === "prompt")
+    .map((k) => ({ id: k, label: BUTTON_ACTION_LABEL[k] }));
+}
+
+/** The line under a gesture's select: what the timing does, then what the chosen action says about itself. */
+export function buttonActionHint(gesture: ActionGestureName, action: ButtonActionName, standalone: boolean): string {
+  const gestureText =
+    gesture === "press"
+      ? "What a press does when the ring shows nothing for it to stop, clear or confirm."
+      : gesture === "doublePress"
+        ? "Two presses within 0.4 seconds."
+        : "Holding the button for 2 seconds.";
+  // What the gesture's action costs a single press.
+  const cost =
+    action === "nothing"
+      ? ""
+      : gesture === "doublePress"
+        ? "A single press now waits 0.4 seconds for a second one."
+        : gesture === "hold"
+          ? "A single press now acts when you let go."
+          : "";
+  const note =
+    action === "prompt" && !standalone
+      ? "Asks a question only in standalone mode."
+      : action === "switchMode"
+        ? "Switches between Home Assistant and standalone mode and says the new mode. It doesn't switch while a timer is set, or before standalone mode is set up."
+        : "";
+  return [gestureText, cost, note].filter(Boolean).join(" ");
+}
+
 type CheckLike = { checking: boolean; finishedUnixMs: bigint; error: string; noRelease: boolean };
 
 /** Where the update checks stand, in one sentence. */

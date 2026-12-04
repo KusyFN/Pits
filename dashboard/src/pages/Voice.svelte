@@ -1,10 +1,10 @@
 <script lang="ts">
   import { create } from "@bufbuild/protobuf";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
 
-  import { WakeWordIdsSchema } from "../gen/pinna/v1/device_pb.ts";
+  import { ActionGestureSchema, WakeWordIdsSchema } from "../gen/pinna/v1/device_pb.ts";
   import { device } from "../lib/device.svelte.ts";
-  import { isStandalone } from "../lib/assistant.ts";
+  import { chars, isStandalone } from "../lib/assistant.ts";
   import Group from "../lib/Group.svelte";
   import Icon from "../lib/Icon.svelte";
   import Select from "../lib/Select.svelte";
@@ -12,9 +12,15 @@
   import SwitchRow from "../lib/SwitchRow.svelte";
   import { people } from "../lib/people.svelte.ts";
   import {
+    type ActionGestureName,
     ALARM_SOUND,
     type AlarmSoundName,
     alarmSoundName,
+    BUTTON_ACTION,
+    type ButtonActionName,
+    buttonActionHint,
+    buttonActionName,
+    buttonActionOptions,
     micHint,
     WAKE_TONE,
     type WakeToneName,
@@ -48,6 +54,20 @@
     { id: "chimes", label: "Chimes" },
     { id: "bell", label: "Bell" },
   ];
+  // The Action button (ADR 0048). A question's draft is what the owner typed,
+  // null while the field follows the satellite; `asking` shows the field for a
+  // Prompt that has no question saved yet.
+  const GESTURE_FIELD = { press: "actionPress", doublePress: "actionDoublePress", hold: "actionHold" } as const;
+  const gestureAction = (g: ActionGestureName) => buttonActionName(set?.[GESTURE_FIELD[g]]?.action, g);
+  // While the first question is typed, the select already shows the choice.
+  const shownAction = (g: ActionGestureName) => (questions[g].asking ? "prompt" : gestureAction(g));
+  const savedQuestion = (g: ActionGestureName) => set?.[GESTURE_FIELD[g]]?.prompt ?? "";
+  const questionOf = (g: ActionGestureName) => (questions[g].draft ?? savedQuestion(g)).trim();
+  let questions = $state<Record<ActionGestureName, { draft: string | null; asking: boolean; error: string | null }>>({
+    press: { draft: null, asking: false, error: null },
+    doublePress: { draft: null, asking: false, error: null },
+    hold: { draft: null, asking: false, error: null },
+  });
   const lockHint = $derived(s ? wakeWordsHint(s) : undefined);
   const asOptions = (except: string) =>
     words.filter((w) => w.id !== except).map((w) => ({ id: w.id, label: w.phrase }));
@@ -62,7 +82,86 @@
     const ids = (which === "first" ? [id, second] : [first, id]).filter(Boolean);
     return device.updateSettings({ wakeWords: create(WakeWordIdsSchema, { ids }) });
   }
+
+  function gestureSettings(g: ActionGestureName, action: number, prompt: string) {
+    const gesture = create(ActionGestureSchema, { action, prompt });
+    return g === "press"
+      ? { actionPress: gesture }
+      : g === "doublePress"
+        ? { actionDoublePress: gesture }
+        : { actionHold: gesture };
+  }
+
+  // Ask a question with none saved only shows the field; the action is sent on Save.
+  function chooseAction(g: ActionGestureName, id: string) {
+    const action = BUTTON_ACTION[id as ButtonActionName];
+    questions[g].asking = action === BUTTON_ACTION.prompt && !savedQuestion(g);
+    if (questions[g].asking) {
+      // The field to fill in appears under the row: go there.
+      void tick().then(() => document.getElementById(`action-question-${g}`)?.focus());
+      return;
+    }
+    return device.updateSettings(gestureSettings(g, action, ""));
+  }
+
+  async function saveQuestion(g: ActionGestureName) {
+    const q = questions[g];
+    q.error = await device.saveSettings(gestureSettings(g, BUTTON_ACTION.prompt, questionOf(g)));
+    if (!q.error) {
+      q.draft = null;
+      q.asking = false;
+    }
+  }
 </script>
+
+{#snippet questionField(g: ActionGestureName)}
+  <form
+    class="pn-row is-stack"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void saveQuestion(g);
+    }}
+  >
+    <div class="pn-field" data-invalid={questions[g].error ? "" : undefined}>
+      <label class="pn-field-label" for="action-question-{g}">Question</label>
+      <div class="inline">
+        <input
+          id="action-question-{g}"
+          class="pn-input"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="What's on my calendar today?"
+          value={questions[g].draft ?? savedQuestion(g)}
+          disabled={!live}
+          aria-describedby="action-question-{g}-hint"
+          aria-invalid={questions[g].error || chars(questionOf(g)) > 1000 ? "true" : undefined}
+          oninput={(e) => {
+            questions[g].draft = e.currentTarget.value;
+            questions[g].error = null;
+          }}
+        />
+        <button
+          class="pn-btn pn-btn-primary"
+          type="submit"
+          disabled={!live ||
+            device.busy ||
+            !questionOf(g) ||
+            questionOf(g) === savedQuestion(g) ||
+            chars(questionOf(g)) > 1000}
+        >
+          Save
+        </button>
+      </div>
+      {#if questions[g].error}<span class="pn-field-error" role="alert"><Icon name="alert" />{questions[g].error}</span>
+      {:else if chars(questionOf(g)) > 1000}<span class="pn-field-error" role="alert"
+          ><Icon name="alert" />A question is at most 1,000 characters.</span
+        >{/if}
+      <span id="action-question-{g}-hint" class="pn-field-hint">
+        In standalone mode, the satellite asks it without listening first and speaks the reply.
+      </span>
+    </div>
+  </form>
+{/snippet}
 
 {#if s && set}
   <Group title="Wake word">
@@ -202,6 +301,45 @@
       >
       <Icon name="chevron-right" class="pn-icon pn-row-chev" />
     </a>
+  </Group>
+
+  <Group title="Action button">
+    <Select
+      id="action-press"
+      label="Press"
+      hint={buttonActionHint("press", shownAction("press"), standalone)}
+      value={shownAction("press")}
+      options={buttonActionOptions("press", standalone, shownAction("press"))}
+      disabled={!live}
+      choose={(id) => chooseAction("press", id)}
+    />
+    {#if shownAction("press") === "prompt"}
+      {@render questionField("press")}
+    {/if}
+    <Select
+      id="action-double-press"
+      label="Double press"
+      hint={buttonActionHint("doublePress", shownAction("doublePress"), standalone)}
+      value={shownAction("doublePress")}
+      options={buttonActionOptions("doublePress", standalone, shownAction("doublePress"))}
+      disabled={!live}
+      choose={(id) => chooseAction("doublePress", id)}
+    />
+    {#if shownAction("doublePress") === "prompt"}
+      {@render questionField("doublePress")}
+    {/if}
+    <Select
+      id="action-hold"
+      label="Hold"
+      hint={buttonActionHint("hold", shownAction("hold"), standalone)}
+      value={shownAction("hold")}
+      options={buttonActionOptions("hold", standalone, shownAction("hold"))}
+      disabled={!live}
+      choose={(id) => chooseAction("hold", id)}
+    />
+    {#if shownAction("hold") === "prompt"}
+      {@render questionField("hold")}
+    {/if}
   </Group>
 
   <Group title="Ring">

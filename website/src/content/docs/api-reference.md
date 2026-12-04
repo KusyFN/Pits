@@ -396,7 +396,7 @@ Response:
 | `manifest_override` | `string` | The `[update] manifest` of `pinnad.toml`, which the satellite checks instead of the channel. It is empty when unset. |
 | `check` | [`UpdateCheck`](#updatecheck) | The update channel's checks. |
 | `release` | [`Release`](#release) | The release that the last successful check found. It is unset before one, while Updates is off, and while the channel has no release. |
-| `restart_pending` | `bool` | An install started from Home Assistant, or by asking the satellite in standalone mode, has finished. `pinnad` restarts the satellite once it is Idle with no timer set and nothing playing. |
+| `restart_pending` | `bool` | An install started from Home Assistant, or by asking the satellite in standalone mode, has finished. `pinnad` restarts the satellite once it is Idle with no timer set, nothing playing and the baby monitor off. |
 | `development_overlay` | `bool` | A `just push` overlay is active (`/var/lib/extensions/pinna-dev`). Installs are refused until it is removed. |
 | `development_build` | `bool` | This build compiles in a developer's key: it installs only images signed with that key, and starts with Updates off. |
 

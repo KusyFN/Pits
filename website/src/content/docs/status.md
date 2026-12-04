@@ -78,6 +78,9 @@ These parts are covered by tests that run without hardware:
   satellites add and remove each other, pass messages and act on each other
   in tests that run several satellites in one process. No test has run on two
   devices yet.
+- A satellite plays another member's room as a
+  [baby monitor](/docs/baby-monitor/), and raises the alarm when it loses the
+  room, in tests that run several satellites in one process.
 - The [setup hotspot](/docs/flash/#connect-to-wi-fi) runs in the x86_64
   virtual machine with simulated Wi-Fi radios: a phone joins it, gets an
   address, is sent to the dashboard and scans for networks there; a join
@@ -156,6 +159,11 @@ On the devices:
   isn't measured on a device yet: the delay from the speaker's hardware
   clock to the sound counts as 0 until it is. See
   [Play music with Sendspin](/docs/sendspin/#limits).
+- **The baby monitor hasn't run on an Echo yet.** How loud a sound must be
+  for each **Sensitivity**, the brightness of its ring, the loudness of the
+  alarm tone and the delay from the room to the listener are first guesses,
+  to be measured on a device. It isn't a medical device; see
+  [What it can't do](/docs/baby-monitor/#what-it-cant-do).
 
 ## Planned
 

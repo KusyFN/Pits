@@ -264,7 +264,9 @@ Select **Assistant**, then **Tools**.
   reading [your calendars](/docs/calendars/) and adding events to them
   (`calendar_events`, `add_event`, `remove_added_event`), and
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
-  (`send_message`). In a satellite group, the brain can also
+  (`send_message`), and playing another satellite's room as a
+  [baby monitor](/docs/baby-monitor/) (`baby_monitor`). In a satellite group,
+  the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can
   turn the microphones back on, with the **Microphone off** button. The tools
   are grouped by topic, such as **Timers** and **Mode and updates**. Each

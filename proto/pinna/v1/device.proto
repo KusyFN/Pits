@@ -1644,7 +1644,7 @@ message GetUpdatesResponse {
   Release release = 10;
   // An install started from Home Assistant, or by asking the satellite in
   // standalone mode, has finished. `pinnad` restarts the satellite once it is
-  // Idle with no timer set and nothing playing.
+  // Idle with no timer set, nothing playing and the baby monitor off.
   bool restart_pending = 11;
   // A `just push` overlay is active (`/var/lib/extensions/pinna-dev`). Installs
   // are refused until it is removed.

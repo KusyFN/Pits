@@ -48,6 +48,7 @@ export const DOCS_NAV: DocGroup[] = [
       { slug: "ai-agents", title: "Use an AI agent" },
       { slug: "calendars", title: "Use your calendars" },
       { slug: "satellite-groups", title: "Satellite groups" },
+      { slug: "baby-monitor", title: "Use a satellite as a baby monitor" },
     ],
   },
   {

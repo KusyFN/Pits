@@ -3162,7 +3162,7 @@ export type GetUpdatesResponse = Message<"pinna.v1.GetUpdatesResponse"> & {
   /**
    * An install started from Home Assistant, or by asking the satellite in
    * standalone mode, has finished. `pinnad` restarts the satellite once it is
-   * Idle with no timer set and nothing playing.
+   * Idle with no timer set, nothing playing and the baby monitor off.
    *
    * @generated from field: bool restart_pending = 11;
    */

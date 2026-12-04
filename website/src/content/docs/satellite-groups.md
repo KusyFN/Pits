@@ -156,6 +156,12 @@ own voice. The opening is in the receiving satellite's **Language**, under
 **Conversation**. With no **Language** set, or one that Pinna has no wording
 for, it is in English.
 
+## Use a satellite as a baby monitor
+
+A satellite in a child's room can be a baby monitor that another member
+plays. Someone at the room turns it on with the Action button. See
+[Use a satellite as a baby monitor](/docs/baby-monitor/).
+
 ## One answer to the wake word
 
 When several satellites of a group hear the same wake word, only one answers
@@ -309,5 +315,7 @@ To see and change the notes, see
 
 ## What's next
 
+- [Use a satellite as a baby monitor](/docs/baby-monitor/): play the room of
+  another member.
 - [Choose what the brain may do](/docs/standalone/#choose-what-the-brain-may-do):
   turn off `send_message` and the other tools that you don't want used.

@@ -40,10 +40,13 @@ this table wins:
 | Cyan, brighter as the voice gets louder | The device is speaking a reply or an announcement |
 | A green arc | Wake word calibration runs. The arc shows the sensitivity, and the volume buttons tune it. It shows in place of a running timer's arc, a notification, the light and the music. See [Calibrate at the device](/docs/wake-words/#calibrate-at-the-device) |
 | Two blue lights that turn slowly around the ring | The Bluetooth pairing window is open: a phone nearby can pair now. It shows in place of a running timer's arc, a notification, the light and the music. See [Pair a phone](/docs/bluetooth/#pair-a-phone) |
+| Red, three short flashes every 4 seconds | The satellite plays a room as a baby monitor and has lost the link to it. See [When the listener loses the room](/docs/baby-monitor/#when-the-listener-loses-the-room). It shows in place of a running timer's arc, a notification, the light and the music |
+| Blue, the whole ring dim and steady, without pulsing | The [baby monitor](/docs/baby-monitor/) is on, and the room's sound goes to another satellite now. It shows in place of a running timer's arc, a notification, the light and the music |
 | An amber arc | A timer is running. The arc shows how much time is left |
 | Yellow, the whole ring slowly getting brighter and dimmer | A notification is waiting. See [Notifications](#notifications) |
 | Coloured lights that move with the music, the same on the left and the right: bass at the front, treble at the back | The media player is playing |
 | A white arc at the front, slowly getting brighter and dimmer | The device has no saved Wi-Fi network and runs its setup hotspot. Join **Pinna setup** from your phone; see [Over the setup hotspot](/docs/flash/#over-the-setup-hotspot) |
+| One dim blue light at the front | The [baby monitor](/docs/baby-monitor/) is on, or the satellite plays another satellite's room. It shows over a running timer's arc, a notification, the light and the music |
 | Off | The device is idle |
 
 Short signals appear on top of these states:
@@ -264,7 +267,7 @@ place of the **Microphone off** button. Pinna reads the switch's position; see
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | Nothing, or what you [chose for a hold](#choose-what-the-action-button-does). Sends a `long_press` event to Home Assistant after 2 seconds |
+| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | Nothing, or what you [chose for a hold](#choose-what-the-action-button-does). In standalone mode in a satellite group, a hold of a press that found nothing to act on turns the [baby monitor](/docs/baby-monitor/) on or off instead. While the baby monitor is on, a hold turns it off in any mode. Sends a `long_press` event to Home Assistant after 2 seconds |
 | Volume up | Raises the volume by 5. While calibration runs, raises the wake word sensitivity to catch the strongest near miss heard in the last 15 seconds instead | Keeps raising the volume |
 | Volume down | Lowers the volume by 5. While calibration runs, lowers the wake word sensitivity to ignore the last wake instead | Keeps lowering the volume |
 | Microphone off | Turns the microphones off or on. The Echo Dot (5th gen) has a switch instead of a press | Nothing |

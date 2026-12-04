@@ -484,6 +484,7 @@ async fn capture_loop(
         // The recording hears the frame before and after the gain (ADR 0030).
         let before_gain = shared.recording.active().then_some(frame);
         gain.apply(&mut frame);
+        shared.mic.set_gain_db(gain.db());
         // The timeline's audio lanes (ADR 0036): one check while they are off.
         let mut lane = timeline::levels_on()
             .then(|| (pre_gain, pinna_audio::agc::mean_square(&frame), gain.db()));

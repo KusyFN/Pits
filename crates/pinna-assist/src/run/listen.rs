@@ -13,6 +13,7 @@ pub enum Heard {
 
 /// Collect microphone frames until the endpointer finishes. A closed or
 /// stalled route is an end of speech only after speech has actually started.
+/// Logs what the endpointer measured, once the listen is over.
 pub async fn listen(mic: &mut MicInput) -> Result<Vec<Bytes>, Heard> {
     let config = EndpointConfig {
         silence: mic.end_of_speech_pause,
@@ -23,11 +24,12 @@ pub async fn listen(mic: &mut MicInput) -> Result<Vec<Bytes>, Heard> {
         }
     };
 
-    let mut endpointer = Endpointer::new(config, mic.noise_seed);
+    let mut endpointer = Endpointer::new(config, mic.noise_seed).with_talker_level(mic.talker_dbfs);
     let mut frames = Vec::new();
     let mut speech_started = false;
     let collect = async {
         while let Some(frame) = mic.frames.recv().await {
+            endpointer.set_gain_db(mic.gain.db());
             let endpoint = endpointer.push_le(&frame);
             speech_started |= matches!(
                 endpoint,
@@ -47,11 +49,13 @@ pub async fn listen(mic: &mut MicInput) -> Result<Vec<Bytes>, Heard> {
         }
     };
 
-    match tokio::time::timeout(config.backstop(), collect).await {
+    let result = match tokio::time::timeout(config.backstop(), collect).await {
         Ok(result) => result,
         Err(_) if speech_started => Ok(frames),
         Err(_) => Err(Heard::NoSpeech),
-    }
+    };
+    tracing::info!("listen: {}", endpointer.summary());
+    result
 }
 
 #[cfg(test)]
@@ -88,6 +92,8 @@ mod tests {
                 noise_seed: Some(256),
                 follow_up,
                 end_of_speech_pause: EndpointConfig::REQUEST.silence,
+                talker_dbfs: None,
+                gain: Default::default(),
             },
             tx,
         )

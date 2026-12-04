@@ -5,5 +5,7 @@
 pub mod endpoint;
 pub mod vad;
 
-pub use endpoint::{Endpoint, EndpointConfig, Endpointer};
+pub use endpoint::{
+    Endpoint, EndpointConfig, Endpointer, Summary, TALKER_MARGINS_DB, TalkerSummary,
+};
 pub use vad::Vad;

@@ -2,10 +2,16 @@
 //! 16 kHz mono PCM into [`Endpoint`] decisions using the energy VAD. Silence is
 //! counted on raw per-frame decisions (see [`Vad::classify`]), so the VAD's
 //! hangover does not stretch the configured silence.
+//!
+//! It also measures, for the log only, what a threshold relative to the
+//! talker's level would decide ([`Endpointer::with_talker_level`],
+//! [`Summary`]): ADR 0017 builds that rule only once the measurements show a
+//! safe margin.
 
+use std::fmt;
 use std::time::Duration;
 
-use crate::vad::Vad;
+use crate::vad::{Vad, frame_energy};
 
 /// VAD frame size (10 ms at 16 kHz), as in the wake word path.
 const FRAME_SAMPLES: usize = 160;
@@ -14,6 +20,12 @@ const FRAME_MS: u64 = 10;
 /// a shorter burst, a click or a clatter, counts as silence. A syllable lasts
 /// 100 ms or more.
 const RESUME_FRAMES: u32 = 3;
+/// The margins under the wake word's level that the talker threshold is
+/// measured at, in dB.
+pub const TALKER_MARGINS_DB: [u8; 3] = [15, 20, 25];
+/// Full scale of a sample, squared: energies in sample units over this are
+/// mean squares with full scale 1, as the AGC measures dBFS.
+const FULL_SCALE_ENERGY: f64 = 32768.0 * 32768.0;
 
 /// Times that shape one listen. The defaults are the limits in the standalone
 /// design (ADR 0017); a follow-up window only shortens `no_speech`.
@@ -71,6 +83,88 @@ impl Endpoint {
     }
 }
 
+/// The endpoint rules over per-frame speech decisions, whatever decided them:
+/// the endpointer runs one on the VAD's decisions and one per talker margin.
+#[derive(Clone, Copy, Debug)]
+struct Rules {
+    state: Endpoint,
+    onset_ms: u64,
+    silence_ms: u64,
+    /// Speech frames in a row since the last silent one.
+    run: u32,
+    /// The audio seen when the state became terminal.
+    ended_ms: u64,
+}
+
+impl Rules {
+    const fn new() -> Self {
+        Self {
+            state: Endpoint::Waiting,
+            onset_ms: 0,
+            silence_ms: 0,
+            run: 0,
+            ended_ms: 0,
+        }
+    }
+
+    /// One frame ending at `elapsed_ms` of audio.
+    fn step(&mut self, cfg: &EndpointConfig, elapsed_ms: u64, speech: bool) {
+        let in_ignore = elapsed_ms <= millis(cfg.ignore);
+        match self.state {
+            Endpoint::Waiting => {
+                if speech && !in_ignore {
+                    self.onset_ms += FRAME_MS;
+                    if self.onset_ms >= millis(cfg.onset) {
+                        self.state = Endpoint::Speech;
+                        self.silence_ms = 0;
+                        self.run = RESUME_FRAMES;
+                    }
+                } else {
+                    self.onset_ms = 0;
+                }
+                if self.state == Endpoint::Waiting && elapsed_ms >= millis(cfg.no_speech) {
+                    self.state = Endpoint::NoSpeech;
+                }
+            }
+            Endpoint::Speech => {
+                if speech {
+                    self.run = self.run.saturating_add(1);
+                    if self.run >= RESUME_FRAMES {
+                        self.silence_ms = 0;
+                    } else {
+                        // Part of the pause until it lasts, but the listen
+                        // doesn't end inside it: if it lasts, it is a word
+                        // that resumes.
+                        self.silence_ms += FRAME_MS;
+                    }
+                } else {
+                    self.run = 0;
+                    self.silence_ms += FRAME_MS;
+                    if self.silence_ms >= millis(cfg.silence) {
+                        self.state = Endpoint::Ended;
+                    }
+                }
+            }
+            Endpoint::Ended | Endpoint::NoSpeech | Endpoint::Capped => return,
+        }
+
+        if self.state == Endpoint::Speech && elapsed_ms >= millis(cfg.max) {
+            self.state = Endpoint::Capped;
+        }
+        if self.state.is_terminal() {
+            self.ended_ms = elapsed_ms;
+        }
+    }
+}
+
+/// The talker threshold at each margin, measured beside the real rules.
+struct Talker {
+    wake_dbfs: f32,
+    /// Per margin: the mean square before the gain that a frame must exceed,
+    /// and the rules run on the frames that do.
+    margins: [(f64, Rules); TALKER_MARGINS_DB.len()],
+}
+
 /// Re-chunks audio and reports end-of-speech decisions.
 pub struct Endpointer {
     cfg: EndpointConfig,
@@ -78,11 +172,16 @@ pub struct Endpointer {
     frame: [i16; FRAME_SAMPLES],
     frame_len: usize,
     elapsed_ms: u64,
-    onset_ms: u64,
-    silence_ms: u64,
-    /// Speech frames in a row since the last silent one.
-    run: u32,
-    state: Endpoint,
+    rules: Rules,
+    /// The capture gain applied to the frames now arriving, in dB.
+    gain_db: f32,
+    /// The noise energy and the gain at the first frame.
+    start: Option<(u64, f32)>,
+    /// Mean squares before the gain of the frames counted as speech after
+    /// the ignore window, summed as power, and how many there were.
+    speech_power: f64,
+    speech_frames: u64,
+    talker: Option<Talker>,
 }
 
 impl Endpointer {
@@ -100,11 +199,35 @@ impl Endpointer {
             frame: [0; FRAME_SAMPLES],
             frame_len: 0,
             elapsed_ms: 0,
-            onset_ms: 0,
-            silence_ms: 0,
-            run: 0,
-            state: Endpoint::Waiting,
+            rules: Rules::new(),
+            gain_db: 0.0,
+            start: None,
+            speech_power: 0.0,
+            speech_frames: 0,
+            talker: None,
         }
+    }
+
+    /// Measure the talker threshold beside the real rules, for the
+    /// [`Summary`] only: `wake_dbfs` is the level of the wake word that
+    /// started the request, before the capture gain, as a mean square in dBFS.
+    /// A frame passes at a margin when it is speech and its level before the
+    /// gain is within that margin of the wake word's.
+    pub fn with_talker_level(mut self, wake_dbfs: Option<f32>) -> Self {
+        self.talker = wake_dbfs.map(|wake_dbfs| Talker {
+            wake_dbfs,
+            margins: TALKER_MARGINS_DB.map(|margin| {
+                let dbfs = f64::from(wake_dbfs) - f64::from(margin);
+                (10f64.powf(dbfs / 10.0), Rules::new())
+            }),
+        });
+        self
+    }
+
+    /// The capture gain applied to the frames pushed from now on, in dB. The
+    /// levels before the gain take it out again. 0 dB until set.
+    pub fn set_gain_db(&mut self, gain_db: f32) {
+        self.gain_db = gain_db;
     }
 
     /// Feed 16 kHz mono samples of any length; returns the state. Terminal
@@ -125,8 +248,8 @@ impl Endpointer {
     }
 
     fn feed(&mut self, samples: impl Iterator<Item = i16>) -> Endpoint {
-        if self.state.is_terminal() {
-            return self.state;
+        if self.rules.state.is_terminal() {
+            return self.rules.state;
         }
         for sample in samples {
             self.frame[self.frame_len] = sample;
@@ -134,62 +257,156 @@ impl Endpointer {
             if self.frame_len == FRAME_SAMPLES {
                 self.frame_len = 0;
                 self.step();
-                if self.state.is_terminal() {
+                if self.rules.state.is_terminal() {
                     break;
                 }
             }
         }
-        self.state
+        self.rules.state
     }
 
     fn step(&mut self) {
         self.elapsed_ms += FRAME_MS;
-        let speech = self.vad.classify(&self.frame);
-        let in_ignore = self.elapsed_ms <= millis(self.cfg.ignore);
-
-        match self.state {
-            Endpoint::Waiting => {
-                if speech && !in_ignore {
-                    self.onset_ms += FRAME_MS;
-                    if self.onset_ms >= millis(self.cfg.onset) {
-                        self.state = Endpoint::Speech;
-                        self.silence_ms = 0;
-                        self.run = RESUME_FRAMES;
-                    }
-                } else {
-                    self.onset_ms = 0;
-                }
-                if self.state == Endpoint::Waiting && self.elapsed_ms >= millis(self.cfg.no_speech)
-                {
-                    self.state = Endpoint::NoSpeech;
-                }
-            }
-            Endpoint::Speech => {
-                if speech {
-                    self.run = self.run.saturating_add(1);
-                    if self.run >= RESUME_FRAMES {
-                        self.silence_ms = 0;
-                    } else {
-                        // Part of the pause until it lasts, but the listen
-                        // doesn't end inside it: if it lasts, it is a word
-                        // that resumes.
-                        self.silence_ms += FRAME_MS;
-                    }
-                } else {
-                    self.run = 0;
-                    self.silence_ms += FRAME_MS;
-                    if self.silence_ms >= millis(self.cfg.silence) {
-                        self.state = Endpoint::Ended;
-                        return;
-                    }
-                }
-            }
-            Endpoint::Ended | Endpoint::NoSpeech | Endpoint::Capped => {}
+        let energy = frame_energy(&self.frame);
+        // A seed is the floor at the start; without one the first frame
+        // becomes it.
+        let seed = self.vad.noise_energy();
+        let speech = self.vad.classify_energy(energy);
+        if self.start.is_none() {
+            let floor = seed.or(self.vad.noise_energy()).unwrap_or(energy);
+            self.start = Some((floor, self.gain_db));
         }
+        self.rules.step(&self.cfg, self.elapsed_ms, speech);
 
-        if self.state == Endpoint::Speech && self.elapsed_ms >= millis(self.cfg.max) {
-            self.state = Endpoint::Capped;
+        let before_gain =
+            energy as f64 / FULL_SCALE_ENERGY / 10f64.powf(f64::from(self.gain_db) / 10.0);
+        if speech && self.elapsed_ms > millis(self.cfg.ignore) {
+            self.speech_power += before_gain;
+            self.speech_frames += 1;
         }
+        if let Some(talker) = &mut self.talker {
+            for (threshold, rules) in &mut talker.margins {
+                rules.step(
+                    &self.cfg,
+                    self.elapsed_ms,
+                    speech && before_gain > *threshold,
+                );
+            }
+        }
+    }
+
+    /// What the listen measured so far, for one log line.
+    pub fn summary(&self) -> Summary {
+        let (noise_start, gain_start_db) = self.start.unwrap_or((0, self.gain_db));
+        Summary {
+            state: self.rules.state,
+            decided_ms: self
+                .rules
+                .state
+                .is_terminal()
+                .then_some(self.rules.ended_ms),
+            audio_ms: self.elapsed_ms,
+            speech_dbfs: (self.speech_frames > 0)
+                .then(|| dbfs(self.speech_power / self.speech_frames as f64)),
+            noise_dbfs: (
+                dbfs(noise_start as f64 / FULL_SCALE_ENERGY),
+                dbfs(self.vad.noise_energy().unwrap_or(0) as f64 / FULL_SCALE_ENERGY),
+            ),
+            gain_db: (gain_start_db, self.gain_db),
+            talker: self.talker.as_ref().map(|talker| TalkerSummary {
+                wake_dbfs: talker.wake_dbfs,
+                margins: std::array::from_fn(|i| {
+                    let rules = talker.margins[i].1;
+                    (
+                        TALKER_MARGINS_DB[i],
+                        rules.state,
+                        rules.state.is_terminal().then_some(rules.ended_ms),
+                    )
+                }),
+            }),
+        }
+    }
+}
+
+/// One listen as the endpointer measured it. Levels in dBFS are mean
+/// squares, full scale 1, as the AGC's and the wake word lines' (ADR 0026).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Summary {
+    /// The state at the end: terminal, or live when the route closed first.
+    pub state: Endpoint,
+    /// The audio seen when the state became terminal.
+    pub decided_ms: Option<u64>,
+    /// All the audio the endpointer measured.
+    pub audio_ms: u64,
+    /// The power mean of the frames counted as speech after the ignore
+    /// window, before the gain. `None` without such a frame.
+    pub speech_dbfs: Option<f32>,
+    /// The noise floor at the first frame and at the last, after the gain:
+    /// where the rule compares it.
+    pub noise_dbfs: (f32, f32),
+    /// The capture gain at the first frame and at the last, in dB.
+    pub gain_db: (f32, f32),
+    /// The talker threshold's decisions; `None` without a wake word level.
+    pub talker: Option<TalkerSummary>,
+}
+
+/// What the talker threshold would have decided at each margin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TalkerSummary {
+    /// The wake word's level before the gain.
+    pub wake_dbfs: f32,
+    /// Per margin in dB: the state when the real rules stopped, and the
+    /// audio seen when it became terminal.
+    pub margins: [(u8, Endpoint, Option<u64>); TALKER_MARGINS_DB.len()],
+}
+
+impl fmt::Display for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        decision(f, self.state, self.decided_ms)?;
+        write!(f, ", {} ms of audio; speech ", self.audio_ms)?;
+        match self.speech_dbfs {
+            Some(level) => write!(f, "{level:.1} dBFS")?,
+            None => write!(f, "none")?,
+        }
+        match &self.talker {
+            Some(talker) => write!(
+                f,
+                ", wake word {:.1} dBFS, before the gain",
+                talker.wake_dbfs
+            )?,
+            None => write!(f, " before the gain, wake word level unknown")?,
+        }
+        write!(
+            f,
+            "; noise floor {:.1} to {:.1} dBFS after the gain; gain {:+.1} to {:+.1} dB",
+            self.noise_dbfs.0, self.noise_dbfs.1, self.gain_db.0, self.gain_db.1
+        )?;
+        if let Some(talker) = &self.talker {
+            write!(f, "; a talker threshold would have given")?;
+            for (i, (margin, state, decided)) in talker.margins.iter().enumerate() {
+                let sep = if i == 0 { "" } else { "," };
+                write!(f, "{sep} {margin} dB under: ")?;
+                decision(f, *state, *decided)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `Ended after 1900 ms`, or `still Speech` for a state that is live.
+fn decision(f: &mut fmt::Formatter<'_>, state: Endpoint, decided_ms: Option<u64>) -> fmt::Result {
+    match decided_ms {
+        Some(ms) => write!(f, "{state:?} after {ms} ms"),
+        None => write!(f, "still {state:?}"),
+    }
+}
+
+/// A mean square (full scale 1) in dBFS; silence is -100 dBFS, as the AGC's.
+fn dbfs(mean_square: f64) -> f32 {
+    if mean_square > 0.0 {
+        ((10.0 * mean_square.log10()) as f32).max(-100.0)
+    } else {
+        -100.0
     }
 }
 
@@ -345,6 +562,66 @@ mod tests {
         let (frames, state, _) = run(EndpointConfig::REQUEST, Some(SEED), &amps);
         assert_eq!(state, Endpoint::Ended);
         assert_eq!(frames, 110 + 79 + 50 + 80);
+    }
+
+    #[test]
+    fn the_talker_threshold_is_measured_before_the_gain() {
+        // The wake word at -30 dBFS before the gain; the request arrives at
+        // -22 dBFS after a gain of +30 dB, so -52 dBFS before it: 22 dB under
+        // the wake word, inside the 25 dB margin only.
+        let mut ep =
+            Endpointer::new(EndpointConfig::REQUEST, Some(SEED)).with_talker_level(Some(-30.0));
+        ep.set_gain_db(30.0);
+        let talk = frame(amplitude(-22.0));
+        for _ in 0..110 {
+            ep.push(&talk);
+        }
+        for _ in 0..100 {
+            ep.push(&frame(QUIET));
+        }
+        let summary = ep.summary();
+        assert_eq!(summary.state, Endpoint::Ended);
+        assert_eq!(summary.decided_ms, Some(1_900));
+        let speech = summary.speech_dbfs.unwrap();
+        assert!((speech + 52.0).abs() < 0.1, "{speech}");
+        assert_eq!(summary.gain_db, (30.0, 30.0));
+        let talker = summary.talker.unwrap();
+        assert_eq!(talker.wake_dbfs, -30.0);
+        assert_eq!(
+            talker.margins,
+            [
+                (15, Endpoint::Waiting, None),
+                (20, Endpoint::Waiting, None),
+                (25, Endpoint::Ended, Some(1_900)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_summary_reads_as_one_log_line() {
+        let mut ep =
+            Endpointer::new(EndpointConfig::REQUEST, Some(SEED)).with_talker_level(Some(-20.0));
+        for _ in 0..110 {
+            ep.push(&frame(LOUD));
+        }
+        for _ in 0..100 {
+            ep.push(&frame(QUIET));
+        }
+        assert_eq!(
+            ep.summary().to_string(),
+            "Ended after 1900 ms, 1900 ms of audio; speech -20.8 dBFS, wake word -20.0 dBFS, \
+             before the gain; noise floor -66.2 to -66.2 dBFS after the gain; gain +0.0 to +0.0 dB; \
+             a talker threshold would have given 15 dB under: Ended after 1900 ms, \
+             20 dB under: Ended after 1900 ms, 25 dB under: Ended after 1900 ms"
+        );
+
+        let mut ep = Endpointer::new(EndpointConfig::REQUEST, Some(SEED));
+        ep.push(&frame(QUIET));
+        assert_eq!(
+            ep.summary().to_string(),
+            "still Waiting, 10 ms of audio; speech none before the gain, wake word level \
+             unknown; noise floor -66.2 to -66.2 dBFS after the gain; gain +0.0 to +0.0 dB"
+        );
     }
 
     #[test]

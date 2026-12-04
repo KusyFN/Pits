@@ -245,6 +245,36 @@ async fn continuing_run_uses_the_conversation_id_from_home_assistant() {
     ]);
 }
 
+#[tokio::test]
+async fn a_continued_run_keeps_the_wake_words_level_and_a_button_run_has_none() {
+    let mut d = Device::new();
+    d.listen().await;
+    assert_eq!(d.brain.shared.mic.talker_level(), Some(-30.0));
+    d.voice(
+        VoiceEventType::IntentEnd,
+        &[
+            ("continue_conversation", "1"),
+            ("conversation_id", "conversation"),
+        ],
+    )
+    .await;
+    d.voice(VoiceEventType::RunEnd, &[]).await;
+    d.expect(&[
+        voice_event("finished"),
+        last_speaker(""),
+        start("conversation", None),
+    ]);
+    assert_eq!(d.brain.shared.mic.talker_level(), Some(-30.0));
+
+    // The continued run ends; the Action button starts a run of its own.
+    d.voice(VoiceEventType::RunEnd, &[]).await;
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    assert!(matches!(d.brain.phase, Phase::Starting(_)));
+    assert_eq!(d.brain.shared.mic.talker_level(), None);
+}
+
 /// The satellite group's claims for a test: what was sent, and whether the
 /// group arbitrates and has another claimer.
 struct FakeClaims {

@@ -80,6 +80,9 @@ pub(super) struct Local {
     /// The noise floor before the wake word; follow-ups reuse it so the
     /// reply's tail can't raise it.
     noise_seed: Option<u64>,
+    /// The level of the wake word that started the request, before the gain;
+    /// follow-ups keep it, and a request without a wake word has none.
+    talker_level: Option<f32>,
     live: watch::Receiver<Arc<AssistLive>>,
     spawner: Arc<dyn RunSpawner>,
     last_error: Option<LastFailure>,
@@ -103,6 +106,7 @@ impl Local {
             conversation_speaker: None,
             chat_gen,
             noise_seed: None,
+            talker_level: None,
             live,
             spawner,
             last_error: None,
@@ -228,6 +232,7 @@ impl Brain {
                 0 => None,
                 energy => Some(energy),
             };
+            self.local.talker_level = phrase.is_some().then_some(self.last_wake_level).flatten();
         }
         if !typed {
             self.clear_speaker().await;
@@ -240,6 +245,8 @@ impl Brain {
                 noise_seed: self.local.noise_seed,
                 follow_up: kind == RunKind::FollowUp,
                 end_of_speech_pause: live.end_of_speech_pause,
+                talker_dbfs: self.local.talker_level,
+                gain: self.shared.mic.gain(),
             }
         });
         let (reply, source) = reply_channel(REPLY_AHEAD);
@@ -1664,6 +1671,7 @@ mod tests {
         let mic = run.start.mic.as_ref().unwrap();
         assert!(!mic.follow_up);
         assert_eq!(mic.noise_seed, Some(4_096));
+        assert_eq!(mic.talker_dbfs, Some(-30.0));
         assert_eq!(
             device.brain.snapshot().phase,
             pinna_api::Phase::PHASE_LISTENING
@@ -2339,6 +2347,42 @@ mod tests {
         let run = device.request().await.start.run;
         device.assist(run, RunEvent::SpeechEnded).await;
         run
+    }
+
+    #[tokio::test]
+    async fn a_follow_up_keeps_the_wake_words_level_and_a_button_request_has_none() {
+        let mut device = TestDevice::ready();
+        device.wake().await;
+        let run = device.spawner.take();
+        assert_eq!(run.start.mic.as_ref().unwrap().talker_dbfs, Some(-30.0));
+        device.assist(run.start.run, RunEvent::SpeechEnded).await;
+        device.events();
+        speak_reply(&mut device, run.start.run, true).await;
+        let follow_up = device.spawner.take();
+        assert_eq!(follow_up.start.kind, RunKind::FollowUp);
+        assert_eq!(
+            follow_up.start.mic.as_ref().unwrap().talker_dbfs,
+            Some(-30.0)
+        );
+
+        // An earlier wake word's level doesn't carry over to the button.
+        let mut device = TestDevice::ready();
+        device.brain.last_wake_level = Some(-30.0);
+        let run = device.request().await;
+        assert_eq!(run.start.mic.as_ref().unwrap().talker_dbfs, None);
+
+        // A word whose frames were no longer held has no level either.
+        let mut device = TestDevice::ready();
+        device
+            .brain
+            .handle(Input::Wake {
+                id: "alexa_v0.1".into(),
+                score: 0.9,
+                level: -120.0,
+            })
+            .await;
+        let run = device.spawner.take();
+        assert_eq!(run.start.mic.as_ref().unwrap().talker_dbfs, None);
     }
 
     #[tokio::test]

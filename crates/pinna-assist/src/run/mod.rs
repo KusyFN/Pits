@@ -344,6 +344,8 @@ mod tests {
             noise_seed: Some(256),
             follow_up: false,
             end_of_speech_pause: pinna_vad::EndpointConfig::REQUEST.silence,
+            talker_dbfs: None,
+            gain: Default::default(),
         }
     }
 

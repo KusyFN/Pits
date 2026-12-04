@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use bytes::Bytes;
+use pinna_assist::audio::MicGain;
 use pinna_vad::{Endpoint, EndpointConfig, Endpointer};
 use tokio::sync::mpsc;
 
@@ -28,6 +29,12 @@ pub struct MicTap {
     /// The pre-roll keeps every frame while a wake word's window runs, so the
     /// request starts with the audio from the wake word on (ADR 0026).
     hold: AtomicBool,
+    /// The capture gain on the frames routed now, which the endpointers take
+    /// out again to compare levels before the gain (ADR 0017).
+    gain: MicGain,
+    /// The level of the wake word that started the current Home Assistant
+    /// request, before the gain, for the shadow endpointer's measurement.
+    talker: Mutex<Option<f32>>,
 }
 
 /// How far the shadow endpointer got on the current Home Assistant stream.
@@ -54,6 +61,26 @@ impl MicTap {
 
     fn holding(&self) -> bool {
         self.hold.load(Ordering::SeqCst)
+    }
+
+    /// The capture loop's gain on the frames it routes from now on.
+    pub fn set_gain_db(&self, gain_db: f32) {
+        self.gain.set_db(gain_db);
+    }
+
+    /// The gain, shared with a standalone run's listen.
+    pub fn gain(&self) -> MicGain {
+        self.gain.clone()
+    }
+
+    /// The wake word level the next Home Assistant streams are measured
+    /// against: set when a request starts, kept for its follow-ups.
+    pub fn set_talker_level(&self, dbfs: Option<f32>) {
+        *self.talker.lock().unwrap() = dbfs;
+    }
+
+    pub fn talker_level(&self) -> Option<f32> {
+        *self.talker.lock().unwrap()
     }
 
     pub fn close(&self) {
@@ -148,6 +175,12 @@ impl MicRouter {
         {
             tap.end();
         }
+        if self.was_streaming
+            && !streaming
+            && let Some(shadow) = self.shadow.take()
+        {
+            tracing::info!("listen, shadow endpointer: {}", shadow.summary());
+        }
 
         // Home Assistant keeps priority if a stale local route overlaps its stream.
         if streaming {
@@ -155,7 +188,10 @@ impl MicRouter {
                 if let Some(tap) = &mut self.speaker {
                     tap.start();
                 }
-                self.shadow = Some(Endpointer::new(EndpointConfig::REQUEST, noise_seed));
+                self.shadow = Some(
+                    Endpointer::new(EndpointConfig::REQUEST, noise_seed)
+                        .with_talker_level(tap.talker_level()),
+                );
                 self.shadow_report = ShadowReport::default();
                 tap.reset_shadow();
                 let preroll: Vec<_> = self.preroll.drain(..).collect();
@@ -203,6 +239,7 @@ impl MicRouter {
         let Some(shadow) = self.shadow.as_mut() else {
             return;
         };
+        shadow.set_gain_db(tap.gain.db());
         let state = shadow.push_le(frame);
         // 16 kHz mono 16-bit: 32 bytes per millisecond.
         let report = &mut self.shadow_report;

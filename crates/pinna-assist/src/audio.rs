@@ -1,5 +1,8 @@
 //! Microphone input and the WAV container used by speech-to-text.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use bytes::{Bytes, BytesMut};
 use tokio::sync::mpsc;
 
@@ -11,6 +14,30 @@ pub struct MicInput {
     pub follow_up: bool,
     /// The silence that ends the utterance: the owner's setting.
     pub end_of_speech_pause: std::time::Duration,
+    /// The level of the wake word that started the request, before the
+    /// capture gain, in dBFS; a follow-up keeps its request's. Only measured
+    /// against (ADR 0017), never acted on.
+    pub talker_dbfs: Option<f32>,
+    /// The capture gain the frames arrive with.
+    pub gain: MicGain,
+}
+
+/// The capture gain in dB that the capture loop applies to the frames it
+/// routes now. Shared, because the frames don't carry it; a frame waiting in
+/// the queue was made at about the gain read when it is taken out, since the
+/// gain moves at most 30 dB a second.
+#[derive(Clone, Debug, Default)]
+pub struct MicGain(Arc<AtomicU32>);
+
+impl MicGain {
+    pub fn set_db(&self, gain_db: f32) {
+        self.0.store(gain_db.to_bits(), Ordering::Relaxed);
+    }
+
+    /// 0 dB until set.
+    pub fn db(&self) -> f32 {
+        f32::from_bits(self.0.load(Ordering::Relaxed))
+    }
 }
 
 /// Wrap PCM frames in a canonical 16-bit mono WAV container.

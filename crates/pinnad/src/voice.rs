@@ -687,6 +687,9 @@ pub struct Brain {
     phase: Phase,
     conversation_id: String,
     continue_conversation: bool,
+    /// The level of the last wake word heard, before the gain: the talker's
+    /// level that a request it starts is measured against (ADR 0017).
+    last_wake_level: Option<f32>,
     run_ended: bool,
     /// A run was stopped before Home Assistant ended it. Home Assistant still
     /// ends a cancelled run with RUN_END, often after the next run started;
@@ -915,6 +918,7 @@ impl Brain {
             phase: Phase::Idle,
             conversation_id: String::new(),
             continue_conversation: false,
+            last_wake_level: None,
             run_ended: false,
             stale_run: false,
             tts_started: false,
@@ -1120,6 +1124,9 @@ impl Brain {
             Input::Wake { id, score, level } => {
                 let phrase = self.opts.wake_words.phrase(&id).to_owned();
                 tracing::info!("wake word {phrase:?} detected (score {score:.2})");
+                // A word without frames still held comes as -120 dBFS, silence
+                // for the claim: no level to measure a request against.
+                self.last_wake_level = Some(level).filter(|&dbfs| dbfs > -120.0);
                 if self.wake_armed() && !self.muted() {
                     self.record_wake(WakeRecord::now(true, score, false, phrase.clone()));
                     self.shared
@@ -3786,6 +3793,13 @@ impl Brain {
         }
         self.clear_speaker().await;
         self.shared.counters.runs.inc();
+        // A continued conversation keeps the level of the wake word that
+        // started it; a run without a wake word has none.
+        if wake_phrase.is_some() {
+            self.shared.mic.set_talker_level(self.last_wake_level);
+        } else if !self.continue_conversation {
+            self.shared.mic.set_talker_level(None);
+        }
         if self.conversation_id.is_empty() || !self.continue_conversation {
             self.conversation_id = format!("{:016x}", fastrand::u64(..));
         }

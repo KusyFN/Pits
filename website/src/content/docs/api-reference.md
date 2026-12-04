@@ -215,6 +215,7 @@ Request:
 | `action_press` | [`ActionGesture`](#actiongesture) | Changes what a press of the Action button does. `BUTTON_ACTION_UNSPECIFIED`, `BUTTON_ACTION_SWITCH_MODE` and a prompt longer than 1,000 characters fail with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with `failed_precondition` when neither the request nor the gesture has a prompt. |
 | `action_double_press` | [`ActionGesture`](#actiongesture) | Changes what a double press of the Action button does, under the rules of `action_press`. With an action other than `BUTTON_ACTION_NOTHING`, a single press waits 0.4 seconds for a second one before it acts. |
 | `action_hold` | [`ActionGesture`](#actiongesture) | Changes what holding the Action button does, under the rules of `action_press`, but `BUTTON_ACTION_SWITCH_MODE` is allowed. With an action other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is released. |
+| `baby_monitor_sensitivity` | optional [`BabyMonitorSensitivity`](#babymonitorsensitivity) | How loud a sound must be before the baby monitor sends it. `BABY_MONITOR_SENSITIVITY_UNSPECIFIED` fails with `invalid_argument`. |
 
 Returns one field, `status`: [`Status`](#status).
 
@@ -1314,6 +1315,54 @@ Request:
 
 Returns one field, `group`: [`SatelliteGroupView`](#satellitegroupview).
 
+### TurnOffBabyMonitor
+
+Turns a baby monitor off: this satellite's, or a member's.
+A member's is turned off with a signed call; every member that plays it
+stops, without an alarm. Only holding Action at the satellite turns a
+baby monitor on. Turning off one that is off succeeds. Refused with
+`failed_precondition` and the reason when the member isn't in the group
+or refuses the call, such as a member with a dashboard password when
+this satellite has none, and with `unavailable` when the member doesn't
+answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `mac` | `string` | The member whose baby monitor to turn off, in lowercase colon form, as `SatelliteGroupMember.mac` has it. Empty for this satellite's own. |
+
+The response is empty.
+
+### PlayBabyMonitor
+
+Plays a member's room on this satellite, in place of the room
+it played before. Its link and the alarm are in `Status.baby_monitor`.
+Refused with `failed_precondition` and the reason: this satellite isn't
+in standalone mode or in a group, its volume is 0, or the member refuses
+(its baby monitor is off, it isn't in standalone mode, or 3 members play
+it already); with `invalid_argument` when the mode is unspecified or the
+MAC isn't a member's; and with `unavailable` when the member doesn't
+answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `mac` | `string` | The member whose room to play, in lowercase colon form, as `SatelliteGroupMember.mac` has it. Not this satellite's own. |
+| `mode` | [`BabyMonitorMode`](#babymonitormode) | What the member sends. |
+
+The response is empty.
+
+### StopPlayingBabyMonitor
+
+Stops playing a member's room on this satellite. The room's baby monitor
+stays on. Does nothing when this satellite plays no room.
+
+The request is empty.
+
+The response is empty.
+
 ## PeopleService
 
 The people the satellite recognizes by voice: their names, the
@@ -1515,6 +1564,8 @@ forget the group:
 - `invalid_argument`: the body isn't the message the call takes, or the
   key in a `Join` isn't 32 bytes.
 - `unimplemented`: the receiver has no notes store (`GetNotes`, `PutNotes`).
+- `failed_precondition` with the reason, for `Monitor`: the receiver's baby
+  monitor is off, it isn't in standalone mode, or 3 members play it already.
 
 ### Join
 
@@ -1737,6 +1788,72 @@ Response:
 | `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
 | `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
 
+### Monitor
+
+Plays the receiver's room on the sender. Body
+`PeerMonitorRequest`. The answer is a stream of envelopes, each signed
+as "Monitor/answer" with a `PeerMonitorMessage` body that carries the
+request's nonce and a sequence number. The receiver accepts only while
+its baby monitor is on, in standalone mode, and while fewer than 3
+members play it. It sends a heartbeat every second, and audio as the
+mode asks. A member it falls behind loses the oldest audio, and a `gap`
+says how much. The stream ends with `ended` when the baby monitor is
+turned off, when pinnad stops, when the sender is removed from the
+group, and when Satellite group is turned off. A receiver with a
+dashboard password refuses a sender without one.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Streams messages with these fields:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### MonitorOff
+
+Turns the receiver's baby monitor off. Body `PeerHello`,
+answer `PeerHello`. Every member that plays it gets `ended` with
+`PEER_MONITOR_END_REASON_TURNED_OFF`. Turning off one that is off
+succeeds. A receiver with a dashboard password refuses a sender without
+one.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
 ## Messages
 
 ### Acknowledgment
@@ -1818,6 +1935,31 @@ Whether standalone mode can run, and how its last request ended.
 | `last_error_slot` | `string` | The slot that failed: `stt`, `brain`, `tts` or `tool`. It is empty when `last_error` is. |
 | `last_error_preset` | `string` | The preset of the connection that failed, one of the presets in `Assistant.presets`, such as `openrouter`. It is empty when `last_error` is. |
 | `last_error_unix_ms` | `uint64` | When the last request failed, in milliseconds since the Unix epoch. It is 0 when `last_error` is empty. |
+
+### BabyMonitor
+
+The baby monitor on this satellite. Someone at the satellite
+turns it on by holding Action for 2 seconds; nothing else does.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `on` | `bool` | This satellite's baby monitor is on: other members of the group may play this room. |
+| `on_since_unix_ms` | `uint64` | When it was turned on, in milliseconds since the Unix epoch. 0 while off. |
+| `played_by` | repeated `string` | The members that play this room now, by friendly name. |
+| `sending` | `bool` | Audio leaves now: the room is loud, or a member plays it in `BABY_MONITOR_MODE_ALWAYS`. |
+| `playing` | [`BabyMonitorPlaying`](#babymonitorplaying) | The room this satellite plays. Unset when it plays none. |
+
+### BabyMonitorPlaying
+
+The room a satellite plays, and how the link to it is.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `mac` | `string` | The member whose room plays, in lowercase colon form. |
+| `name` | `string` | The member's friendly name. |
+| `mode` | [`BabyMonitorMode`](#babymonitormode) | What the member sends. |
+| `link` | [`BabyMonitorLink`](#babymonitorlink) | How the link to the member is. |
+| `link_since_unix_ms` | `uint64` | When the link took its state, in milliseconds since the Unix epoch. |
 
 ### Bluetooth
 
@@ -2230,6 +2372,56 @@ A message from a member, said by the receiver in its own voice.
 | `sender` | [`PeerSender`](#peersender) | The sender's facts. |
 | `text` | `string` | The text to say, at most 500 characters. Empty is refused. |
 
+### PeerMonitorEnd
+
+Why the stream ended.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `reason` | [`PeerMonitorEndReason`](#peermonitorendreason) | The reason. |
+
+### PeerMonitorHeartbeat
+
+The room's state, every second.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `muted` | `bool` | The room's microphones are off. |
+| `capture_ok` | `bool` | The microphones delivered audio in the last second, muted or not. |
+
+### PeerMonitorMessage
+
+One message of the stream that plays a room.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `nonce` | `bytes` | The request's nonce. The member that plays the room drops a message with another. |
+| `seq` | `uint64` | 0 for `started`, then one more for each message. The member that plays the room drops a message whose number doesn't rise, and treats a number that skips as a broken link. |
+| `started` | [`PeerMonitorStarted`](#peermonitorstarted), one of `event` | The first message: the stream is accepted. |
+| `heartbeat` | [`PeerMonitorHeartbeat`](#peermonitorheartbeat), one of `event` | Sent every second. |
+| `audio` | `bytes`, one of `event` | 100 milliseconds of the room: 16 kHz mono PCM, signed 16-bit little-endian samples. |
+| `gap` | `uint32`, one of `event` | How many 100-millisecond chunks the receiver dropped because the member fell behind. The audio after it is the newest. |
+| `ended` | [`PeerMonitorEnd`](#peermonitorend), one of `event` | The last message, with the reason. |
+
+### PeerMonitorRequest
+
+A request to play the receiver's room.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `mode` | [`BabyMonitorMode`](#babymonitormode) | What the receiver sends. |
+| `nonce` | `bytes` | 16 random bytes, new for each request. Every message of the answer carries them. |
+
+### PeerMonitorStarted
+
+The first message of the stream.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sample_rate` | `uint32` | The audio's sample rate: 16000. |
+
 ### PeerNote
 
 A note for everyone, as a member shares it.
@@ -2285,6 +2477,7 @@ signed too.
 | `peer_port` | `uint32` | The port its PeerService listens on, where its calls to the receiver go. The receiver calls back there, at the address the call came from, so a new member doesn't need to be in its search yet. Port 6054 unless the satellite's pinnad.toml says otherwise. |
 | `answer_once` | `bool` | Answer once in the group is on. A member that has it on claims the wake word with the others. A sender that leaves it out, an older Pinna, reads as off. |
 | `share_notes` | `bool` | Share notes in the group is on. A sender that leaves it out, an older Pinna, reads as off. |
+| `baby_monitor` | `bool` | Its baby monitor is on. A sender that leaves it out, an older Pinna, reads as off. |
 
 ### PeerToolCall
 
@@ -2479,6 +2672,7 @@ A member of this satellite's group.
 | `last_seen_unix_ms` | `uint64` | When it last answered the search or a call, in milliseconds since the Unix epoch; 0 when it hasn't since pinnad started, and for this satellite. Kept in memory only. |
 | `has_password` | optional `bool` | It has a dashboard password, from its last signed call or answer. Unset until one arrived, and for this satellite. |
 | `shares_notes` | optional `bool` | It has Share notes in the group on, from its last signed call or answer. Unset until one arrived, and for this satellite. |
+| `baby_monitor` | optional `bool` | Its baby monitor is on, from its last signed call or answer. Unset until one arrived, and for this satellite: `Status.baby_monitor` has this satellite's own. |
 
 ### SatelliteGroupView
 
@@ -2575,6 +2769,7 @@ Runtime settings, persisted on the satellite and shared with Home Assistant.
 | `action_press` | [`ActionGesture`](#actiongesture) | What a press of the Action button does when the ring shows nothing for it to act on. It is `BUTTON_ACTION_REQUEST` until it is set. |
 | `action_double_press` | [`ActionGesture`](#actiongesture) | What two presses of the Action button within 0.4 seconds do. It is `BUTTON_ACTION_NOTHING` until it is set. |
 | `action_hold` | [`ActionGesture`](#actiongesture) | What holding the Action button for 2 seconds does. It is `BUTTON_ACTION_NOTHING` until it is set. |
+| `baby_monitor_sensitivity` | [`BabyMonitorSensitivity`](#babymonitorsensitivity) | How loud a sound must be before the baby monitor sends it. It is `BABY_MONITOR_SENSITIVITY_MEDIUM` until it is set. |
 
 ### Slot
 
@@ -2659,6 +2854,7 @@ The state of the satellite.
 | `recording` | [`Recording`](#recording) | The running recording. It is unset when none runs. |
 | `debugging` | [`Debugging`](#debugging) | Debugging. It is unset while debugging is off. |
 | `answered_by` | `string` | The satellite that answered the wake word instead of this one, by its friendly name, once this satellite stood down. Empty until then, and again at the next wake word. |
+| `baby_monitor` | [`BabyMonitor`](#babymonitor) | The baby monitor: this satellite's, and the room this satellite plays. The phase doesn't change for either. |
 
 ### TimelineBatch
 
@@ -2894,6 +3090,40 @@ milliseconds of each other and aren't aligned to the sample.
 | `AUDIO_SOURCE_LANES` | The capture node's lanes as the codec delivers them: signed 24-bit little-endian, interleaved, `RecordingStarted.lanes` of them. |
 | `AUDIO_SOURCE_BEFORE_GAIN` | The echo canceller's output before the gain of `pinnad`: signed 16-bit little-endian, mono. |
 | `AUDIO_SOURCE_REFERENCE` | The echo reference, as the echo canceller gets it: signed 16-bit little-endian, mono. |
+
+### BabyMonitorLink
+
+How the link from a member that plays a room to that room's satellite is.
+
+| Value | Description |
+| --- | --- |
+| `BABY_MONITOR_LINK_UNSPECIFIED` | Not set |
+| `BABY_MONITOR_LINK_CONNECTING` | Connecting, or reconnecting before the alarm. |
+| `BABY_MONITOR_LINK_CONNECTED` | Connected: the room's satellite answers and its microphones work. |
+| `BABY_MONITOR_LINK_MUTED` | Connected, and the room's microphones are off. |
+| `BABY_MONITOR_LINK_LOST` | Lost for 20 seconds or more: the alarm sounds every 2 minutes until the link is back or the member stops playing the room. |
+
+### BabyMonitorMode
+
+What the room's satellite sends to a member that plays it.
+
+| Value | Description |
+| --- | --- |
+| `BABY_MONITOR_MODE_UNSPECIFIED` | Not set |
+| `BABY_MONITOR_MODE_ON_NOISE` | Audio only while the room is loud, with 1 second from before the noise and 5 seconds after it. |
+| `BABY_MONITOR_MODE_ALWAYS` | Audio for as long as the member plays the room. |
+
+### BabyMonitorSensitivity
+
+How loud a sound must be, above the room's quietest moment of the last 10
+seconds, before the baby monitor sends it.
+
+| Value | Description |
+| --- | --- |
+| `BABY_MONITOR_SENSITIVITY_UNSPECIFIED` | Not set |
+| `BABY_MONITOR_SENSITIVITY_LOW` | Only loud sounds. |
+| `BABY_MONITOR_SENSITIVITY_MEDIUM` | The default. |
+| `BABY_MONITOR_SENSITIVITY_HIGH` | Quiet sounds too. |
 
 ### BluetoothState
 
@@ -3144,6 +3374,19 @@ What became of a message.
 | `OUTCOME_PLAYED` | It plays now. |
 | `OUTCOME_HELD` | It plays once the receiver is idle again and the microphones are on. |
 | `OUTCOME_REFUSED` | It won't play. `reason` says why. |
+
+### PeerMonitorEndReason
+
+Why a stream that plays a room ended.
+
+| Value | Description |
+| --- | --- |
+| `PEER_MONITOR_END_REASON_UNSPECIFIED` | Not set |
+| `PEER_MONITOR_END_REASON_TURNED_OFF` | Someone turned the baby monitor off. The only end without an alarm. |
+| `PEER_MONITOR_END_REASON_RESTARTING` | pinnad stops on the receiver: it restarts, or the satellite does. |
+| `PEER_MONITOR_END_REASON_REMOVED` | The member that plays the room was removed from the group. |
+| `PEER_MONITOR_END_REASON_GROUP_OFF` | Satellite group was turned off on the receiver. |
+| `PEER_MONITOR_END_REASON_MODE` | The receiver left standalone mode. |
 
 ### Phase
 

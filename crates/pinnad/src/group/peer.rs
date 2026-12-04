@@ -29,7 +29,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use buffa::MessageField;
-use connectrpc::{ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult};
+use connectrpc::{
+    ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
+};
 use pinna_api::peer_delivery::Outcome;
 use pinna_api::{
     PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList,
@@ -753,4 +755,23 @@ impl PeerService for PeerApi {
         };
         Response::ok(self.answer(&joined, Rpc::Call, &result))
     }
+
+    async fn monitor(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<ServiceStream<PeerEnvelope>> {
+        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+    }
+
+    async fn monitor_off(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+    }
 }
+
+/// The baby monitor's calls are in the API before their handlers (ADR 0046).
+const BABY_MONITOR_NOT_BUILT: &str = "The baby monitor isn't built yet.";

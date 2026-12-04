@@ -29,6 +29,10 @@ use pinna_api::{
     DeleteCalendarAccountRequest, DeleteCalendarAccountResponse, SetCalendarAccountRequest,
     SetCalendarAccountResponse, SetCalendarRequest, SetCalendarResponse,
 };
+use pinna_api::{
+    PlayBabyMonitorRequest, PlayBabyMonitorResponse, StopPlayingBabyMonitorRequest,
+    StopPlayingBabyMonitorResponse, TurnOffBabyMonitorRequest, TurnOffBabyMonitorResponse,
+};
 use pinna_assist::choices::Wanted;
 use pinna_assist::config::{Ack, CalendarKind, Station};
 use pinna_assist::presets::{
@@ -903,7 +907,34 @@ impl AssistantService for AssistantApi {
             ..Default::default()
         })
     }
+
+    async fn turn_off_baby_monitor(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, TurnOffBabyMonitorRequest>,
+    ) -> ServiceResult<TurnOffBabyMonitorResponse> {
+        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+    }
+
+    async fn play_baby_monitor(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PlayBabyMonitorRequest>,
+    ) -> ServiceResult<PlayBabyMonitorResponse> {
+        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+    }
+
+    async fn stop_playing_baby_monitor(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, StopPlayingBabyMonitorRequest>,
+    ) -> ServiceResult<StopPlayingBabyMonitorResponse> {
+        Err(ConnectError::unimplemented(BABY_MONITOR_NOT_BUILT))
+    }
 }
+
+/// The baby monitor's calls are in the API before their handlers (ADR 0046).
+const BABY_MONITOR_NOT_BUILT: &str = "The baby monitor isn't built yet.";
 
 #[cfg(test)]
 mod tests {

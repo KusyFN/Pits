@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use buffa::{Message as _, MessageField};
 use connectrpc::client::{ClientConfig, HttpClient};
-use connectrpc::{ConnectError, ErrorCode, RequestContext, Server, ServiceRequest, ServiceResult};
+use connectrpc::{
+    ConnectError, ErrorCode, RequestContext, Server, ServiceRequest, ServiceResult, ServiceStream,
+};
 use futures::future::BoxFuture;
 use pinna_api::peer_delivery::Outcome;
 use pinna_api::{
@@ -1033,6 +1035,22 @@ impl PeerService for AfterJoin {
         request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<PeerEnvelope> {
         self.inner.call(ctx, request).await
+    }
+
+    async fn monitor(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<ServiceStream<PeerEnvelope>> {
+        self.inner.monitor(ctx, request).await
+    }
+
+    async fn monitor_off(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        self.inner.monitor_off(ctx, request).await
     }
 }
 

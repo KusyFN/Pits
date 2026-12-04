@@ -4,7 +4,7 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Mode } from "./device_pb";
+import type { BabyMonitorMode, Mode } from "./device_pb";
 import { file_pinna_v1_device } from "./device_pb";
 import type { NoteSource } from "./people_pb";
 import { file_pinna_v1_people } from "./people_pb";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file pinna/v1/peer.proto.
  */
 export const file_pinna_v1_peer: GenFile = /*@__PURE__*/
-  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCKPAQoKUGVlclNlbmRlchIQCgh3ZWJfcG9ydBgBIAEoDRIcCgRtb2RlGAIgASgOMg4ucGlubmEudjEuTW9kZRIUCgxoYXNfcGFzc3dvcmQYAyABKAgSEQoJcGVlcl9wb3J0GAQgASgNEhMKC2Fuc3dlcl9vbmNlGAUgASgIEhMKC3NoYXJlX25vdGVzGAYgASgIIjEKCVBlZXJIZWxsbxIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyIlsKClBlZXJNZW1iZXISCwoDbWFjGAEgASgJEgwKBG5hbWUYAiABKAkSDwoHdmVyc2lvbhgDIAEoBBIPCgdyZW1vdmVkGAQgASgIEhAKCGtleV9oYXNoGAUgASgMIl0KDlBlZXJNZW1iZXJMaXN0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISJQoHbWVtYmVycxgCIAMoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXIiQQoLUGVlck1lc3NhZ2USJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0ZXh0GAIgASgJItQBCgxQZWVyRGVsaXZlcnkSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIvCgdvdXRjb21lGAIgASgOMh4ucGlubmEudjEuUGVlckRlbGl2ZXJ5Lk91dGNvbWUSDgoGcmVhc29uGAMgASgJIl0KB091dGNvbWUSFwoTT1VUQ09NRV9VTlNQRUNJRklFRBAAEhIKDk9VVENPTUVfUExBWUVEEAESEAoMT1VUQ09NRV9IRUxEEAISEwoPT1VUQ09NRV9SRUZVU0VEEAMiWgoMUGVlclRvb2xDYWxsEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdG9vbBgCIAEoCRIWCg5hcmd1bWVudHNfanNvbhgDIAEoCSJWCg5QZWVyVG9vbFJlc3VsdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRleHQYAiABKAkSEAoIaXNfZXJyb3IYAyABKAgiRwoPUGVlck5vdGVzRGlnZXN0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDgoGZGlnZXN0GAIgASgMIoEBCglQZWVyTm90ZXMSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIhCgVub3RlcxgCIAMoCzISLnBpbm5hLnYxLlBlZXJOb3RlEisKB3JlbW92ZWQYAyADKAsyGi5waW5uYS52MS5QZWVyTm90ZVJlbW92YWxzIoMBCghQZWVyTm90ZRIOCgZvcmlnaW4YASABKAkSCgoCaWQYAiABKAQSEAoIcmV2aXNpb24YAyABKAQSDAoEdGV4dBgEIAEoCRIVCg1zYXZlZF91bml4X21zGAUgASgEEiQKBnNvdXJjZRgGIAEoDjIULnBpbm5hLnYxLk5vdGVTb3VyY2UiLwoQUGVlck5vdGVSZW1vdmFscxIOCgZvcmlnaW4YASABKAkSCwoDaWRzGAIgAygEIn0KD1BlZXJKb2luUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCRILCgNrZXkYAiABKAwSJQoHbWVtYmVycxgDIAMoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXISEgoKc2VuZGVyX21hYxgEIAEoCRIQCgh3ZWJfcG9ydBgFIAEoDSI4ChBQZWVySm9pblJlc3BvbnNlEiQKBm1lbWJlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJNZW1iZXIyrwMKC1BlZXJTZXJ2aWNlEj0KBEpvaW4SGS5waW5uYS52MS5QZWVySm9pblJlcXVlc3QaGi5waW5uYS52MS5QZWVySm9pblJlc3BvbnNlEjoKCEdldEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCEdldE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjkKB0RlbGl2ZXISFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSNgoEQ2FsbBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZWIGcHJvdG8z", [file_pinna_v1_device, file_pinna_v1_people]);
+  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCKlAQoKUGVlclNlbmRlchIQCgh3ZWJfcG9ydBgBIAEoDRIcCgRtb2RlGAIgASgOMg4ucGlubmEudjEuTW9kZRIUCgxoYXNfcGFzc3dvcmQYAyABKAgSEQoJcGVlcl9wb3J0GAQgASgNEhMKC2Fuc3dlcl9vbmNlGAUgASgIEhMKC3NoYXJlX25vdGVzGAYgASgIEhQKDGJhYnlfbW9uaXRvchgHIAEoCCIxCglQZWVySGVsbG8SJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlciJbCgpQZWVyTWVtYmVyEgsKA21hYxgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAQSDwoHcmVtb3ZlZBgEIAEoCBIQCghrZXlfaGFzaBgFIAEoDCJdCg5QZWVyTWVtYmVyTGlzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEiUKB21lbWJlcnMYAiADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyIkEKC1BlZXJNZXNzYWdlEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdGV4dBgCIAEoCSLUAQoMUGVlckRlbGl2ZXJ5EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISLwoHb3V0Y29tZRgCIAEoDjIeLnBpbm5hLnYxLlBlZXJEZWxpdmVyeS5PdXRjb21lEg4KBnJlYXNvbhgDIAEoCSJdCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABISCg5PVVRDT01FX1BMQVlFRBABEhAKDE9VVENPTUVfSEVMRBACEhMKD09VVENPTUVfUkVGVVNFRBADIloKDFBlZXJUb29sQ2FsbBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRvb2wYAiABKAkSFgoOYXJndW1lbnRzX2pzb24YAyABKAkiVgoOUGVlclRvb2xSZXN1bHQSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0ZXh0GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIIkcKD1BlZXJOb3Rlc0RpZ2VzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEg4KBmRpZ2VzdBgCIAEoDCKBAQoJUGVlck5vdGVzEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISIQoFbm90ZXMYAiADKAsyEi5waW5uYS52MS5QZWVyTm90ZRIrCgdyZW1vdmVkGAMgAygLMhoucGlubmEudjEuUGVlck5vdGVSZW1vdmFscyKDAQoIUGVlck5vdGUSDgoGb3JpZ2luGAEgASgJEgoKAmlkGAIgASgEEhAKCHJldmlzaW9uGAMgASgEEgwKBHRleHQYBCABKAkSFQoNc2F2ZWRfdW5peF9tcxgFIAEoBBIkCgZzb3VyY2UYBiABKA4yFC5waW5uYS52MS5Ob3RlU291cmNlIi8KEFBlZXJOb3RlUmVtb3ZhbHMSDgoGb3JpZ2luGAEgASgJEgsKA2lkcxgCIAMoBCJyChJQZWVyTW9uaXRvclJlcXVlc3QSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchInCgRtb2RlGAIgASgOMhkucGlubmEudjEuQmFieU1vbml0b3JNb2RlEg0KBW5vbmNlGAMgASgMIpACChJQZWVyTW9uaXRvck1lc3NhZ2USJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchINCgVub25jZRgCIAEoDBILCgNzZXEYAyABKAQSLwoHc3RhcnRlZBgEIAEoCzIcLnBpbm5hLnYxLlBlZXJNb25pdG9yU3RhcnRlZEgAEjMKCWhlYXJ0YmVhdBgFIAEoCzIeLnBpbm5hLnYxLlBlZXJNb25pdG9ySGVhcnRiZWF0SAASDwoFYXVkaW8YBiABKAxIABINCgNnYXAYByABKA1IABIpCgVlbmRlZBgIIAEoCzIYLnBpbm5hLnYxLlBlZXJNb25pdG9yRW5kSABCBwoFZXZlbnQiKQoSUGVlck1vbml0b3JTdGFydGVkEhMKC3NhbXBsZV9yYXRlGAEgASgNIjkKFFBlZXJNb25pdG9ySGVhcnRiZWF0Eg0KBW11dGVkGAEgASgIEhIKCmNhcHR1cmVfb2sYAiABKAgiQAoOUGVlck1vbml0b3JFbmQSLgoGcmVhc29uGAEgASgOMh4ucGlubmEudjEuUGVlck1vbml0b3JFbmRSZWFzb24ifQoPUGVlckpvaW5SZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEgsKA2tleRgCIAEoDBIlCgdtZW1iZXJzGAMgAygLMhQucGlubmEudjEuUGVlck1lbWJlchISCgpzZW5kZXJfbWFjGAQgASgJEhAKCHdlYl9wb3J0GAUgASgNIjgKEFBlZXJKb2luUmVzcG9uc2USJAoGbWVtYmVyGAEgASgLMhQucGlubmEudjEuUGVlck1lbWJlcir9AQoUUGVlck1vbml0b3JFbmRSZWFzb24SJwojUEVFUl9NT05JVE9SX0VORF9SRUFTT05fVU5TUEVDSUZJRUQQABImCiJQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9UVVJORURfT0ZGEAESJgoiUEVFUl9NT05JVE9SX0VORF9SRUFTT05fUkVTVEFSVElORxACEiMKH1BFRVJfTU9OSVRPUl9FTkRfUkVBU09OX1JFTU9WRUQQAxIlCiFQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9HUk9VUF9PRkYQBBIgChxQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9NT0RFEAUyqgQKC1BlZXJTZXJ2aWNlEj0KBEpvaW4SGS5waW5uYS52MS5QZWVySm9pblJlcXVlc3QaGi5waW5uYS52MS5QZWVySm9pblJlc3BvbnNlEjoKCEdldEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCEdldE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjkKB0RlbGl2ZXISFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSNgoEQ2FsbBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI7CgdNb25pdG9yEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlMAESPAoKTW9uaXRvck9mZhIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZWIGcHJvdG8z", [file_pinna_v1_device, file_pinna_v1_people]);
 
 /**
  * A signed call or answer.
@@ -123,6 +123,14 @@ export type PeerSender = Message<"pinna.v1.PeerSender"> & {
    * @generated from field: bool share_notes = 6;
    */
   shareNotes: boolean;
+
+  /**
+   * Its baby monitor is on (ADR 0046). A sender that leaves it out, an older
+   * Pinna, reads as off.
+   *
+   * @generated from field: bool baby_monitor = 7;
+   */
+  babyMonitor: boolean;
 };
 
 /**
@@ -562,6 +570,199 @@ export const PeerNoteRemovalsSchema: GenMessage<PeerNoteRemovals> = /*@__PURE__*
   messageDesc(file_pinna_v1_peer, 12);
 
 /**
+ * A request to play the receiver's room.
+ *
+ * @generated from message pinna.v1.PeerMonitorRequest
+ */
+export type PeerMonitorRequest = Message<"pinna.v1.PeerMonitorRequest"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * What the receiver sends.
+   *
+   * @generated from field: pinna.v1.BabyMonitorMode mode = 2;
+   */
+  mode: BabyMonitorMode;
+
+  /**
+   * 16 random bytes, new for each request. Every message of the answer
+   * carries them.
+   *
+   * @generated from field: bytes nonce = 3;
+   */
+  nonce: Uint8Array;
+};
+
+/**
+ * Describes the message pinna.v1.PeerMonitorRequest.
+ * Use `create(PeerMonitorRequestSchema)` to create a new message.
+ */
+export const PeerMonitorRequestSchema: GenMessage<PeerMonitorRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 13);
+
+/**
+ * One message of the stream that plays a room.
+ *
+ * @generated from message pinna.v1.PeerMonitorMessage
+ */
+export type PeerMonitorMessage = Message<"pinna.v1.PeerMonitorMessage"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The request's nonce. The member that plays the room drops a message with
+   * another.
+   *
+   * @generated from field: bytes nonce = 2;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * 0 for `started`, then one more for each message. The member that plays
+   * the room drops a message whose number doesn't rise, and treats a number
+   * that skips as a broken link.
+   *
+   * @generated from field: uint64 seq = 3;
+   */
+  seq: bigint;
+
+  /**
+   * What the message carries.
+   *
+   * @generated from oneof pinna.v1.PeerMonitorMessage.event
+   */
+  event: {
+    /**
+     * The first message: the stream is accepted.
+     *
+     * @generated from field: pinna.v1.PeerMonitorStarted started = 4;
+     */
+    value: PeerMonitorStarted;
+    case: "started";
+  } | {
+    /**
+     * Sent every second.
+     *
+     * @generated from field: pinna.v1.PeerMonitorHeartbeat heartbeat = 5;
+     */
+    value: PeerMonitorHeartbeat;
+    case: "heartbeat";
+  } | {
+    /**
+     * 100 milliseconds of the room: 16 kHz mono PCM, signed 16-bit
+     * little-endian samples.
+     *
+     * @generated from field: bytes audio = 6;
+     */
+    value: Uint8Array;
+    case: "audio";
+  } | {
+    /**
+     * How many 100-millisecond chunks the receiver dropped because the
+     * member fell behind. The audio after it is the newest.
+     *
+     * @generated from field: uint32 gap = 7;
+     */
+    value: number;
+    case: "gap";
+  } | {
+    /**
+     * The last message, with the reason.
+     *
+     * @generated from field: pinna.v1.PeerMonitorEnd ended = 8;
+     */
+    value: PeerMonitorEnd;
+    case: "ended";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message pinna.v1.PeerMonitorMessage.
+ * Use `create(PeerMonitorMessageSchema)` to create a new message.
+ */
+export const PeerMonitorMessageSchema: GenMessage<PeerMonitorMessage> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 14);
+
+/**
+ * The first message of the stream.
+ *
+ * @generated from message pinna.v1.PeerMonitorStarted
+ */
+export type PeerMonitorStarted = Message<"pinna.v1.PeerMonitorStarted"> & {
+  /**
+   * The audio's sample rate: 16000.
+   *
+   * @generated from field: uint32 sample_rate = 1;
+   */
+  sampleRate: number;
+};
+
+/**
+ * Describes the message pinna.v1.PeerMonitorStarted.
+ * Use `create(PeerMonitorStartedSchema)` to create a new message.
+ */
+export const PeerMonitorStartedSchema: GenMessage<PeerMonitorStarted> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 15);
+
+/**
+ * The room's state, every second.
+ *
+ * @generated from message pinna.v1.PeerMonitorHeartbeat
+ */
+export type PeerMonitorHeartbeat = Message<"pinna.v1.PeerMonitorHeartbeat"> & {
+  /**
+   * The room's microphones are off.
+   *
+   * @generated from field: bool muted = 1;
+   */
+  muted: boolean;
+
+  /**
+   * The microphones delivered audio in the last second, muted or not.
+   *
+   * @generated from field: bool capture_ok = 2;
+   */
+  captureOk: boolean;
+};
+
+/**
+ * Describes the message pinna.v1.PeerMonitorHeartbeat.
+ * Use `create(PeerMonitorHeartbeatSchema)` to create a new message.
+ */
+export const PeerMonitorHeartbeatSchema: GenMessage<PeerMonitorHeartbeat> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 16);
+
+/**
+ * Why the stream ended.
+ *
+ * @generated from message pinna.v1.PeerMonitorEnd
+ */
+export type PeerMonitorEnd = Message<"pinna.v1.PeerMonitorEnd"> & {
+  /**
+   * The reason.
+   *
+   * @generated from field: pinna.v1.PeerMonitorEndReason reason = 1;
+   */
+  reason: PeerMonitorEndReason;
+};
+
+/**
+ * Describes the message pinna.v1.PeerMonitorEnd.
+ * Use `create(PeerMonitorEndSchema)` to create a new message.
+ */
+export const PeerMonitorEndSchema: GenMessage<PeerMonitorEnd> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 17);
+
+/**
  * @generated from message pinna.v1.PeerJoinRequest
  */
 export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
@@ -608,7 +809,7 @@ export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
  * Use `create(PeerJoinRequestSchema)` to create a new message.
  */
 export const PeerJoinRequestSchema: GenMessage<PeerJoinRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_peer, 13);
+  messageDesc(file_pinna_v1_peer, 18);
 
 /**
  * @generated from message pinna.v1.PeerJoinResponse
@@ -627,7 +828,60 @@ export type PeerJoinResponse = Message<"pinna.v1.PeerJoinResponse"> & {
  * Use `create(PeerJoinResponseSchema)` to create a new message.
  */
 export const PeerJoinResponseSchema: GenMessage<PeerJoinResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_peer, 14);
+  messageDesc(file_pinna_v1_peer, 19);
+
+/**
+ * Why a stream that plays a room ended.
+ *
+ * @generated from enum pinna.v1.PeerMonitorEndReason
+ */
+export enum PeerMonitorEndReason {
+  /**
+   * @generated from enum value: PEER_MONITOR_END_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Someone turned the baby monitor off. The only end without an alarm.
+   *
+   * @generated from enum value: PEER_MONITOR_END_REASON_TURNED_OFF = 1;
+   */
+  TURNED_OFF = 1,
+
+  /**
+   * pinnad stops on the receiver: it restarts, or the satellite does.
+   *
+   * @generated from enum value: PEER_MONITOR_END_REASON_RESTARTING = 2;
+   */
+  RESTARTING = 2,
+
+  /**
+   * The member that plays the room was removed from the group.
+   *
+   * @generated from enum value: PEER_MONITOR_END_REASON_REMOVED = 3;
+   */
+  REMOVED = 3,
+
+  /**
+   * Satellite group was turned off on the receiver.
+   *
+   * @generated from enum value: PEER_MONITOR_END_REASON_GROUP_OFF = 4;
+   */
+  GROUP_OFF = 4,
+
+  /**
+   * The receiver left standalone mode.
+   *
+   * @generated from enum value: PEER_MONITOR_END_REASON_MODE = 5;
+   */
+  MODE = 5,
+}
+
+/**
+ * Describes the enum pinna.v1.PeerMonitorEndReason.
+ */
+export const PeerMonitorEndReasonSchema: GenEnum<PeerMonitorEndReason> = /*@__PURE__*/
+  enumDesc(file_pinna_v1_peer, 0);
 
 /**
  * The calls the satellites of a group (ADR 0026) make to each other. Only
@@ -654,6 +908,8 @@ export const PeerJoinResponseSchema: GenMessage<PeerJoinResponse> = /*@__PURE__*
  * - `invalid_argument`: the body isn't the message the call takes, or the
  *   key in a `Join` isn't 32 bytes.
  * - `unimplemented`: the receiver has no notes store (`GetNotes`, `PutNotes`).
+ * - `failed_precondition` with the reason, for `Monitor`: the receiver's baby
+ *   monitor is off, it isn't in standalone mode, or 3 members play it already.
  *
  * @generated from service pinna.v1.PeerService
  */
@@ -769,6 +1025,40 @@ export const PeerService: GenService<{
    * @generated from rpc pinna.v1.PeerService.Call
    */
   call: {
+    methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Plays the receiver's room on the sender (ADR 0046). Body
+   * `PeerMonitorRequest`. The answer is a stream of envelopes, each signed
+   * as "Monitor/answer" with a `PeerMonitorMessage` body that carries the
+   * request's nonce and a sequence number. The receiver accepts only while
+   * its baby monitor is on, in standalone mode, and while fewer than 3
+   * members play it. It sends a heartbeat every second, and audio as the
+   * mode asks. A member it falls behind loses the oldest audio, and a `gap`
+   * says how much. The stream ends with `ended` when the baby monitor is
+   * turned off, when pinnad stops, when the sender is removed from the
+   * group, and when Satellite group is turned off. A receiver with a
+   * dashboard password refuses a sender without one.
+   *
+   * @generated from rpc pinna.v1.PeerService.Monitor
+   */
+  monitor: {
+    methodKind: "server_streaming";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Turns the receiver's baby monitor off (ADR 0046). Body `PeerHello`,
+   * answer `PeerHello`. Every member that plays it gets `ended` with
+   * `PEER_MONITOR_END_REASON_TURNED_OFF`. Turning off one that is off
+   * succeeds. A receiver with a dashboard password refuses a sender without
+   * one.
+   *
+   * @generated from rpc pinna.v1.PeerService.MonitorOff
+   */
+  monitorOff: {
     methodKind: "unary";
     input: typeof PeerEnvelopeSchema;
     output: typeof PeerEnvelopeSchema;

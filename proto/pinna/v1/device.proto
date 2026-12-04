@@ -623,6 +623,9 @@ message Status {
   // friendly name, once this satellite stood down. Empty until then, and
   // again at the next wake word.
   string answered_by = 35;
+  // The baby monitor (ADR 0046): this satellite's, and the room this
+  // satellite plays. The phase doesn't change for either.
+  BabyMonitor baby_monitor = 36;
 }
 
 // Debugging as it runs: the seconds left of each part.
@@ -644,6 +647,73 @@ message Recording {
   string from = 2;
   // What the audio is for.
   RecordingKind kind = 3;
+}
+
+// The baby monitor on this satellite (ADR 0046). Someone at the satellite
+// turns it on by holding Action for 2 seconds; nothing else does.
+message BabyMonitor {
+  // This satellite's baby monitor is on: other members of the group may play
+  // this room.
+  bool on = 1;
+  // When it was turned on, in milliseconds since the Unix epoch. 0 while off.
+  uint64 on_since_unix_ms = 2;
+  // The members that play this room now, by friendly name.
+  repeated string played_by = 3;
+  // Audio leaves now: the room is loud, or a member plays it in
+  // `BABY_MONITOR_MODE_ALWAYS`.
+  bool sending = 4;
+  // The room this satellite plays. Unset when it plays none.
+  BabyMonitorPlaying playing = 5;
+}
+
+// The room a satellite plays, and how the link to it is.
+message BabyMonitorPlaying {
+  // The member whose room plays, in lowercase colon form.
+  string mac = 1;
+  // The member's friendly name.
+  string name = 2;
+  // What the member sends.
+  BabyMonitorMode mode = 3;
+  // How the link to the member is.
+  BabyMonitorLink link = 4;
+  // When the link took its state, in milliseconds since the Unix epoch.
+  uint64 link_since_unix_ms = 5;
+}
+
+// What the room's satellite sends to a member that plays it.
+enum BabyMonitorMode {
+  BABY_MONITOR_MODE_UNSPECIFIED = 0;
+  // Audio only while the room is loud, with 1 second from before the noise
+  // and 5 seconds after it.
+  BABY_MONITOR_MODE_ON_NOISE = 1;
+  // Audio for as long as the member plays the room.
+  BABY_MONITOR_MODE_ALWAYS = 2;
+}
+
+// How the link from a member that plays a room to that room's satellite is.
+enum BabyMonitorLink {
+  BABY_MONITOR_LINK_UNSPECIFIED = 0;
+  // Connecting, or reconnecting before the alarm.
+  BABY_MONITOR_LINK_CONNECTING = 1;
+  // Connected: the room's satellite answers and its microphones work.
+  BABY_MONITOR_LINK_CONNECTED = 2;
+  // Connected, and the room's microphones are off.
+  BABY_MONITOR_LINK_MUTED = 3;
+  // Lost for 20 seconds or more: the alarm sounds every 2 minutes until the
+  // link is back or the member stops playing the room.
+  BABY_MONITOR_LINK_LOST = 4;
+}
+
+// How loud a sound must be, above the room's quietest moment of the last 10
+// seconds, before the baby monitor sends it (ADR 0046).
+enum BabyMonitorSensitivity {
+  BABY_MONITOR_SENSITIVITY_UNSPECIFIED = 0;
+  // Only loud sounds.
+  BABY_MONITOR_SENSITIVITY_LOW = 1;
+  // The default.
+  BABY_MONITOR_SENSITIVITY_MEDIUM = 2;
+  // Quiet sounds too.
+  BABY_MONITOR_SENSITIVITY_HIGH = 3;
 }
 
 // What a recording from the microphones is for.
@@ -986,6 +1056,9 @@ message Settings {
   // What holding the Action button for 2 seconds does. It is
   // `BUTTON_ACTION_NOTHING` until it is set.
   ActionGesture action_hold = 28;
+  // How loud a sound must be before the baby monitor sends it (ADR 0046).
+  // It is `BABY_MONITOR_SENSITIVITY_MEDIUM` until it is set.
+  BabyMonitorSensitivity baby_monitor_sensitivity = 29;
 }
 
 // What one gesture of the Action button does (ADR 0048). A press acts on what
@@ -1281,6 +1354,9 @@ message UpdateSettingsRequest {
   // other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is
   // released.
   ActionGesture action_hold = 29;
+  // How loud a sound must be before the baby monitor sends it.
+  // `BABY_MONITOR_SENSITIVITY_UNSPECIFIED` fails with `invalid_argument`.
+  optional BabyMonitorSensitivity baby_monitor_sensitivity = 30;
 }
 
 // Only the fields that are set change.

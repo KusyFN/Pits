@@ -125,6 +125,27 @@ service AssistantService {
   // group or the satellite isn't a member, and `unavailable` while the
   // satellite group isn't running.
   rpc RemoveGroupMember(RemoveGroupMemberRequest) returns (RemoveGroupMemberResponse);
+  // Turns a baby monitor off (ADR 0046): this satellite's, or a member's.
+  // A member's is turned off with a signed call; every member that plays it
+  // stops, without an alarm. Only holding Action at the satellite turns a
+  // baby monitor on. Turning off one that is off succeeds. Refused with
+  // `failed_precondition` and the reason when the member isn't in the group
+  // or refuses the call, such as a member with a dashboard password when
+  // this satellite has none, and with `unavailable` when the member doesn't
+  // answer.
+  rpc TurnOffBabyMonitor(TurnOffBabyMonitorRequest) returns (TurnOffBabyMonitorResponse);
+  // Plays a member's room on this satellite (ADR 0046), in place of the room
+  // it played before. Its link and the alarm are in `Status.baby_monitor`.
+  // Refused with `failed_precondition` and the reason: this satellite isn't
+  // in standalone mode or in a group, its volume is 0, or the member refuses
+  // (its baby monitor is off, it isn't in standalone mode, or 3 members play
+  // it already); with `invalid_argument` when the mode is unspecified or the
+  // MAC isn't a member's; and with `unavailable` when the member doesn't
+  // answer.
+  rpc PlayBabyMonitor(PlayBabyMonitorRequest) returns (PlayBabyMonitorResponse);
+  // Stops playing a member's room on this satellite. The room's baby monitor
+  // stays on. Does nothing when this satellite plays no room.
+  rpc StopPlayingBabyMonitor(StopPlayingBabyMonitorRequest) returns (StopPlayingBabyMonitorResponse);
 }
 
 // What a `ListChoices` request asks for.
@@ -895,6 +916,10 @@ message SatelliteGroupMember {
   // It has Share notes in the group on, from its last signed call or answer.
   // Unset until one arrived, and for this satellite.
   optional bool shares_notes = 7;
+  // Its baby monitor is on (ADR 0046), from its last signed call or answer.
+  // Unset until one arrived, and for this satellite: `Status.baby_monitor`
+  // has this satellite's own.
+  optional bool baby_monitor = 8;
 }
 
 // A satellite the search found, other than a member still in this group.
@@ -933,3 +958,25 @@ message SatelliteGroupCandidate {
   // name can be added, and when Add isn't offered.
   string name_refusal = 5;
 }
+
+message TurnOffBabyMonitorRequest {
+  // The member whose baby monitor to turn off, in lowercase colon form, as
+  // `SatelliteGroupMember.mac` has it. Empty for this satellite's own.
+  string mac = 1;
+}
+
+message TurnOffBabyMonitorResponse {}
+
+message PlayBabyMonitorRequest {
+  // The member whose room to play, in lowercase colon form, as
+  // `SatelliteGroupMember.mac` has it. Not this satellite's own.
+  string mac = 1;
+  // What the member sends.
+  BabyMonitorMode mode = 2;
+}
+
+message PlayBabyMonitorResponse {}
+
+message StopPlayingBabyMonitorRequest {}
+
+message StopPlayingBabyMonitorResponse {}

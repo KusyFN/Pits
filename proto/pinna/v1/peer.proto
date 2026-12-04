@@ -29,6 +29,8 @@ import "pinna/v1/people.proto";
 // - `invalid_argument`: the body isn't the message the call takes, or the
 //   key in a `Join` isn't 32 bytes.
 // - `unimplemented`: the receiver has no notes store (`GetNotes`, `PutNotes`).
+// - `failed_precondition` with the reason, for `Monitor`: the receiver's baby
+//   monitor is off, it isn't in standalone mode, or 3 members play it already.
 service PeerService {
   // Adds the receiver to the sender's group: the group id, its key and its
   // member list. The only unsigned call, since the receiver has no key yet.
@@ -89,6 +91,24 @@ service PeerService {
   // `satellite`: it never passes a call on. A receiver with a dashboard
   // password refuses a sender without one.
   rpc Call(PeerEnvelope) returns (PeerEnvelope);
+  // Plays the receiver's room on the sender (ADR 0046). Body
+  // `PeerMonitorRequest`. The answer is a stream of envelopes, each signed
+  // as "Monitor/answer" with a `PeerMonitorMessage` body that carries the
+  // request's nonce and a sequence number. The receiver accepts only while
+  // its baby monitor is on, in standalone mode, and while fewer than 3
+  // members play it. It sends a heartbeat every second, and audio as the
+  // mode asks. A member it falls behind loses the oldest audio, and a `gap`
+  // says how much. The stream ends with `ended` when the baby monitor is
+  // turned off, when pinnad stops, when the sender is removed from the
+  // group, and when Satellite group is turned off. A receiver with a
+  // dashboard password refuses a sender without one.
+  rpc Monitor(PeerEnvelope) returns (stream PeerEnvelope);
+  // Turns the receiver's baby monitor off (ADR 0046). Body `PeerHello`,
+  // answer `PeerHello`. Every member that plays it gets `ended` with
+  // `PEER_MONITOR_END_REASON_TURNED_OFF`. Turning off one that is off
+  // succeeds. A receiver with a dashboard password refuses a sender without
+  // one.
+  rpc MonitorOff(PeerEnvelope) returns (PeerEnvelope);
 }
 
 // A signed call or answer.
@@ -135,6 +155,9 @@ message PeerSender {
   // Share notes in the group is on. A sender that leaves it out, an older
   // Pinna, reads as off.
   bool share_notes = 6;
+  // Its baby monitor is on (ADR 0046). A sender that leaves it out, an older
+  // Pinna, reads as off.
+  bool baby_monitor = 7;
 
   // The mode is here and not in the mDNS record, so a mode change doesn't
   // restart systemd-resolved (ADR 0024). The port is here because a new
@@ -271,6 +294,84 @@ message PeerNoteRemovals {
   string origin = 1;
   // The numbers of the removed notes, ascending.
   repeated uint64 ids = 2;
+}
+
+// A request to play the receiver's room.
+message PeerMonitorRequest {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // What the receiver sends.
+  BabyMonitorMode mode = 2;
+  // 16 random bytes, new for each request. Every message of the answer
+  // carries them.
+  bytes nonce = 3;
+
+  // The envelope's tag covers no position in a stream. The nonce and the
+  // sequence number keep a recorded message, such as a heartbeat that hides
+  // a dead link, from being played into another stream or again.
+}
+
+// One message of the stream that plays a room.
+message PeerMonitorMessage {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The request's nonce. The member that plays the room drops a message with
+  // another.
+  bytes nonce = 2;
+  // 0 for `started`, then one more for each message. The member that plays
+  // the room drops a message whose number doesn't rise, and treats a number
+  // that skips as a broken link.
+  uint64 seq = 3;
+  // What the message carries.
+  oneof event {
+    // The first message: the stream is accepted.
+    PeerMonitorStarted started = 4;
+    // Sent every second.
+    PeerMonitorHeartbeat heartbeat = 5;
+    // 100 milliseconds of the room: 16 kHz mono PCM, signed 16-bit
+    // little-endian samples.
+    bytes audio = 6;
+    // How many 100-millisecond chunks the receiver dropped because the
+    // member fell behind. The audio after it is the newest.
+    uint32 gap = 7;
+    // The last message, with the reason.
+    PeerMonitorEnd ended = 8;
+  }
+}
+
+// The first message of the stream.
+message PeerMonitorStarted {
+  // The audio's sample rate: 16000.
+  uint32 sample_rate = 1;
+}
+
+// The room's state, every second.
+message PeerMonitorHeartbeat {
+  // The room's microphones are off.
+  bool muted = 1;
+  // The microphones delivered audio in the last second, muted or not.
+  bool capture_ok = 2;
+}
+
+// Why the stream ended.
+message PeerMonitorEnd {
+  // The reason.
+  PeerMonitorEndReason reason = 1;
+}
+
+// Why a stream that plays a room ended.
+enum PeerMonitorEndReason {
+  PEER_MONITOR_END_REASON_UNSPECIFIED = 0;
+  // Someone turned the baby monitor off. The only end without an alarm.
+  PEER_MONITOR_END_REASON_TURNED_OFF = 1;
+  // pinnad stops on the receiver: it restarts, or the satellite does.
+  PEER_MONITOR_END_REASON_RESTARTING = 2;
+  // The member that plays the room was removed from the group.
+  PEER_MONITOR_END_REASON_REMOVED = 3;
+  // Satellite group was turned off on the receiver.
+  PEER_MONITOR_END_REASON_GROUP_OFF = 4;
+  // The receiver left standalone mode.
+  PEER_MONITOR_END_REASON_MODE = 5;
 }
 
 message PeerJoinRequest {

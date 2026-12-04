@@ -91,6 +91,7 @@ export const DOCS_NAV: DocGroup[] = [
     items: [
       { slug: "goals", title: "Goals" },
       { slug: "status", title: "Status and roadmap" },
+      { slug: "release-notes", title: "Release notes" },
     ],
   },
 ];

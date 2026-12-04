@@ -13,6 +13,7 @@ import {
   newestStable,
   nextVersion,
   pickVersions,
+  releaseTags,
 } from "./scripts/docs-archive.mjs";
 
 const base = SITE_BASE.replace(/\/+$/, "");
@@ -57,10 +58,26 @@ const WITHDRAWN = JSON.parse(
 const ARCHIVED = pickVersions(git("tag", "--list", "v*").split("\n").filter(Boolean), WITHDRAWN);
 extractArchive(REPO, ARCHIVED, ARCHIVE);
 const STABLE = newestStable(ARCHIVED);
+/**
+ * The releases the docs' Release notes page lists, newest first, with the
+ * date of their tag. Their notes come from releases/ in this checkout, so a
+ * correction there reaches every version of the page.
+ */
+const TAG_DATES = new Map(
+  git("for-each-ref", "--format=%(refname:lstrip=2) %(creatordate:short)", "refs/tags/v*")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split(" ")),
+);
+const RELEASES = releaseTags([...TAG_DATES.keys()], WITHDRAWN).map((tag) => ({
+  tag,
+  date: TAG_DATES.get(tag),
+}));
 const DOCS_VERSIONS = {
   stable: STABLE,
   next: nextVersion(SITE_VERSION.describe),
   archived: ARCHIVED,
+  releases: RELEASES,
 };
 
 /** The release a Markdown file comes from ("v0.7.0"), or null for main. */
@@ -199,6 +216,43 @@ const themedScreenshots = {
 };
 
 /**
+ * The Release notes page draws releases/<version>.md one after the other,
+ * under a heading of its own for each release. A notes file's title goes, its
+ * other headings move down a level, and their ids start with the version, so
+ * that the sections of different releases ("Highlights", "Fixed") get
+ * different anchors.
+ */
+const RELEASE_NOTES = fileURLToPath(new URL("../releases/", import.meta.url));
+const releaseNoteHeadings = ({ fileURL }) => {
+  const file = fileURL ? fileURLToPath(fileURL) : "";
+  const version = file.startsWith(RELEASE_NOTES) ? file.slice(RELEASE_NOTES.length, -".md".length) : null;
+  const used = new Map();
+  return {
+    name: "release-note-headings",
+    element: {
+      filter: ["h1", "h2", "h3", "h4", "h5"],
+      visit(node, ctx) {
+        if (!version) return;
+        if (node.tagName === "h1") {
+          ctx.removeNode(node);
+          return;
+        }
+        const slug = ctx
+          .textContent(node)
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s-]/gu, "")
+          .trim()
+          .replace(/\s+/g, "-");
+        const count = used.get(slug) ?? 0;
+        used.set(slug, count + 1);
+        ctx.setField(node, "tagName", `h${Number(node.tagName[1]) + 1}`);
+        ctx.setProperty(node, "id", `${version}-${slug}${count ? `-${count}` : ""}`);
+      },
+    },
+  };
+};
+
+/**
  * Wrap each table in a scroll container so wide tables scroll horizontally
  * on narrow screens instead of squashing their columns.
  */
@@ -238,7 +292,7 @@ export default defineConfig({
   integrations: [sitemap({ filter: inSitemap })],
 
   markdown: {
-    processor: satteri({ hastPlugins: [inlineDiagrams, themedScreenshots, basePathLinks, tableScroll] }),
+    processor: satteri({ hastPlugins: [inlineDiagrams, themedScreenshots, basePathLinks, releaseNoteHeadings, tableScroll] }),
     shikiConfig: {
       themes: {
         light: "github-light-default",

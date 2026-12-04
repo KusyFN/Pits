@@ -6,6 +6,7 @@ on:
     paths:
       - "website/**"
       - "design/**"
+      - "releases/**"
       - "services/updates/withdrawn.json"
       - ".github/workflows/deploy-site.yml"
   # A published release adds its docs to the version menu.

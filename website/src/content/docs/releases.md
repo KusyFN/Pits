@@ -256,7 +256,10 @@ Read.
    GitHub, a beta as a prerelease. Publish it there; satellites on its channel
    find it at their next check. Publishing also deploys the website: a stable
    release becomes the docs at `/docs/`, and a beta gets its own docs at
-   `/docs/v0.4.0-beta.1/` until its stable release comes out.
+   `/docs/v0.4.0-beta.1/` until its stable release comes out. Its notes
+   appear on the [Release notes](/docs/release-notes/) page of every version
+   of the docs from its own on, read from `releases/` on main, so a
+   correction there reaches all of them.
 
 ## What's next
 

@@ -2,7 +2,7 @@
 // /docs/, main is at /docs/next/, and the other releases that
 // scripts/docs-archive.mjs picks are at /docs/<tag>/. Without a stable
 // release, main is at /docs/.
-import { getCollection } from "astro:content";
+import { getCollection, type CollectionEntry } from "astro:content";
 import { DOCS_NAV, versionDocHref, type DocGroup } from "./site";
 
 // Set by astro.config.mjs from the release tags at build time.
@@ -10,6 +10,8 @@ declare const __PINNA_DOCS_VERSIONS__: {
   stable: string | null;
   next: { label: string; ahead: string | null };
   archived: string[];
+  /** Every release but the withdrawn ones, newest first, with its tag's date. */
+  releases: { tag: string; date?: string }[];
 };
 export const DOCS_VERSIONS = __PINNA_DOCS_VERSIONS__;
 
@@ -38,6 +40,32 @@ export const versionName = (tag: string) => tag.replace(/^v/, "");
 
 export const isBeta = (tag: string) => /-beta\.\d+$/.test(tag);
 
+/** The Release notes page, which the site draws for every version from releases/. */
+export const RELEASE_NOTES = { slug: "release-notes", title: "Release notes" };
+
+export type ReleaseNotes = {
+  /** "0.9.0-beta.6" */
+  version: string;
+  /** The tag's date, "2026-12-04". */
+  date?: string;
+  entry: CollectionEntry<"releaseNotes">;
+};
+
+/**
+ * The releases a version's Release notes page lists, newest first: the
+ * releases up to its own, or every release for main. A release without a
+ * notes file is left out.
+ */
+export async function releaseNotesFor(version: DocsVersion): Promise<ReleaseNotes[]> {
+  const notes = new Map((await getCollection("releaseNotes")).map((e) => [e.id, e]));
+  const releases = DOCS_VERSIONS.releases;
+  const own = version.tag ? releases.findIndex((r) => r.tag === version.tag) : 0;
+  return releases.slice(Math.max(own, 0)).flatMap(({ tag, date }) => {
+    const entry = notes.get(versionName(tag));
+    return entry ? [{ version: versionName(tag), date, entry }] : [];
+  });
+}
+
 /** Page titles by slug ("" is the overview), per release; undefined is main. */
 let pages: Promise<Map<string | undefined, Map<string, string>>> | undefined;
 
@@ -54,6 +82,7 @@ function pagesByVersion() {
       const [tag, ...rest] = entry.id.split("/");
       map.get(tag)?.set(slug(rest.join("/")), entry.data.title);
     }
+    for (const titles of map.values()) titles.set(RELEASE_NOTES.slug, RELEASE_NOTES.title);
     return map;
   })();
   return pages;

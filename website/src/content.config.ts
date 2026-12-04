@@ -26,4 +26,16 @@ const archive = defineCollection({
   schema,
 });
 
-export const collections = { docs, archive };
+/**
+ * The release notes, releases/<version>.md, for the docs' Release notes page.
+ * They have no frontmatter. The id is the version as written ("0.9.0-beta.6").
+ */
+const releaseNotes = defineCollection({
+  loader: glob({
+    base: "../releases",
+    pattern: "*.md",
+    generateId: ({ entry }) => entry.replace(/\.md$/, ""),
+  }),
+});
+
+export const collections = { docs, archive, releaseNotes };

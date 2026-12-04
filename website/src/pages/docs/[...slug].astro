@@ -3,7 +3,17 @@ import { getCollection, render, type CollectionEntry } from "astro:content";
 import Redirect from "../../components/Redirect.astro";
 import DocsLayout from "../../layouts/DocsLayout.astro";
 import { versionDocHref } from "../../lib/site";
-import { DEFAULT, NEXT, hasPage, type DocsVersion } from "../../lib/versions";
+import {
+  DEFAULT,
+  NEXT,
+  RELEASE_NOTES,
+  VERSIONS,
+  hasPage,
+  isBeta,
+  pageIn,
+  releaseNotesFor,
+  type DocsVersion,
+} from "../../lib/versions";
 
 type Props =
   | {
@@ -11,6 +21,7 @@ type Props =
       slug: string;
       version: DocsVersion;
     }
+  | { notes: DocsVersion }
   | { redirect: string };
 
 export async function getStaticPaths() {
@@ -28,6 +39,12 @@ export async function getStaticPaths() {
     const version: DocsVersion = { tag, prefix: tag === DEFAULT.tag ? "" : tag };
     return { params: { slug: path(version.prefix, slug) }, props: { entry, slug, version } };
   });
+  // The release notes aren't a docs page in git: every version gets the page,
+  // with the releases up to its own.
+  const notes = VERSIONS.map((version) => ({
+    params: { slug: path(version.prefix, RELEASE_NOTES.slug) },
+    props: { notes: version },
+  }));
 
   const redirects = [];
   if (DEFAULT.tag) {
@@ -41,6 +58,10 @@ export async function getStaticPaths() {
         });
       }
     }
+    redirects.push({
+      params: { slug: path(DEFAULT.tag, RELEASE_NOTES.slug) },
+      props: { redirect: versionDocHref(RELEASE_NOTES.slug) },
+    });
     // A page only main has: its default address leads on to the next docs, so
     // that links to /docs/<page>/ keep working until the page is released.
     for (const { props } of main) {
@@ -52,12 +73,32 @@ export async function getStaticPaths() {
       }
     }
   }
-  return [...main, ...releases, ...redirects];
+  return [...main, ...releases, ...notes, ...redirects];
 }
 
 const props = Astro.props;
 const page = "entry" in props ? props : undefined;
 const rendered = page ? await render(page.entry) : undefined;
+
+const notesVersion = "notes" in props ? props.notes : undefined;
+const releaseNotes = notesVersion
+  ? await Promise.all(
+      (await releaseNotesFor(notesVersion)).map(async (release) => ({
+        ...release,
+        beta: isBeta(release.version),
+        day: release.date
+          ? new Date(`${release.date}T00:00:00Z`).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+              timeZone: "UTC",
+            })
+          : undefined,
+        Content: (await render(release.entry)).Content,
+      })),
+    )
+  : [];
+const updateHref = notesVersion ? await pageIn(notesVersion, "update") : undefined;
 ---
 
 {
@@ -71,6 +112,35 @@ const rendered = page ? await render(page.entry) : undefined;
       headings={rendered.headings}
     >
       <rendered.Content />
+    </DocsLayout>
+  ) : notesVersion ? (
+    <DocsLayout
+      title={RELEASE_NOTES.title}
+      description="What changed in each release of Pinna, newest first."
+      slug={RELEASE_NOTES.slug}
+      version={notesVersion}
+      headings={releaseNotes.map((r) => ({ depth: 2, slug: r.version, text: r.version }))}
+    >
+      <p>
+        A beta goes to satellites whose <strong>Updates</strong> setting is
+        <code>beta</code>. The notes of a stable release cover the changes of
+        its betas. To install a release, see <a href={updateHref}>Update Pinna</a>.
+      </p>
+      {releaseNotes.length === 0 && <p>No release yet.</p>}
+      {
+        releaseNotes.map(({ version, date, day, beta, Content }) => (
+          <section>
+            <h2 id={version}>Pinna {version}</h2>
+            {(day || beta) && (
+              <p class="text-ink-muted flex items-center gap-2 text-sm">
+                {day && <time datetime={date}>{day}</time>}
+                {beta && <span class="pn-badge">Beta</span>}
+              </p>
+            )}
+            <Content />
+          </section>
+        ))
+      }
     </DocsLayout>
   ) : (
     "redirect" in props && <Redirect to={props.redirect} />

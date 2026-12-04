@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { newestStable, nextVersion, pickVersions } from "./docs-archive.mjs";
+import { newestStable, nextVersion, pickVersions, releaseTags } from "./docs-archive.mjs";
 
 const TAGS = [
   "v0.3.0",
@@ -45,6 +45,20 @@ test("a withdrawn release is left out", () => {
 
 test("no tags, no versions", () => {
   assert.deepEqual(pickVersions([]), []);
+});
+
+test("the release notes list every release, betas too, newest first", () => {
+  assert.deepEqual(releaseTags(TAGS, ["v0.6.0"]), [
+    "v0.8.0-beta.1",
+    "v0.7.0",
+    "v0.7.0-beta.3",
+    "v0.6.0-beta.4",
+    "v0.5.0",
+    "v0.5.0-beta.2",
+    "v0.4.0-beta.3",
+    "v0.4.0-beta.1",
+    "v0.3.0",
+  ]);
 });
 
 test("the default docs are the newest stable release, not a newer beta", () => {

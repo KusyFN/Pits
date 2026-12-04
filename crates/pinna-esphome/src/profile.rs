@@ -204,6 +204,12 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             name: "Turn off baby monitor".into(),
             icon: "mdi:baby-face-outline".into(),
         },
+        // Stops the room this satellite plays for another member (ADR 0046).
+        ButtonConfig {
+            object_id: "stop_playing_baby_monitor".into(),
+            name: "Stop playing baby monitor".into(),
+            icon: "mdi:baby-face-outline".into(),
+        },
     ];
     let press = ["press", "long_press", "double_press"];
     cfg.events = vec![
@@ -253,6 +259,13 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             name: "Last speaker".into(),
             icon: "mdi:account".into(),
         },
+        // The room this satellite plays for another member, empty when none
+        // (ADR 0046).
+        TextSensorConfig {
+            object_id: "baby_monitor_room".into(),
+            name: "Baby monitor room".into(),
+            icon: "mdi:baby-face-outline".into(),
+        },
     ];
     // On while debugging runs on the satellite (ADR 0036). Home Assistant can
     // only read it: there is deliberately no switch.
@@ -269,6 +282,13 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             name: "Baby monitor".into(),
             icon: "mdi:baby-face-outline".into(),
             device_class: "running".into(),
+        },
+        // On while the room this satellite plays has lost its link (ADR 0046).
+        BinarySensorConfig {
+            object_id: "baby_monitor_link".into(),
+            name: "Baby monitor link".into(),
+            icon: "mdi:link-off".into(),
+            device_class: "problem".into(),
         },
     ];
     cfg.media_player = Some(MediaPlayerConfig {

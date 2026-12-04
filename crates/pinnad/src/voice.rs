@@ -85,6 +85,18 @@ pub struct Shared {
     pub speaker: Arc<crate::people::Speaker>,
     /// The baby monitor's frames, while it is armed (ADR 0046).
     pub baby_monitor: Arc<crate::monitor::BabyMonitor>,
+    /// The room this satellite plays for another member, once the satellite
+    /// group is up. Home Assistant's stop button uses it (ADR 0046).
+    pub listener: std::sync::OnceLock<crate::monitor::play::Player>,
+}
+
+/// The listener's room and whether its link is lost, for Home Assistant: an
+/// empty name and not lost when no room plays (ADR 0046).
+fn listener_state(playing: Option<&crate::monitor::Playing>) -> (String, bool) {
+    match playing {
+        Some(p) => (p.name.clone(), p.link == crate::monitor::Link::Lost),
+        None => (String::new(), false),
+    }
 }
 
 /// Someone must press Action (ADR 0029): the dashboard asked for presence at
@@ -1083,6 +1095,8 @@ impl Brain {
         // What Home Assistant's *Baby monitor* sensor was last told here; a
         // connect sends it again.
         let mut sent_baby_monitor = None;
+        // The same for the listener's room and link (ADR 0046).
+        let mut sent_listener: Option<(String, bool)> = None;
         loop {
             // A single press waiting for a second one acts on time, not at
             // the next tick (ADR 0048).
@@ -1094,10 +1108,17 @@ impl Brain {
                 },
                 // The refresh below publishes the rest.
                 Ok(()) = baby_monitor.changed() => {
-                    let on = baby_monitor.borrow_and_update().on_since.is_some();
+                    let (on, listener) = {
+                        let s = baby_monitor.borrow_and_update();
+                        (s.on_since.is_some(), listener_state(s.playing.as_ref()))
+                    };
                     if sent_baby_monitor != Some(on) {
                         sent_baby_monitor = Some(on);
                         self.send_baby_monitor().await;
+                    }
+                    if sent_listener.as_ref() != Some(&listener) {
+                        self.send_baby_monitor_listener(&listener).await;
+                        sent_listener = Some(listener);
                     }
                 }
                 _ = tick.tick() => self.tick().await,
@@ -1720,6 +1741,28 @@ impl Brain {
         .await;
     }
 
+    /// The listener's room and whether its link is lost, as they are now
+    /// (ADR 0046).
+    fn baby_listener_state(&self) -> (String, bool) {
+        let baby = self.shared.baby_monitor.watch();
+        listener_state(baby.borrow().playing.as_ref())
+    }
+
+    /// The *Baby monitor room* text sensor and the *Baby monitor link*
+    /// binary sensor (ADR 0046). The room is empty when none plays.
+    async fn send_baby_monitor_listener(&self, (room, lost): &(String, bool)) {
+        self.send(DeviceEvent::TextSensorState {
+            object_id: "baby_monitor_room".into(),
+            value: room.clone(),
+        })
+        .await;
+        self.send(DeviceEvent::BinarySensorState {
+            object_id: "baby_monitor_link".into(),
+            state: *lost,
+        })
+        .await;
+    }
+
     /// The *Baby monitor sensitivity* select (ADR 0046).
     async fn send_baby_monitor_sensitivity(&self) {
         self.send(DeviceEvent::SelectState {
@@ -2103,6 +2146,8 @@ impl Brain {
                 self.send_gestures().await;
                 self.send_baby_monitor().await;
                 self.send_baby_monitor_sensitivity().await;
+                let listener = self.baby_listener_state();
+                self.send_baby_monitor_listener(&listener).await;
                 self.send_mode().await;
                 self.send_update_state().await;
                 self.send_light().await;
@@ -2331,6 +2376,11 @@ impl Brain {
             HaCommand::Button { object_id } if object_id == "turn_off_baby_monitor" => {
                 if self.shared.baby_monitor.turn_off() {
                     tracing::info!("baby monitor: turned off by Home Assistant");
+                }
+            }
+            HaCommand::Button { object_id } if object_id == "stop_playing_baby_monitor" => {
+                if let Some(listener) = self.shared.listener.get() {
+                    listener.stop().await;
                 }
             }
             HaCommand::Select { object_id, state } if object_id == "timer_alarm_sound" => {

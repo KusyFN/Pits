@@ -176,9 +176,9 @@ async def test_entities(client):
     assert not services
     by_key = {e.key: e for e in entities}
     assert LIGHT_KEY in by_key and MUTE_KEY in by_key
-    # 1 light, 12 switches, 4 numbers, 2 buttons, 8 events, 2 text sensors,
-    # 2 binary sensors, 1 media player, 9 selects, 2 times and 1 update.
-    assert len(by_key) == len(entities) == 1 + 12 + 4 + 2 + 8 + 2 + 2 + 1 + 9 + 2 + 1
+    # 1 light, 12 switches, 4 numbers, 3 buttons, 8 events, 3 text sensors,
+    # 3 binary sensors, 1 media player, 9 selects, 2 times and 1 update.
+    assert len(by_key) == len(entities) == 1 + 12 + 4 + 3 + 8 + 3 + 3 + 1 + 9 + 2 + 1
     light, sw = by_key[LIGHT_KEY], by_key[MUTE_KEY]
     assert isinstance(light, LightInfo) and light.name == "LED ring"
     assert light.object_id == "led_ring"
@@ -241,28 +241,33 @@ async def test_numbers(client, demo):
 @pytest.mark.asyncio
 async def test_button_event_and_text_sensor(client, demo):
     buttons = await infos(client, ButtonInfo)
-    assert set(buttons) == {"Cancel request", "Turn off baby monitor"}
+    assert set(buttons) == {"Cancel request", "Turn off baby monitor", "Stop playing baby monitor"}
     off = buttons["Turn off baby monitor"]
     assert (off.object_id, off.icon) == ("turn_off_baby_monitor", "mdi:baby-face-outline")
+    stop = buttons["Stop playing baby monitor"]
+    assert (stop.object_id, stop.icon) == ("stop_playing_baby_monitor", "mdi:baby-face-outline")
     b = buttons["Cancel request"]
     assert (b.object_id, b.icon) == ("cancel_request", "mdi:close-circle-outline")
     events = await infos(client, EventInfo)
     texts = await infos(client, TextSensorInfo)
     t = texts["Last wake word"]
     assert (set(texts), t.object_id, t.icon) == (
-        {"Last wake word", "Last speaker"},
+        {"Last wake word", "Last speaker", "Baby monitor room"},
         "last_wake_word",
         "mdi:account-voice",
     )
     s = texts["Last speaker"]
     assert (s.object_id, s.icon) == ("last_speaker", "mdi:account")
     s_key = s.key
+    room = texts["Baby monitor room"]
+    assert (room.object_id, room.icon) == ("baby_monitor_room", "mdi:baby-face-outline")
+    room_key = room.key
 
     states = []
     client.subscribe_states(states.append)
-    await eventually(lambda: sum(isinstance(s, TextSensorState) for s in states) == 2, "initial text states")
+    await eventually(lambda: sum(isinstance(s, TextSensorState) for s in states) == 3, "initial text states")
     initial = [s for s in states if isinstance(s, TextSensorState)]
-    assert {s.key for s in initial} == {t.key, s_key} and all(s.missing_state for s in initial)
+    assert {s.key for s in initial} == {t.key, s_key, room_key} and all(s.missing_state for s in initial)
 
     client.button_command(b.key)
     assert (await demo.wait(demo.cmd("button"), "button command"))["object_id"] == "cancel_request"
@@ -332,13 +337,15 @@ async def test_binary_sensor_debugging(client, demo):
     sensors = await infos(client, BinarySensorInfo)
     d = sensors["Debugging"]
     assert (set(sensors), d.object_id, d.icon, d.device_class) == (
-        {"Debugging", "Baby monitor"},
+        {"Debugging", "Baby monitor", "Baby monitor link"},
         "debugging",
         "mdi:bug",
         "running",
     )
     m = sensors["Baby monitor"]
     assert (m.object_id, m.icon, m.device_class) == ("baby_monitor", "mdi:baby-face-outline", "running")
+    link = sensors["Baby monitor link"]
+    assert (link.object_id, link.icon, link.device_class) == ("baby_monitor_link", "mdi:link-off", "problem")
 
     got = []
     client.subscribe_states(got.append)

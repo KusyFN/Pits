@@ -1232,6 +1232,7 @@ async fn main() -> Result<()> {
             .map(|s| Arc::new(s.live()) as Arc<dyn monitor::play::Lane>),
         in_tx.clone(),
     );
+    let _ = shared.listener.set(listener.clone());
     listener.resume().await;
     tokio::spawn(group::exchange::run(group.clone()));
     // The notes for everyone are shared with the group (ADR 0043): the group

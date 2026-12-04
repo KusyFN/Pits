@@ -15,11 +15,14 @@ keep the name the device had when you added it.
 | --- | --- | --- | --- | --- |
 | LED ring | `led_ring` | Light | Colour, brightness, effects Solid, Pulse and Flash | Uses the ring as a light while the device is idle. See [Light ring and buttons](/docs/ring-and-buttons/#use-the-ring-as-a-light) |
 | Microphone mute | `microphone_mute` | Switch | On, off | Turns the microphones off in software. Shows on when the microphones are off for any reason, including the hardware button or switch. Turning it off doesn't open the hardware switch: after the **Microphone off** button or a request by voice turned the microphones off, press the button; on the Echo Dot (5th gen), move its microphone switch. See [Microphone off](/docs/ring-and-buttons/#microphone-off) |
-| Wake word | `wake_word` | Switch (configuration) | On, off | Turns wake word detection on or off. The words themselves are chosen with the **Wake word** and **Wake word 2** selectors on the device page. The Action button still starts a request |
+| Wake word | `wake_word` | Switch (configuration) | On, off | Turns wake word detection on or off. The words themselves are chosen with the **Wake word** and **Wake word 2** selectors on the device page. The Action button still starts a request, unless you chose another action for its press |
 | Listening direction | `listening_direction` | Switch (configuration) | On, off | While the device listens, points the light ring at the person speaking. Off shows the plain listening ring. On by default |
 | Wake sound | `wake_sound` | Switch (configuration) | On, off | Plays a short chime when the device starts listening. The dashboard has the same switch, under **Voice & sound** |
 | Wake sound tone | `wake_sound_tone` | Select (configuration) | `Soft`, `Low`, `Classic` | The chime that **Wake sound** plays. `Soft` is the default. Choosing a tone plays it once, unless a request, a reply, an announcement, a timer alarm or a calibration is running. Music gets quieter while it plays. The dashboard has the same select, under **Voice & sound** |
 | Timer alarm sound | `timer_alarm_sound` | Select (configuration) | `Beeps`, `Chimes`, `Bell` | The sound of a ringing timer. `Beeps` is the default. Choosing a sound plays one round of it once, under the same condition as **Wake sound tone**. An alarm that is ringing plays the new sound from its next round. The dashboard has the same select, under **Voice & sound** |
+| Action press | `action_press` | Select (configuration) | `Nothing`, `Start a request`, `Play or pause`, `Mute microphones`, `Ask a question` | What a press of the Action button does when the ring shows nothing for it to stop, clear or confirm. `Start a request` is the default. `Ask a question` works only after a question is typed for it on the dashboard, and only in standalone mode. See [Choose what the Action button does](/docs/ring-and-buttons/#choose-what-the-action-button-does). The dashboard has the same select, under **Voice & sound > Action button** |
+| Action double press | `action_double_press` | Select (configuration) | The same as **Action press** | What two presses within 0.4 seconds do. `Nothing` is the default. With another action, a single press waits 0.4 seconds before it acts |
+| Action hold | `action_hold` | Select (configuration) | The same as **Action press**, and `Switch mode` | What holding the Action button for 2 seconds does. `Nothing` is the default. With another action, a single press acts when you let go |
 | AirPlay | `airplay` | Switch (configuration) | On, off | Turns the AirPlay receiver on or off. While it is on, iPhones, Macs and Music Assistant on your network can play music to the device, without a password. Off by default. The dashboard has the same switch, under **Voice & sound > Media sources** |
 | Bluetooth audio | `bluetooth` | Switch (configuration) | On, off | Turns Bluetooth on or off. While it is on, phones paired with the device can play music to it. Off by default. The dashboard has the same switch, under **Voice & sound > Media sources** |
 | Bluetooth pairing | `bluetooth_pairing` | Switch | On, off | Turn it on to open the Bluetooth pairing window for two minutes, like **Pair a phone** on the dashboard; turn it off to close it. It turns itself off when the window closes, and stays off unless **Bluetooth audio** is on and ready. See [Pair a phone](/docs/bluetooth/#pair-a-phone) |
@@ -72,7 +75,9 @@ sends it. If the reply can't play, there is no `replying`, and the request
 ends with `finished`.
 
 A `double_press` fires when you press the same button twice within 0.4
-seconds. The button still does its normal job for both presses. While wake
+seconds. The button still does its normal job for both presses, unless you
+gave the Action button's double press an action: then the two presses run
+that action. The events don't change with the actions you choose. While wake
 word calibration runs, the volume buttons tune the sensitivity instead and
 don't fire their events.
 

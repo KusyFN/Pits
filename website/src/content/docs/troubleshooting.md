@@ -301,10 +301,13 @@ why:
 | `standalone request failed: …` | In standalone mode, a service failed. The line names the part that failed (`stt`, `brain` or `tts`), the service and why, for example `brain via openrouter: HTTP 402`. See [Standalone mode doesn't answer](#standalone-mode-doesnt-answer) |
 | `no standalone request: the assistant isn't set up` | In standalone mode, speech-to-text, the brain or text-to-speech hasn't passed its check |
 
-The ring also flashes red when you press the Action button while the
-microphones are off. In standalone mode, it also flashes red when a request
-heard no speech within 5 seconds of the wake word, so nothing was uploaded, or
-when speech-to-text heard only silence.
+The ring also flashes red when you press the Action button to start a
+request while the microphones are off, or when the action you chose for the
+button can't run, for example **Play or pause** with nothing playing. See
+[Choose what the Action button does](/docs/ring-and-buttons/#choose-what-the-action-button-does).
+In standalone mode, it also flashes red when a request heard no speech within
+5 seconds of the wake word, so nothing was uploaded, or when speech-to-text
+heard only silence.
 
 ## Standalone mode doesn't answer
 

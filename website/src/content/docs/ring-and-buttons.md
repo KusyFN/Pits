@@ -50,7 +50,7 @@ Short signals appear on top of these states:
 
 | What you see | Meaning |
 | --- | --- |
-| Red, flashing three times | Something went wrong: Home Assistant isn't connected, refused the request or didn't answer it; in standalone mode, a service failed or the device heard no speech; the microphones are off when you press the Action button; or a calibration +/− press changed nothing. See [The ring flashes red three times](/docs/troubleshooting/#the-ring-flashes-red-three-times) |
+| Red, flashing three times | Something went wrong: Home Assistant isn't connected, refused the request or didn't answer it; in standalone mode, a service failed or the device heard no speech; the microphones are off when you press the Action button to start a request; the action you [chose for the Action button](#choose-what-the-action-button-does) can't run; or a calibration +/− press changed nothing. See [The ring flashes red three times](/docs/troubleshooting/#the-ring-flashes-red-three-times) |
 | Green, one flash | The wake word was heard while calibration runs. No request starts |
 | A light blue arc, for 1.5 seconds | The volume changed. The arc shows the new level |
 
@@ -264,7 +264,7 @@ place of the **Microphone off** button. Pinna reads the switch's position; see
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| Action | Starts a request without the wake word. While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else | Sends a `long_press` event to Home Assistant after 2 seconds |
+| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | Nothing, or what you [chose for a hold](#choose-what-the-action-button-does). Sends a `long_press` event to Home Assistant after 2 seconds |
 | Volume up | Raises the volume by 5. While calibration runs, raises the wake word sensitivity to catch the strongest near miss heard in the last 15 seconds instead | Keeps raising the volume |
 | Volume down | Lowers the volume by 5. While calibration runs, lowers the wake word sensitivity to ignore the last wake instead | Keeps lowering the volume |
 | Microphone off | Turns the microphones off or on. The Echo Dot (5th gen) has a switch instead of a press | Nothing |
@@ -273,6 +273,48 @@ If you use Home Assistant, every press also sends it an event, so you can use
 the buttons in automations. While calibration runs, the volume buttons tune the
 sensitivity instead and don't send theirs. See
 [Home Assistant entities](/docs/entities/#events).
+
+### Choose what the Action button does
+
+A press of the **Action** button first acts on what the ring shows, as the
+table above says. When the ring shows nothing for it to stop, clear or
+confirm, the press starts a request. A double press and a hold do nothing on
+the satellite. You can give each of the three gestures another action.
+
+1. Open the dashboard and go to **Voice & sound**.
+2. Under **Action button**, choose an action for **Press**, **Double press**
+   or **Hold**.
+3. For **Ask a question**, type the question in the **Question** field that
+   appears under the row, and select **Save**.
+
+Home Assistant has the same choices in the **Action press**, **Action double
+press** and **Action hold** selects. Questions for **Ask a question** are
+typed on the dashboard only.
+
+| Action | What it does |
+| --- | --- |
+| Nothing | Nothing on the satellite. Home Assistant still gets the event, so an automation can act on it |
+| Start a request | Starts a request without the wake word. While the microphones are off, the ring flashes red. This is what a press does until you change it |
+| Play or pause | Pauses the music that plays, or plays the music that is paused, as **Pause** and **Play** on the Home Assistant media player do, in either mode. Music from a URL and [Sendspin](/docs/sendspin/) pause and play again. [AirPlay](/docs/airplay/) and [Bluetooth](/docs/bluetooth/) music stops on the satellite, but the phone keeps playing: start it again on the phone. With nothing playing or paused, the ring flashes red |
+| Mute microphones | Turns the microphones off, or on again, like the **Microphones** switch on the dashboard. It can't turn them on while the **Microphone off** button or the microphone switch has them off: the ring flashes red |
+| Switch mode | **Hold** only. Switches between Home Assistant mode and [standalone mode](/docs/standalone/), then says the new mode. While a timer is set, it doesn't switch, because the switch would delete the timer: the ring flashes red. It also flashes red when standalone mode isn't set up |
+| Ask a question | In [standalone mode](/docs/standalone/), asks the question you typed and speaks the reply, without listening first. The brain answers it as it answers a spoken request, with the same tools. The dashboard offers it only in standalone mode. In Home Assistant mode, it does nothing |
+
+Other gestures change when a single press acts:
+
+- With an action for **Double press**, a single press waits 0.4 seconds for
+  a second press before it acts.
+- With an action for **Hold**, a single press acts when you let go of the
+  button. A hold runs its action after 2 seconds, while you still hold the
+  button.
+
+When a press stops, clears or confirms something, its second press and its
+hold run no action. If the wake word, a timer alarm, an announcement or
+anything else that a press acts on starts while a press waits, the press does
+nothing.
+
+Home Assistant gets the `press`, `double_press` and `long_press` events
+whatever the actions are. See [Home Assistant entities](/docs/entities/#events).
 
 ### Confirm a change at the device
 

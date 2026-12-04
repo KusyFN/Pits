@@ -47,18 +47,28 @@ test("no tags, no versions", () => {
   assert.deepEqual(pickVersions([]), []);
 });
 
-test("the release notes list every release, betas too, newest first", () => {
-  assert.deepEqual(releaseTags(TAGS, ["v0.6.0"]), [
+test("the release notes list the stable releases and the betas newer than them", () => {
+  assert.deepEqual(releaseTags([...TAGS, "v0.8.0-beta.2"]), [
+    "v0.8.0-beta.2",
     "v0.8.0-beta.1",
     "v0.7.0",
-    "v0.7.0-beta.3",
-    "v0.6.0-beta.4",
+    "v0.6.0",
     "v0.5.0",
-    "v0.5.0-beta.2",
-    "v0.4.0-beta.3",
-    "v0.4.0-beta.1",
     "v0.3.0",
   ]);
+});
+
+test("a beta's notes go once a stable release is tagged, and come back if it is withdrawn", () => {
+  assert.deepEqual(releaseTags([...TAGS, "v0.8.0"]).slice(0, 2), ["v0.8.0", "v0.7.0"]);
+  assert.deepEqual(releaseTags(TAGS, ["v0.7.0"]).slice(0, 3), [
+    "v0.8.0-beta.1",
+    "v0.7.0-beta.3",
+    "v0.6.0",
+  ]);
+});
+
+test("without a stable release, every beta has notes", () => {
+  assert.deepEqual(releaseTags(["v0.1.0-beta.1", "v0.1.0-beta.2"]), ["v0.1.0-beta.2", "v0.1.0-beta.1"]);
 });
 
 test("the default docs are the newest stable release, not a newer beta", () => {

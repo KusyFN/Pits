@@ -123,8 +123,9 @@ const updateHref = notesVersion ? await pageIn(notesVersion, "update") : undefin
     >
       <p>
         A beta goes to satellites whose <strong>Updates</strong> setting is
-        <code>beta</code>. The notes of a stable release cover the changes of
-        its betas. To install a release, see <a href={updateHref}>Update Pinna</a>.
+        <code>beta</code>. Once a stable release is out, its notes cover the
+        changes of the betas before it, and those betas leave this list. To
+        install a release, see <a href={updateHref}>Update Pinna</a>.
       </p>
       {releaseNotes.length === 0 && <p>No release yet.</p>}
       {

@@ -57,16 +57,21 @@ export function pickVersions(tags, withdrawn = []) {
 }
 
 /**
- * Every release tag, newest first, for the release notes: betas too, and
- * without the withdrawn ones.
+ * The release tags whose notes the docs show, newest first: every stable
+ * release, and the betas newer than the newest one. A stable release's notes
+ * cover every change since the stable release before it, betas included.
+ * Withdrawn tags are left out.
  */
 export function releaseTags(tags, withdrawn = []) {
   const skip = new Set(withdrawn);
-  return tags
+  const releases = tags
     .filter((tag) => !skip.has(tag))
     .map(parseTag)
     .filter(Boolean)
-    .sort((a, b) => compare(b, a))
+    .sort((a, b) => compare(b, a));
+  const stable = releases.find((r) => r.beta === null);
+  return releases
+    .filter((r) => r.beta === null || !stable || compare(r, stable) > 0)
     .map((r) => r.tag);
 }
 

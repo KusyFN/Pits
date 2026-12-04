@@ -10,7 +10,10 @@ declare const __PINNA_DOCS_VERSIONS__: {
   stable: string | null;
   next: { label: string; ahead: string | null };
   archived: string[];
-  /** Every release but the withdrawn ones, newest first, with its tag's date. */
+  /**
+   * The releases with notes on the Release notes page, newest first, with
+   * their tag's date: the stable ones, and the betas newer than them.
+   */
   releases: { tag: string; date?: string }[];
 };
 export const DOCS_VERSIONS = __PINNA_DOCS_VERSIONS__;

@@ -259,7 +259,8 @@ Read.
    `/docs/v0.4.0-beta.1/` until its stable release comes out. Its notes
    appear on the [Release notes](/docs/release-notes/) page of every version
    of the docs from its own on, read from `releases/` on main, so a
-   correction there reaches all of them.
+   correction there reaches all of them. A beta's notes leave the page once a
+   newer stable release is tagged.
 
 ## What's next
 

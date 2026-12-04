@@ -60,7 +60,7 @@ extractArchive(REPO, ARCHIVED, ARCHIVE);
 const STABLE = newestStable(ARCHIVED);
 /**
  * The releases the docs' Release notes page lists, newest first, with the
- * date of their tag. Their notes come from releases/ in this checkout, so a
+ * date of their tag: the stable releases, and the betas newer than them. Their notes come from releases/ in this checkout, so a
  * correction there reaches every version of the page.
  */
 const TAG_DATES = new Map(

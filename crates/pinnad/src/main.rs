@@ -27,6 +27,7 @@ mod network;
 mod people;
 mod people_api;
 mod recording;
+mod reminders;
 mod satellites;
 mod secrets;
 mod sendspin;

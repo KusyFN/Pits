@@ -177,8 +177,8 @@ async def test_entities(client):
     by_key = {e.key: e for e in entities}
     assert LIGHT_KEY in by_key and MUTE_KEY in by_key
     # 1 light, 12 switches, 4 numbers, 1 button, 8 events, 2 text sensors,
-    # 1 binary sensor, 1 media player, 5 selects, 2 times and 1 update.
-    assert len(by_key) == len(entities) == 1 + 12 + 4 + 1 + 8 + 2 + 1 + 1 + 5 + 2 + 1
+    # 1 binary sensor, 1 media player, 8 selects, 2 times and 1 update.
+    assert len(by_key) == len(entities) == 1 + 12 + 4 + 1 + 8 + 2 + 1 + 1 + 8 + 2 + 1
     light, sw = by_key[LIGHT_KEY], by_key[MUTE_KEY]
     assert isinstance(light, LightInfo) and light.name == "LED ring"
     assert light.object_id == "led_ring"

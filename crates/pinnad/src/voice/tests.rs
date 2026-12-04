@@ -1847,3 +1847,311 @@ async fn the_setup_hotspot_shows_on_the_ring_and_changes_nothing_else() {
     d.brain.refresh();
     assert!(!d.brain.leds.borrow().setup);
 }
+
+// --- the Action button's gestures (ADR 0048) ----------------------------------
+
+async fn action(d: &mut Device, ev: fn(Button) -> ButtonEvent) {
+    d.brain.handle(Input::Button(ev(Button::Action))).await;
+}
+
+/// A device that Home Assistant listens to, with `gesture` set to `action`.
+fn with_gesture(gesture: Gesture, action: ButtonAction) -> Device {
+    let mut d = Device::new();
+    d.brain.voice_subscribed = true;
+    d.brain.settings.set_gesture(gesture, action, None);
+    d
+}
+
+fn flashed_red(d: &Device) -> bool {
+    matches!(d.brain.leds.borrow().overlay, Some((Effect::Error, _)))
+}
+
+#[tokio::test]
+async fn by_default_a_press_starts_its_request_at_press_down() {
+    let mut d = with_gesture(Gesture::Press, ButtonAction::Request);
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[
+        event("action", "press"),
+        last_speaker(""),
+        start(&d.brain.conversation_id, None),
+    ]);
+    assert!(d.brain.action_gesture.is_none());
+}
+
+#[tokio::test]
+async fn with_a_double_press_action_a_single_press_acts_once_no_second_press_came() {
+    let mut d = with_gesture(Gesture::DoublePress, ButtonAction::Mute);
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::Release).await;
+    d.expect(&[event("action", "press")]);
+    let due = d
+        .brain
+        .action_deadline()
+        .expect("it waits for a second press");
+
+    // Not yet.
+    d.brain.action_timeout(due - Duration::from_millis(1)).await;
+    d.expect(&[]);
+    d.brain.action_timeout(due).await;
+    d.expect(&[last_speaker(""), start(&d.brain.conversation_id, None)]);
+    assert!(d.brain.action_deadline().is_none());
+}
+
+#[tokio::test]
+async fn a_double_press_runs_its_action_and_starts_no_request() {
+    let mut d = with_gesture(Gesture::DoublePress, ButtonAction::Mute);
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::Release).await;
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::Release).await;
+    d.expect(&[
+        event("action", "press"),
+        event("action", "double_press"),
+        DeviceEvent::MuteState(true),
+    ]);
+    assert!(d.brain.sw_muted);
+    assert!(d.brain.action_deadline().is_none());
+    assert_eq!(d.brain.phase, Phase::Idle);
+}
+
+#[tokio::test]
+async fn a_hold_runs_its_action_while_held_and_a_tap_acts_at_the_release() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::Mute);
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[event("action", "press")]);
+    action(&mut d, ButtonEvent::LongPress).await;
+    d.expect(&[event("action", "long_press"), DeviceEvent::MuteState(true)]);
+    action(&mut d, ButtonEvent::Release).await;
+    d.expect(&[]);
+
+    // Again, later: the software mute goes off.
+    d.brain.last_press.clear();
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::LongPress).await;
+    action(&mut d, ButtonEvent::Release).await;
+    d.expect(&[
+        event("action", "press"),
+        event("action", "long_press"),
+        DeviceEvent::MuteState(false),
+    ]);
+
+    // A tap starts its request when it is let go, not before.
+    d.brain.last_press.clear();
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[event("action", "press")]);
+    action(&mut d, ButtonEvent::Release).await;
+    d.expect(&[last_speaker(""), start(&d.brain.conversation_id, None)]);
+}
+
+#[tokio::test]
+async fn a_press_that_stops_an_alarm_is_no_gesture_and_its_hold_does_nothing() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::Mute);
+    d.ha(HaCommand::Timer {
+        event: TimerEventType::Finished,
+        id: "tea".into(),
+        name: "Tea".into(),
+        total_seconds: 10,
+        seconds_left: 0,
+        is_active: true,
+    })
+    .await;
+    while d.events.try_recv().is_ok() {}
+    assert!(d.brain.snapshot().alarm_ringing);
+
+    action(&mut d, ButtonEvent::Press).await;
+    assert!(!d.brain.snapshot().alarm_ringing);
+    action(&mut d, ButtonEvent::LongPress).await;
+    action(&mut d, ButtonEvent::Release).await;
+    d.expect(&[event("action", "press"), event("action", "long_press")]);
+    assert!(!d.brain.sw_muted);
+}
+
+#[tokio::test]
+async fn a_waiting_press_does_nothing_once_a_wake_word_started_a_request() {
+    let mut d = with_gesture(Gesture::DoublePress, ButtonAction::Mute);
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::Release).await;
+    let due = d.brain.action_deadline().unwrap();
+    d.wake().await;
+    let id = d.brain.conversation_id.clone();
+    while d.events.try_recv().is_ok() {}
+
+    d.brain.action_timeout(due).await;
+    d.expect(&[]);
+    assert_eq!(d.brain.conversation_id, id, "no second request");
+}
+
+#[tokio::test]
+async fn a_confirmation_takes_the_second_press_and_the_first_does_nothing() {
+    let mut d = with_gesture(Gesture::DoublePress, ButtonAction::Mute);
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::Release).await;
+    let due = d.brain.action_deadline().unwrap();
+    let (pressed, press) = oneshot::channel();
+    d.brain
+        .handle(Input::Presence(Presence {
+            until: Instant::now() + Duration::from_secs(60),
+            purpose: crate::auth::Purpose::Password,
+            pressed,
+        }))
+        .await;
+    action(&mut d, ButtonEvent::Press).await;
+    press.await.expect("the press reached the confirmation");
+    action(&mut d, ButtonEvent::Release).await;
+
+    d.brain.action_timeout(due).await;
+    d.expect(&[event("action", "press")]);
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(!d.brain.sw_muted);
+}
+
+#[tokio::test]
+async fn a_request_press_while_muted_flashes_red() {
+    let mut d = with_gesture(Gesture::Press, ButtonAction::Request);
+    d.brain.sw_muted = true;
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[event("action", "press")]);
+    assert!(flashed_red(&d));
+    assert_eq!(d.brain.phase, Phase::Idle);
+}
+
+#[tokio::test]
+async fn a_mute_press_turns_the_software_mute_off_but_not_the_hardware_one() {
+    let mut d = with_gesture(Gesture::Press, ButtonAction::Mute);
+    d.brain.sw_muted = true;
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[event("action", "press"), DeviceEvent::MuteState(false)]);
+    assert!(!d.brain.muted());
+
+    d.brain.hw_muted = true;
+    d.brain.last_press.clear();
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[event("action", "press")]);
+    assert!(flashed_red(&d));
+    assert!(d.brain.muted());
+    assert!(!d.brain.sw_muted);
+}
+
+#[tokio::test]
+async fn play_or_pause_pauses_what_plays_and_flashes_red_with_nothing_to_play() {
+    let (mut d, _report, mut rx) = Device::with_sendspin(true);
+    d.brain
+        .settings
+        .set_gesture(Gesture::Press, ButtonAction::PlayPause, None);
+    action(&mut d, ButtonEvent::Press).await;
+    assert!(flashed_red(&d));
+    assert!(asked(&mut rx).await.is_empty());
+
+    d.lane(sendspin_stream(MediaPhase::Playing)).await;
+    action(&mut d, ButtonEvent::Press).await;
+    assert_eq!(asked(&mut rx).await, [Asked::Control(Control::Pause)]);
+}
+
+#[tokio::test]
+async fn switch_mode_refuses_while_a_timer_is_set() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::SwitchMode);
+    d.ha(HaCommand::Timer {
+        event: TimerEventType::Started,
+        id: "tea".into(),
+        name: "Tea".into(),
+        total_seconds: 600,
+        seconds_left: 600,
+        is_active: true,
+    })
+    .await;
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::LongPress).await;
+    assert!(flashed_red(&d));
+    assert_eq!(d.brain.mode(), Mode::HomeAssistant);
+    assert_eq!(d.brain.snapshot().timers.len(), 1);
+}
+
+#[tokio::test]
+async fn switch_mode_goes_to_home_assistant_and_is_saved() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::SwitchMode);
+    d.brain.settings.mode = Mode::Standalone;
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::LongPress).await;
+    assert_eq!(d.brain.mode(), Mode::HomeAssistant);
+    assert!(!flashed_red(&d));
+    let saved = std::fs::read_to_string(d._dir.path().join("settings.toml")).unwrap();
+    assert!(saved.contains("action_hold = \"switch_mode\""), "{saved}");
+    assert!(!saved.contains("mode = \"standalone\""), "{saved}");
+}
+
+#[tokio::test]
+async fn switch_mode_to_standalone_needs_the_assistant_set_up() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::SwitchMode);
+    action(&mut d, ButtonEvent::Press).await;
+    action(&mut d, ButtonEvent::LongPress).await;
+    assert!(flashed_red(&d));
+    assert_eq!(d.brain.mode(), Mode::HomeAssistant);
+}
+
+#[tokio::test]
+async fn prompt_does_nothing_in_home_assistant_mode() {
+    let mut d = with_gesture(Gesture::Press, ButtonAction::Prompt);
+    d.brain.settings.set_gesture(
+        Gesture::Press,
+        ButtonAction::Prompt,
+        Some("What time is it?".into()),
+    );
+    action(&mut d, ButtonEvent::Press).await;
+    d.expect(&[event("action", "press")]);
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(!flashed_red(&d));
+}
+
+#[tokio::test]
+async fn home_assistant_sets_a_gesture_and_gets_a_refusal_sent_back() {
+    let mut d = Device::new();
+    let select = |object_id: &str, state: &str| HaCommand::Select {
+        object_id: object_id.into(),
+        state: state.into(),
+    };
+    let state = |object_id: &str, state: &str| DeviceEvent::SelectState {
+        object_id: object_id.into(),
+        state: state.into(),
+    };
+    d.ha(select("action_hold", "Switch mode")).await;
+    d.expect(&[state("action_hold", "Switch mode")]);
+    assert_eq!(
+        d.brain.settings.action(Gesture::Hold),
+        ButtonAction::SwitchMode
+    );
+
+    // Only Hold switches the mode, and Prompt needs a question first.
+    d.ha(select("action_press", "Switch mode")).await;
+    d.expect(&[state("action_press", "Start a request")]);
+    d.ha(select("action_double_press", "Ask a question")).await;
+    d.expect(&[state("action_double_press", "Nothing")]);
+
+    d.brain.settings.set_gesture(
+        Gesture::DoublePress,
+        ButtonAction::Nothing,
+        Some("What's on today?".into()),
+    );
+    d.ha(select("action_double_press", "Ask a question")).await;
+    d.expect(&[state("action_double_press", "Ask a question")]);
+}
+
+#[tokio::test]
+async fn an_update_without_a_question_for_prompt_is_refused() {
+    let mut d = Device::new();
+    let (tx, rx) = oneshot::channel();
+    let patch = SettingsPatch {
+        action_gestures: vec![(Gesture::Press, ButtonAction::Prompt, None)],
+        ..Default::default()
+    };
+    d.brain
+        .handle(Input::Api(ApiCommand::UpdateSettings(patch, tx)))
+        .await;
+    assert_eq!(
+        rx.await.unwrap().unwrap_err(),
+        "Type the question that the button asks."
+    );
+    assert_eq!(
+        d.brain.settings.action(Gesture::Press),
+        ButtonAction::Request
+    );
+}

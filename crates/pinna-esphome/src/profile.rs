@@ -65,6 +65,14 @@ pub const WAKE_TONE_CLASSIC: &str = "Classic";
 pub const ALARM_BEEPS: &str = "Beeps";
 pub const ALARM_CHIMES: &str = "Chimes";
 pub const ALARM_BELL: &str = "Bell";
+/// The "Action press", "Action double press" and "Action hold" selects'
+/// options (ADR 0048). Switch mode is the hold's only.
+pub const ACTION_NOTHING: &str = "Nothing";
+pub const ACTION_REQUEST: &str = "Start a request";
+pub const ACTION_PLAY_PAUSE: &str = "Play or pause";
+pub const ACTION_MUTE: &str = "Mute microphones";
+pub const ACTION_SWITCH_MODE: &str = "Switch mode";
+pub const ACTION_PROMPT: &str = "Ask a question";
 
 pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
     cfg.light = Some(LightConfig {
@@ -304,6 +312,47 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             name: "Timer alarm sound".into(),
             icon: "mdi:alarm-note".into(),
             options: strings(&[ALARM_BEEPS, ALARM_CHIMES, ALARM_BELL]),
+            entity_category: EntityCategory::Config,
+        },
+        // What the Action button's gestures do (ADR 0048).
+        SelectConfig {
+            object_id: "action_press".into(),
+            name: "Action press".into(),
+            icon: "mdi:gesture-tap".into(),
+            options: strings(&[
+                ACTION_NOTHING,
+                ACTION_REQUEST,
+                ACTION_PLAY_PAUSE,
+                ACTION_MUTE,
+                ACTION_PROMPT,
+            ]),
+            entity_category: EntityCategory::Config,
+        },
+        SelectConfig {
+            object_id: "action_double_press".into(),
+            name: "Action double press".into(),
+            icon: "mdi:gesture-double-tap".into(),
+            options: strings(&[
+                ACTION_NOTHING,
+                ACTION_REQUEST,
+                ACTION_PLAY_PAUSE,
+                ACTION_MUTE,
+                ACTION_PROMPT,
+            ]),
+            entity_category: EntityCategory::Config,
+        },
+        SelectConfig {
+            object_id: "action_hold".into(),
+            name: "Action hold".into(),
+            icon: "mdi:gesture-tap-hold".into(),
+            options: strings(&[
+                ACTION_NOTHING,
+                ACTION_REQUEST,
+                ACTION_PLAY_PAUSE,
+                ACTION_MUTE,
+                ACTION_SWITCH_MODE,
+                ACTION_PROMPT,
+            ]),
             entity_category: EntityCategory::Config,
         },
     ];

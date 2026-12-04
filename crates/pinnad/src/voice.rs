@@ -2,6 +2,7 @@
 //! over the ESPHome API → TTS playback, plus timers, announcements, mute, the
 //! light entity and volume. Single task, all inputs arrive on one channel.
 
+mod gesture;
 mod local;
 pub(crate) mod messages;
 mod mode;
@@ -30,7 +31,9 @@ use crate::group::arbiter::{Arbiter, Step};
 use crate::group::claim::{self, Claim};
 use crate::group::claims::Sink;
 use crate::leds::{self, LedState, LightEffect};
-use crate::settings::{FILE_MODE, Mode, Settings, TimerAlarmSound, WakeSoundTone};
+use crate::settings::{
+    ButtonAction, FILE_MODE, Gesture, Mode, Settings, TimerAlarmSound, WakeSoundTone,
+};
 use crate::store::Store;
 use crate::wakewords::{Catalogue, KeywordSet};
 #[cfg(test)]
@@ -427,6 +430,10 @@ pub struct SettingsPatch {
     pub include_in_statistics: Option<bool>,
     pub wake_sound_tone: Option<WakeSoundTone>,
     pub timer_alarm_sound: Option<TimerAlarmSound>,
+    /// What the Action button's gestures do (ADR 0048). Already checked: the
+    /// action is allowed for the gesture, and a prompt follows
+    /// `checks::question`. `None` keeps the gesture's question.
+    pub action_gestures: Vec<(Gesture, ButtonAction, Option<String>)>,
 }
 
 /// A wake or a near miss, for the dashboard's recent list.
@@ -812,6 +819,9 @@ pub struct Brain {
     /// Action confirmed a change and is still held: the rest of that hold
     /// is the confirmation's too, so no `long_press` follows (ADR 0029).
     confirm_held: bool,
+    /// A press of Action that found nothing on the ring to act on, waiting
+    /// to learn whether it is a press, a double press or a hold (ADR 0048).
+    action_gesture: Option<gesture::Pending>,
     /// Renamed while Home Assistant was connected: make it reconnect, and read
     /// the new name, once the satellite is idle.
     reconnect_pending: bool,
@@ -986,6 +996,7 @@ impl Brain {
             was_muted: false,
             was_phase: pinna_api::Phase::PHASE_IDLE,
             confirm_held: false,
+            action_gesture: None,
             reconnect_pending: false,
             update_restart_tried: None,
             reconnect_for_mode: false,
@@ -1056,12 +1067,21 @@ impl Brain {
         let mut sent_pairing = false;
         let mut updates = self.opts.updates.as_ref().map(|u| u.subscribe());
         loop {
+            // A single press waiting for a second one acts on time, not at
+            // the next tick (ADR 0048).
+            let action_deadline = self.action_deadline();
             tokio::select! {
                 input = inputs.recv() => match input {
                     Some(input) => self.handle(input).await,
                     None => return,
                 },
                 _ = tick.tick() => self.tick().await,
+                _ = async {
+                    match action_deadline {
+                        Some(due) => tokio::time::sleep_until(due.into()).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.action_timeout(Instant::now()).await,
                 Some(()) = async {
                     match &mut updates {
                         Some(rx) => rx.changed().await.ok(),
@@ -2025,6 +2045,7 @@ impl Brain {
                 self.send_install_window().await;
                 self.send_wake_sound_tone().await;
                 self.send_timer_alarm_sound().await;
+                self.send_gestures().await;
                 self.send_mode().await;
                 self.send_update_state().await;
                 self.send_light().await;
@@ -2231,6 +2252,13 @@ impl Brain {
                         }
                     }
                     None => self.send_wake_sound_tone().await,
+                }
+            }
+            HaCommand::Select { object_id, state }
+                if Gesture::from_object_id(&object_id).is_some() =>
+            {
+                if let Some(gesture) = Gesture::from_object_id(&object_id) {
+                    self.gesture_from_ha(gesture, &state).await;
                 }
             }
             HaCommand::Select { object_id, state } if object_id == "timer_alarm_sound" => {
@@ -2514,6 +2542,9 @@ impl Brain {
     /// Why a settings change can't be made at all, judged under the mode it
     /// asks for. A refused change changes nothing.
     fn refuse_settings(&self, patch: &SettingsPatch) -> Option<&'static str> {
+        if let Some(why) = self.refuse_gestures(&patch.action_gestures) {
+            return Some(why);
+        }
         let mode = patch.mode.unwrap_or(self.mode());
         if patch.wake_words.is_some() && self.clients > 0 && mode == Mode::HomeAssistant {
             // Its dropdowns can't show a word chosen here (ADR 0013).
@@ -2620,6 +2651,9 @@ impl Brain {
         if let Some(sound) = patch.timer_alarm_sound {
             self.set_timer_alarm_sound(sound).await;
         }
+        for (gesture, action, prompt) in patch.action_gestures {
+            self.set_gesture(gesture, action, prompt).await;
+        }
         // Applied, but a restart would undo it: say so (ADR 0007).
         self.store.try_save(&self.settings).map_err(|e| {
             tracing::warn!("saving the settings: {e}");
@@ -2724,6 +2758,7 @@ impl Brain {
         {
             tracing::info!("Action pressed to confirm a change");
             self.confirm_held = true;
+            self.action_gesture = None;
             return;
         }
         if self.confirm_held {
@@ -2782,8 +2817,10 @@ impl Brain {
                     self.play_pcm(tone::beep(880.0, 40, 0.3), PlaybackKind::Cue);
                 }
             }
-            // Acts on what the ring shows.
+            // Acts on what the ring shows; only a press that finds nothing
+            // runs a gesture's action (ADR 0048).
             ButtonEvent::Press(Button::Action) => {
+                let pending = self.action_gesture.take();
                 if self.enrolling() {
                     tracing::info!("enrollment ended by Action");
                     self.shared.recording.end(
@@ -2803,25 +2840,22 @@ impl Brain {
                     }
                     crate::timeline::event(crate::timeline::EventKind::Interrupted, "Action");
                     self.abort_run(true).await;
-                } else if matches!(
-                    self.playback,
-                    Some((
-                        _,
-                        PlaybackKind::MediaAnnounce | PlaybackKind::Speak | PlaybackKind::Message,
-                        _
-                    ))
-                ) {
+                } else if self.announcing() {
                     // The ring shows it speaking: stop it, as for a reply.
                     tracing::info!("announcement stopped by button");
                     self.message_stopped("the Action button");
                     self.stop_playback();
-                } else if self.muted() {
-                    self.error_feedback("The microphones are muted.");
-                } else if self.notification_shown() {
+                } else if self.press_clears_notification() {
                     self.clear_notification().await;
                 } else {
-                    self.start_run(None).await;
+                    // Muted too: the action says what it does then.
+                    self.action_free_press(pending, Instant::now()).await;
                 }
+            }
+            ButtonEvent::Release(Button::Action) => self.action_released(Instant::now()).await,
+            ButtonEvent::LongPress(Button::Action) => {
+                tracing::info!("long press: {:?}", Button::Action);
+                self.action_held().await;
             }
             ButtonEvent::Press(Button::Mute) if !self.opts.has_hw_privacy => {
                 // No hardware latch (dev machines): treat the button as a toggle.

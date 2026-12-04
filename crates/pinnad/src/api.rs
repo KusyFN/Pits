@@ -10,6 +10,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::settings::Gesture;
+
 use anyhow::{Context, Result};
 use buffa::MessageField;
 use connectrpc::{ConnectError, RequestContext, Response, Router, Server, ServiceRequest};
@@ -405,6 +407,12 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
             include_in_statistics: s.settings.include_in_statistics(),
             wake_sound_tone: proto_wake_sound_tone(s.settings.wake_sound_tone()).into(),
             timer_alarm_sound: proto_timer_alarm_sound(s.settings.timer_alarm_sound()).into(),
+            action_press: MessageField::some(proto_gesture(&s.settings, Gesture::Press)),
+            action_double_press: MessageField::some(proto_gesture(
+                &s.settings,
+                Gesture::DoublePress,
+            )),
+            action_hold: MessageField::some(proto_gesture(&s.settings, Gesture::Hold)),
             ..Default::default()
         }),
         api_encrypted: s.encrypted,
@@ -498,6 +506,62 @@ fn proto_timer_alarm_sound(s: crate::settings::TimerAlarmSound) -> pinna_api::Ti
         Sound::Chimes => pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_CHIMES,
         Sound::Bell => pinna_api::TimerAlarmSound::TIMER_ALARM_SOUND_BELL,
     }
+}
+
+fn proto_gesture(
+    settings: &crate::settings::Settings,
+    gesture: Gesture,
+) -> pinna_api::ActionGesture {
+    use crate::settings::ButtonAction as A;
+    use pinna_api::ButtonAction as P;
+    let action = match settings.action(gesture) {
+        A::Nothing => P::BUTTON_ACTION_NOTHING,
+        A::Request => P::BUTTON_ACTION_REQUEST,
+        A::PlayPause => P::BUTTON_ACTION_PLAY_PAUSE,
+        A::Mute => P::BUTTON_ACTION_MUTE,
+        A::SwitchMode => P::BUTTON_ACTION_SWITCH_MODE,
+        A::Prompt => P::BUTTON_ACTION_PROMPT,
+    };
+    pinna_api::ActionGesture {
+        action: action.into(),
+        prompt: settings.prompt(gesture).to_owned(),
+        ..Default::default()
+    }
+}
+
+/// A gesture of the Action button from `UpdateSettings`, checked (ADR 0048).
+fn gesture_change(
+    gesture: Gesture,
+    action: Option<pinna_api::ButtonAction>,
+    prompt: &str,
+) -> Result<(Gesture, crate::settings::ButtonAction, Option<String>), ConnectError> {
+    use crate::settings::ButtonAction as A;
+    use pinna_api::ButtonAction as P;
+    let action = match action {
+        Some(P::BUTTON_ACTION_NOTHING) => A::Nothing,
+        Some(P::BUTTON_ACTION_REQUEST) => A::Request,
+        Some(P::BUTTON_ACTION_PLAY_PAUSE) => A::PlayPause,
+        Some(P::BUTTON_ACTION_MUTE) => A::Mute,
+        Some(P::BUTTON_ACTION_SWITCH_MODE) => A::SwitchMode,
+        Some(P::BUTTON_ACTION_PROMPT) => A::Prompt,
+        _ => {
+            return Err(ConnectError::invalid_argument(format!(
+                "Choose an action for {}.",
+                gesture.name()
+            )));
+        }
+    };
+    if !action.allowed(gesture) {
+        return Err(ConnectError::invalid_argument(
+            "Only Hold can switch the mode.",
+        ));
+    }
+    let prompt = if prompt.trim().is_empty() {
+        None
+    } else {
+        Some(crate::checks::question(prompt).map_err(ConnectError::invalid_argument)?)
+    };
+    Ok((gesture, action, prompt))
 }
 
 fn proto_channel(c: UpdateChannel) -> pinna_api::UpdateChannel {
@@ -987,6 +1051,16 @@ impl DeviceService for DeviceApi {
                 ));
             }
         };
+        let mut action_gestures = Vec::new();
+        for (gesture, field) in [
+            (Gesture::Press, &request.action_press),
+            (Gesture::DoublePress, &request.action_double_press),
+            (Gesture::Hold, &request.action_hold),
+        ] {
+            if let Some(g) = field.as_option() {
+                action_gestures.push(gesture_change(gesture, g.action.as_known(), g.prompt)?);
+            }
+        }
         // Both ends together are what counts: a swap is one request.
         let install_window =
             if request.install_window_start.is_some() || request.install_window_end.is_some() {
@@ -1041,6 +1115,7 @@ impl DeviceService for DeviceApi {
             include_in_statistics: request.include_in_statistics,
             wake_sound_tone,
             timer_alarm_sound,
+            action_gestures,
         };
         if patch.reply_follows_volume == Some(true) && patch.reply_volume.is_some() {
             return Err(ConnectError::invalid_argument(
@@ -3105,6 +3180,100 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.code, connectrpc::ErrorCode::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn the_action_gestures_are_set_shown_and_checked() {
+        use pinna_api::{ActionGesture, ButtonAction as P};
+        let (c, _inputs) = start_device().await;
+        let settings = |s: Status| s.settings.into_option().unwrap();
+        let gesture = |action: P, prompt: &str| {
+            MessageField::some(ActionGesture {
+                action: action.into(),
+                prompt: prompt.into(),
+                ..Default::default()
+            })
+        };
+        let code = |r: Result<_, ConnectError>| r.unwrap_err().code;
+        let s = settings(status(&c).await);
+        assert_eq!(
+            s.action_press.action.as_known(),
+            Some(P::BUTTON_ACTION_REQUEST)
+        );
+        assert_eq!(
+            s.action_double_press.action.as_known(),
+            Some(P::BUTTON_ACTION_NOTHING)
+        );
+        assert_eq!(
+            s.action_hold.action.as_known(),
+            Some(P::BUTTON_ACTION_NOTHING)
+        );
+
+        c.update_settings(pinna_api::UpdateSettingsRequest {
+            action_double_press: gesture(P::BUTTON_ACTION_PROMPT, " What's on today? "),
+            action_hold: gesture(P::BUTTON_ACTION_SWITCH_MODE, ""),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let s = settings(status(&c).await);
+        assert_eq!(
+            s.action_double_press.action.as_known(),
+            Some(P::BUTTON_ACTION_PROMPT)
+        );
+        assert_eq!(s.action_double_press.prompt, "What's on today?");
+        assert_eq!(
+            s.action_hold.action.as_known(),
+            Some(P::BUTTON_ACTION_SWITCH_MODE)
+        );
+
+        // Another action keeps the question; an empty prompt keeps it too.
+        c.update_settings(pinna_api::UpdateSettingsRequest {
+            action_double_press: gesture(P::BUTTON_ACTION_NOTHING, ""),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let s = settings(status(&c).await);
+        assert_eq!(
+            s.action_double_press.action.as_known(),
+            Some(P::BUTTON_ACTION_NOTHING)
+        );
+        assert_eq!(s.action_double_press.prompt, "What's on today?");
+
+        let refused = async |req| code(c.update_settings(req).await);
+        assert_eq!(
+            refused(pinna_api::UpdateSettingsRequest {
+                action_press: gesture(P::BUTTON_ACTION_UNSPECIFIED, ""),
+                ..Default::default()
+            })
+            .await,
+            connectrpc::ErrorCode::InvalidArgument
+        );
+        assert_eq!(
+            refused(pinna_api::UpdateSettingsRequest {
+                action_press: gesture(P::BUTTON_ACTION_SWITCH_MODE, ""),
+                ..Default::default()
+            })
+            .await,
+            connectrpc::ErrorCode::InvalidArgument
+        );
+        assert_eq!(
+            refused(pinna_api::UpdateSettingsRequest {
+                action_press: gesture(P::BUTTON_ACTION_PROMPT, &"x".repeat(1_001)),
+                ..Default::default()
+            })
+            .await,
+            connectrpc::ErrorCode::InvalidArgument
+        );
+        assert_eq!(
+            refused(pinna_api::UpdateSettingsRequest {
+                action_press: gesture(P::BUTTON_ACTION_PROMPT, ""),
+                ..Default::default()
+            })
+            .await,
+            connectrpc::ErrorCode::FailedPrecondition
+        );
     }
 
     #[tokio::test]

@@ -977,6 +977,58 @@ message Settings {
   // The sound of the timer alarm (ADR 0007). It is `TIMER_ALARM_SOUND_BEEPS`
   // until it is set.
   TimerAlarmSound timer_alarm_sound = 25;
+  // What a press of the Action button does when the ring shows nothing for it
+  // to act on (ADR 0048). It is `BUTTON_ACTION_REQUEST` until it is set.
+  ActionGesture action_press = 26;
+  // What two presses of the Action button within 0.4 seconds do. It is
+  // `BUTTON_ACTION_NOTHING` until it is set.
+  ActionGesture action_double_press = 27;
+  // What holding the Action button for 2 seconds does. It is
+  // `BUTTON_ACTION_NOTHING` until it is set.
+  ActionGesture action_hold = 28;
+}
+
+// What one gesture of the Action button does (ADR 0048). A press acts on what
+// the ring shows first: it confirms a change, ends an enrollment, stops an
+// alarm, ends a calibration, cancels a request, stops an announcement or
+// clears a notification. Only a press that finds none of these runs its
+// gesture's action. Home Assistant gets its `press`, `double_press` and
+// `long_press` events whatever the action is.
+message ActionGesture {
+  // The action the gesture runs.
+  ButtonAction action = 1;
+  // The question that `BUTTON_ACTION_PROMPT` asks. In an update, an empty
+  // prompt keeps the gesture's question, so a question comes back when Prompt
+  // is chosen again.
+  string prompt = 2;
+}
+
+// An action that a gesture of the Action button runs (ADR 0048).
+enum ButtonAction {
+  BUTTON_ACTION_UNSPECIFIED = 0;
+  // Nothing happens on the satellite. Home Assistant still gets the event, so
+  // an automation can act on it.
+  BUTTON_ACTION_NOTHING = 1;
+  // Starts a request without the wake word. While the microphones are off,
+  // the ring flashes red.
+  BUTTON_ACTION_REQUEST = 2;
+  // Pauses the media that plays, or plays the media that is paused, as the
+  // media player's Pause and Play do. With nothing playing or paused, the
+  // ring flashes red.
+  BUTTON_ACTION_PLAY_PAUSE = 3;
+  // Turns the microphones off, or on again, like `SetMute`. While the
+  // hardware switch has them off, it can't turn them on, and the ring flashes
+  // red.
+  BUTTON_ACTION_MUTE = 4;
+  // Switches between Home Assistant mode and standalone mode, then says the
+  // new mode. Only a hold can run it. It refuses, and the ring flashes red,
+  // while a timer is set, because the switch would delete it, and when
+  // standalone mode isn't set up.
+  BUTTON_ACTION_SWITCH_MODE = 5;
+  // Asks the gesture's `prompt` as a typed question: no microphone, and the
+  // reply is spoken. Standalone mode only: in Home Assistant mode it does
+  // nothing.
+  BUTTON_ACTION_PROMPT = 6;
 }
 
 // The chime that plays when listening starts (ADR 0007).
@@ -1214,6 +1266,21 @@ message UpdateSettingsRequest {
   // `invalid_argument`. The satellite plays the sound once when it is quiet. A
   // ringing alarm takes it at its next round.
   optional TimerAlarmSound timer_alarm_sound = 26;
+  // Changes what a press of the Action button does. `BUTTON_ACTION_UNSPECIFIED`,
+  // `BUTTON_ACTION_SWITCH_MODE` and a prompt longer than 1,000 characters fail
+  // with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with
+  // `failed_precondition` when neither the request nor the gesture has a
+  // prompt.
+  ActionGesture action_press = 27;
+  // Changes what a double press of the Action button does, under the rules of
+  // `action_press`. With an action other than `BUTTON_ACTION_NOTHING`, a single
+  // press waits 0.4 seconds for a second one before it acts.
+  ActionGesture action_double_press = 28;
+  // Changes what holding the Action button does, under the rules of
+  // `action_press`, but `BUTTON_ACTION_SWITCH_MODE` is allowed. With an action
+  // other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is
+  // released.
+  ActionGesture action_hold = 29;
 }
 
 // Only the fields that are set change.

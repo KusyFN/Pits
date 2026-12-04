@@ -2998,6 +2998,27 @@ mod tests {
         assert_eq!(device.shared.counters.runs.get(), 1);
     }
 
+    /// A gesture set to Prompt asks its question as a typed one (ADR 0048).
+    #[tokio::test]
+    async fn a_prompt_gesture_asks_its_question_typed() {
+        use crate::settings::{ButtonAction, Gesture};
+        use pinna_hal::buttons::{Button, ButtonEvent};
+        let mut device = TestDevice::ready();
+        device.brain.settings.set_gesture(
+            Gesture::Press,
+            ButtonAction::Prompt,
+            Some("What time is it?".into()),
+        );
+        device
+            .brain
+            .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+            .await;
+        assert!(matches!(device.brain.phase, Phase::Thinking(_)));
+        let run = device.spawner.take();
+        assert_eq!(run.start.kind, RunKind::Typed("What time is it?".into()));
+        assert!(run.start.mic.is_none());
+    }
+
     #[tokio::test]
     async fn action_clears_last_speaker_and_recognition_names_who_spoke() {
         let mut device = TestDevice::ready();

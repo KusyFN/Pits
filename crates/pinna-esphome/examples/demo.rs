@@ -108,6 +108,18 @@ async fn main() -> anyhow::Result<()> {
             state: pinna_esphome::ALARM_BEEPS.into(),
         })
         .await?;
+    for (object_id, state) in [
+        ("action_press", pinna_esphome::ACTION_REQUEST),
+        ("action_double_press", pinna_esphome::ACTION_NOTHING),
+        ("action_hold", pinna_esphome::ACTION_NOTHING),
+    ] {
+        handle
+            .send(DeviceEvent::SelectState {
+                object_id: object_id.into(),
+                state: state.into(),
+            })
+            .await?;
+    }
     for (object_id, hour) in [("install_window_start", 3), ("install_window_end", 5)] {
         handle
             .send(DeviceEvent::TimeState {

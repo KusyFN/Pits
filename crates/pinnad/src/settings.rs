@@ -112,6 +112,114 @@ impl TimerAlarmSound {
     }
 }
 
+/// A gesture of the Action button that owners give an action (ADR 0048).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// A press that found nothing on the ring to act on.
+    Press,
+    /// Two presses within 400 ms.
+    DoublePress,
+    /// A hold of 2 s.
+    Hold,
+}
+
+impl Gesture {
+    pub const ALL: [Gesture; 3] = [Self::Press, Self::DoublePress, Self::Hold];
+
+    /// What the gesture does until the owner chooses: today's button.
+    pub fn default_action(self) -> ButtonAction {
+        match self {
+            Self::Press => ButtonAction::Request,
+            Self::DoublePress | Self::Hold => ButtonAction::Nothing,
+        }
+    }
+
+    /// Its Home Assistant select.
+    pub fn object_id(self) -> &'static str {
+        match self {
+            Self::Press => "action_press",
+            Self::DoublePress => "action_double_press",
+            Self::Hold => "action_hold",
+        }
+    }
+
+    pub fn from_object_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|g| g.object_id() == id)
+    }
+
+    /// How logs and refusals name it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Press => "Press",
+            Self::DoublePress => "Double press",
+            Self::Hold => "Hold",
+        }
+    }
+}
+
+/// What a gesture of the Action button does, as stored in settings.toml
+/// (ADR 0048).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonAction {
+    Nothing,
+    Request,
+    PlayPause,
+    Mute,
+    /// Hold only: a tap must not delete the timers.
+    SwitchMode,
+    /// Standalone mode only.
+    Prompt,
+}
+
+impl ButtonAction {
+    pub const ALL: [ButtonAction; 6] = [
+        Self::Nothing,
+        Self::Request,
+        Self::PlayPause,
+        Self::Mute,
+        Self::SwitchMode,
+        Self::Prompt,
+    ];
+
+    /// The option Home Assistant's selects show.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nothing => pinna_esphome::ACTION_NOTHING,
+            Self::Request => pinna_esphome::ACTION_REQUEST,
+            Self::PlayPause => pinna_esphome::ACTION_PLAY_PAUSE,
+            Self::Mute => pinna_esphome::ACTION_MUTE,
+            Self::SwitchMode => pinna_esphome::ACTION_SWITCH_MODE,
+            Self::Prompt => pinna_esphome::ACTION_PROMPT,
+        }
+    }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.label() == s)
+    }
+
+    /// Whether `gesture` may run it.
+    pub fn allowed(self, gesture: Gesture) -> bool {
+        self != Self::SwitchMode || gesture == Gesture::Hold
+    }
+}
+
+/// An action a newer pinnad wrote (ADR 0046 adds one for Hold) reads as
+/// unset, so a rollback keeps the rest of the file.
+fn lenient_action<'de, D>(deserializer: D) -> Result<Option<ButtonAction>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = toml::Value::deserialize(deserializer)?;
+    match ButtonAction::deserialize(value.clone()) {
+        Ok(action) => Ok(Some(action)),
+        Err(_) => {
+            tracing::warn!("unknown Action button action {value}; using the default");
+            Ok(None)
+        }
+    }
+}
+
 fn lenient_mode<'de, D>(deserializer: D) -> Result<Mode, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -219,6 +327,35 @@ pub struct Settings {
     /// The timer alarm's sound (ADR 0007). `None`: beeps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timer_alarm_sound: Option<TimerAlarmSound>,
+    /// What a press of Action does with nothing on the ring to act on
+    /// (ADR 0048). `None`: a request.
+    #[serde(
+        default,
+        deserialize_with = "lenient_action",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub action_press: Option<ButtonAction>,
+    /// The question Prompt asks on a press. Kept when the action changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_press_prompt: Option<String>,
+    /// What a double press of Action does (ADR 0048). `None`: nothing.
+    #[serde(
+        default,
+        deserialize_with = "lenient_action",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub action_double_press: Option<ButtonAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_double_press_prompt: Option<String>,
+    /// What a hold of Action does (ADR 0048). `None`: nothing.
+    #[serde(
+        default,
+        deserialize_with = "lenient_action",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub action_hold: Option<ButtonAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action_hold_prompt: Option<String>,
     /// Keys a newer pinnad wrote, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -253,6 +390,12 @@ impl Default for Settings {
             include_in_statistics: None,
             wake_sound_tone: None,
             timer_alarm_sound: None,
+            action_press: None,
+            action_press_prompt: None,
+            action_double_press: None,
+            action_double_press_prompt: None,
+            action_hold: None,
+            action_hold_prompt: None,
             extra: toml::Table::new(),
         }
     }
@@ -289,6 +432,46 @@ impl Settings {
 
     pub fn timer_alarm_sound(&self) -> TimerAlarmSound {
         self.timer_alarm_sound.unwrap_or_default()
+    }
+
+    /// What `gesture` does (ADR 0048). An action the gesture may not run,
+    /// written by hand, reads as the default.
+    pub fn action(&self, gesture: Gesture) -> ButtonAction {
+        let set = match gesture {
+            Gesture::Press => self.action_press,
+            Gesture::DoublePress => self.action_double_press,
+            Gesture::Hold => self.action_hold,
+        };
+        set.filter(|a| a.allowed(gesture))
+            .unwrap_or(gesture.default_action())
+    }
+
+    /// The question Prompt asks for `gesture`; empty until one is saved.
+    pub fn prompt(&self, gesture: Gesture) -> &str {
+        match gesture {
+            Gesture::Press => &self.action_press_prompt,
+            Gesture::DoublePress => &self.action_double_press_prompt,
+            Gesture::Hold => &self.action_hold_prompt,
+        }
+        .as_deref()
+        .unwrap_or("")
+    }
+
+    /// Set what `gesture` does. A prompt replaces its question; `None`
+    /// keeps it.
+    pub fn set_gesture(&mut self, gesture: Gesture, action: ButtonAction, prompt: Option<String>) {
+        let (slot, question) = match gesture {
+            Gesture::Press => (&mut self.action_press, &mut self.action_press_prompt),
+            Gesture::DoublePress => (
+                &mut self.action_double_press,
+                &mut self.action_double_press_prompt,
+            ),
+            Gesture::Hold => (&mut self.action_hold, &mut self.action_hold_prompt),
+        };
+        *slot = Some(action);
+        if let Some(prompt) = prompt {
+            *question = Some(prompt);
+        }
     }
 
     /// The install window; the default for a pair that is not valid.
@@ -569,6 +752,44 @@ mod tests {
         assert_eq!(s.reply_volume(), 30);
         s.reply_volume = Some(80);
         assert_eq!(s.reply_volume(), 80);
+    }
+
+    /// ADR 0048: today's button until the owner chooses, each gesture on its
+    /// own key, and an action from a newer pinnad read as unset.
+    #[test]
+    fn action_gestures_default_store_and_read_leniently() {
+        let mut s = Settings::default();
+        assert_eq!(s.action(Gesture::Press), ButtonAction::Request);
+        assert_eq!(s.action(Gesture::DoublePress), ButtonAction::Nothing);
+        assert_eq!(s.action(Gesture::Hold), ButtonAction::Nothing);
+        assert_eq!(s.prompt(Gesture::Press), "");
+
+        s.set_gesture(
+            Gesture::Hold,
+            ButtonAction::Prompt,
+            Some("Lights off?".into()),
+        );
+        // A new action keeps the question.
+        s.set_gesture(Gesture::Hold, ButtonAction::SwitchMode, None);
+        assert_eq!(s.prompt(Gesture::Hold), "Lights off?");
+        let text = toml::to_string(&s).unwrap();
+        assert!(text.contains("action_hold = \"switch_mode\""), "{text}");
+        assert!(
+            text.contains("action_hold_prompt = \"Lights off?\""),
+            "{text}"
+        );
+        assert!(!text.contains("action_press"), "{text}");
+        let read: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(read, s);
+
+        // Switch mode written by hand for a press reads as the default.
+        let read: Settings = toml::from_str("action_press = \"switch_mode\"\n").unwrap();
+        assert_eq!(read.action(Gesture::Press), ButtonAction::Request);
+        // An action this pinnad doesn't know keeps the rest of the file.
+        let read: Settings =
+            toml::from_str("action_hold = \"baby_monitor\"\nvolume = 30\n").unwrap();
+        assert_eq!(read.action(Gesture::Hold), ButtonAction::Nothing);
+        assert_eq!(read.volume, 30);
     }
 
     #[test]

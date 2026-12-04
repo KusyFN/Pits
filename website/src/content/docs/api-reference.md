@@ -212,6 +212,9 @@ Request:
 | `include_in_statistics` | optional `bool` | False stops the daily update check from naming the hardware. |
 | `wake_sound_tone` | optional [`WakeSoundTone`](#wakesoundtone) | The chime that `wake_sound` plays. `WAKE_SOUND_TONE_UNSPECIFIED` fails with `invalid_argument`. The satellite plays the chime once when it is quiet, so a change can be heard. |
 | `timer_alarm_sound` | optional [`TimerAlarmSound`](#timeralarmsound) | The sound of the timer alarm. `TIMER_ALARM_SOUND_UNSPECIFIED` fails with `invalid_argument`. The satellite plays the sound once when it is quiet. A ringing alarm takes it at its next round. |
+| `action_press` | [`ActionGesture`](#actiongesture) | Changes what a press of the Action button does. `BUTTON_ACTION_UNSPECIFIED`, `BUTTON_ACTION_SWITCH_MODE` and a prompt longer than 1,000 characters fail with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with `failed_precondition` when neither the request nor the gesture has a prompt. |
+| `action_double_press` | [`ActionGesture`](#actiongesture) | Changes what a double press of the Action button does, under the rules of `action_press`. With an action other than `BUTTON_ACTION_NOTHING`, a single press waits 0.4 seconds for a second one before it acts. |
+| `action_hold` | [`ActionGesture`](#actiongesture) | Changes what holding the Action button does, under the rules of `action_press`, but `BUTTON_ACTION_SWITCH_MODE` is allowed. With an action other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is released. |
 
 Returns one field, `status`: [`Status`](#status).
 
@@ -1745,6 +1748,20 @@ What a slow agent says while it thinks.
 | `enabled` | `bool` | The satellite says the phrase while a slow agent thinks. |
 | `phrase` | `string` | What it says, at most 100 characters. Empty keeps the language's own. |
 
+### ActionGesture
+
+What one gesture of the Action button does. A press acts on what
+the ring shows first: it confirms a change, ends an enrollment, stops an
+alarm, ends a calibration, cancels a request, stops an announcement or
+clears a notification. Only a press that finds none of these runs its
+gesture's action. Home Assistant gets its `press`, `double_press` and
+`long_press` events whatever the action is.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `action` | [`ButtonAction`](#buttonaction) | The action the gesture runs. |
+| `prompt` | `string` | The question that `BUTTON_ACTION_PROMPT` asks. In an update, an empty prompt keeps the gesture's question, so a question comes back when Prompt is chosen again. |
+
 ### AirPlay
 
 The AirPlay receiver as it runs.
@@ -2555,6 +2572,9 @@ Runtime settings, persisted on the satellite and shared with Home Assistant.
 | `include_in_statistics` | `bool` | Once a day, the update check also names the satellite's hardware, so that getpinna.dev counts satellites for its public statistics. This is Home Assistant's "Include in the statistics" switch. It is on by default. |
 | `wake_sound_tone` | [`WakeSoundTone`](#wakesoundtone) | The chime that `wake_sound` plays. It is `WAKE_SOUND_TONE_SOFT` until it is set. |
 | `timer_alarm_sound` | [`TimerAlarmSound`](#timeralarmsound) | The sound of the timer alarm. It is `TIMER_ALARM_SOUND_BEEPS` until it is set. |
+| `action_press` | [`ActionGesture`](#actiongesture) | What a press of the Action button does when the ring shows nothing for it to act on. It is `BUTTON_ACTION_REQUEST` until it is set. |
+| `action_double_press` | [`ActionGesture`](#actiongesture) | What two presses of the Action button within 0.4 seconds do. It is `BUTTON_ACTION_NOTHING` until it is set. |
+| `action_hold` | [`ActionGesture`](#actiongesture) | What holding the Action button for 2 seconds does. It is `BUTTON_ACTION_NOTHING` until it is set. |
 
 ### Slot
 
@@ -2887,6 +2907,20 @@ The state of Bluetooth audio.
 | `BLUETOOTH_STATE_READY` | Phones can pair and play. |
 | `BLUETOOTH_STATE_FAILED` | Bluetooth failed. `Bluetooth.reason` says why. |
 | `BLUETOOTH_STATE_UNAVAILABLE` | The satellite has no Bluetooth adapter or no working speaker, so it refuses the switch. |
+
+### ButtonAction
+
+An action that a gesture of the Action button runs.
+
+| Value | Description |
+| --- | --- |
+| `BUTTON_ACTION_UNSPECIFIED` | Not set |
+| `BUTTON_ACTION_NOTHING` | Nothing happens on the satellite. Home Assistant still gets the event, so an automation can act on it. |
+| `BUTTON_ACTION_REQUEST` | Starts a request without the wake word. While the microphones are off, the ring flashes red. |
+| `BUTTON_ACTION_PLAY_PAUSE` | Pauses the media that plays, or plays the media that is paused, as the media player's Pause and Play do. With nothing playing or paused, the ring flashes red. |
+| `BUTTON_ACTION_MUTE` | Turns the microphones off, or on again, like `SetMute`. While the hardware switch has them off, it can't turn them on, and the ring flashes red. |
+| `BUTTON_ACTION_SWITCH_MODE` | Switches between Home Assistant mode and standalone mode, then says the new mode. Only a hold can run it. It refuses, and the ring flashes red, while a timer is set, because the switch would delete it, and when standalone mode isn't set up. |
+| `BUTTON_ACTION_PROMPT` | Asks the gesture's `prompt` as a typed question: no microphone, and the reply is spoken. Standalone mode only: in Home Assistant mode it does nothing. |
 
 ### CalendarAccountKind
 

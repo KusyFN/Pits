@@ -29,6 +29,7 @@
 use crate::decode::{OUT_RATE, StreamResampler, VarResampler};
 use crate::mix::{FADE, Ramp};
 use crate::playlist;
+use crate::rate::{CHUNK_FRAMES, Fill, RateControl};
 use crate::speaker::Cmd;
 use crate::timed::{EndReason, ServerClock, TimedPlayer, TimedQueue, TimedSink, Timing};
 use crate::track::{self, IcyDemux, Track};
@@ -56,8 +57,6 @@ use symphonia::core::probe::Hint;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
-/// Frames per decoded chunk handed to the feeder (20 ms).
-const CHUNK_FRAMES: usize = 960;
 /// Decoded chunks buffered between decoder and feeder (1.5 s).
 const BUFFER_CHUNKS: usize = 75;
 /// Body chunks buffered between the HTTP pump and the decoder.
@@ -81,17 +80,6 @@ const LIVE_RATES: [u32; 2] = [44_100, 48_000];
 const LIVE_HEADER_MAX: usize = 32;
 /// Live stream: the longest source name a header may give.
 pub const SOURCE_MAX: usize = 16;
-/// Live stream rate control: ppm of ratio adjustment per frame of queue
-/// error, and per frame of error per chunk (integral). Tuned in simulation
-/// for a damped response: locks onto a sender 300 ppm off within ~2 min and
-/// one 900 ppm off within ~4 min, without drops under 30 ms of jitter.
-const RATE_KP: f64 = 1.2;
-const RATE_KI: f64 = 0.0006;
-/// Live stream rate control: weight of each chunk in the smoothed queue
-/// depth (~1 s).
-const RATE_SMOOTH: f64 = 0.02;
-/// Live stream rate control: the adjustment never exceeds this.
-const RATE_MAX_PPM: f64 = 1000.0;
 /// A stream session ends after this long without data.
 pub const STREAM_IDLE: Duration = Duration::from_secs(2);
 /// A playlist's body read at most: `.m3u` and `.pls` files are small.
@@ -288,16 +276,6 @@ struct LiveBuf {
     trimmed: bool,
 }
 
-/// The queue as the reader saw it after a push.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Fill {
-    pub chunks: usize,
-    pub playing: bool,
-    /// Audio was dropped since the last push (an overflow, or a late start
-    /// trimmed): the depth jumped.
-    pub dropped: bool,
-}
-
 impl LiveQueue {
     pub(crate) fn push(&self, chunk: Vec<i16>) -> Fill {
         let mut b = self.inner.lock().unwrap();
@@ -336,42 +314,6 @@ impl LiveQueue {
     }
 }
 
-/// Keeps a live stream's queue at [`LIVE_TARGET_CHUNKS`] by nudging the
-/// resampling ratio: a PI controller on the smoothed queue depth. With the
-/// queue steady, the stream's latency is steady and known (ADR 0011).
-#[derive(Default)]
-struct RateControl {
-    /// Smoothed queue depth in frames.
-    depth: Option<f64>,
-    /// Integral term in ppm: what the sender's clock is off by, once locked.
-    integral: f64,
-}
-
-impl RateControl {
-    /// After each pushed chunk, with `partial` resampled frames still short
-    /// of the next chunk: the ratio adjustment in ppm (positive: the queue
-    /// is too full, consume the input faster). The partial frames give the
-    /// depth a resolution finer than a chunk, which a steady sender needs:
-    /// whole chunks alone leave a dead zone the controller never leaves.
-    /// While the lane buffers, only the integral holds; an overflow restarts
-    /// the smoothing.
-    fn update(&mut self, fill: Fill, partial: usize) -> f64 {
-        let d = (fill.chunks * CHUNK_FRAMES + partial) as f64;
-        if fill.dropped {
-            self.depth = None;
-        }
-        let s = self.depth.get_or_insert(d);
-        *s += RATE_SMOOTH * (d - *s);
-        if !fill.playing {
-            return self.integral;
-        }
-        // The partial chunk averages half a chunk.
-        let e = *s - (LIVE_TARGET_CHUNKS * CHUNK_FRAMES + CHUNK_FRAMES / 2) as f64;
-        self.integral = (self.integral + RATE_KI * e).clamp(-RATE_MAX_PPM, RATE_MAX_PPM);
-        (RATE_KP * e + self.integral).clamp(-RATE_MAX_PPM, RATE_MAX_PPM)
-    }
-}
-
 /// One live stream on its way in: s16le stereo at the sender's rate in,
 /// 48 kHz chunks into the queue, at the ratio [`RateControl`] sets.
 struct LiveIngest {
@@ -387,7 +329,7 @@ impl LiveIngest {
         LiveIngest {
             queue,
             resampler: VarResampler::new(rate, OUT_RATE),
-            rate: RateControl::default(),
+            rate: RateControl::new(LIVE_TARGET_CHUNKS * CHUNK_FRAMES),
             out: Vec::with_capacity(CHUNK_FRAMES * 4),
         }
     }

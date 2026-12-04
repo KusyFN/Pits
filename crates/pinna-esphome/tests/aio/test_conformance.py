@@ -176,9 +176,9 @@ async def test_entities(client):
     assert not services
     by_key = {e.key: e for e in entities}
     assert LIGHT_KEY in by_key and MUTE_KEY in by_key
-    # 1 light, 12 switches, 4 numbers, 1 button, 8 events, 2 text sensors,
-    # 1 binary sensor, 1 media player, 8 selects, 2 times and 1 update.
-    assert len(by_key) == len(entities) == 1 + 12 + 4 + 1 + 8 + 2 + 1 + 1 + 8 + 2 + 1
+    # 1 light, 12 switches, 4 numbers, 2 buttons, 8 events, 2 text sensors,
+    # 2 binary sensors, 1 media player, 9 selects, 2 times and 1 update.
+    assert len(by_key) == len(entities) == 1 + 12 + 4 + 2 + 8 + 2 + 2 + 1 + 9 + 2 + 1
     light, sw = by_key[LIGHT_KEY], by_key[MUTE_KEY]
     assert isinstance(light, LightInfo) and light.name == "LED ring"
     assert light.object_id == "led_ring"
@@ -241,7 +241,9 @@ async def test_numbers(client, demo):
 @pytest.mark.asyncio
 async def test_button_event_and_text_sensor(client, demo):
     buttons = await infos(client, ButtonInfo)
-    assert set(buttons) == {"Cancel request"}
+    assert set(buttons) == {"Cancel request", "Turn off baby monitor"}
+    off = buttons["Turn off baby monitor"]
+    assert (off.object_id, off.icon) == ("turn_off_baby_monitor", "mdi:baby-face-outline")
     b = buttons["Cancel request"]
     assert (b.object_id, b.icon) == ("cancel_request", "mdi:close-circle-outline")
     events = await infos(client, EventInfo)
@@ -329,7 +331,14 @@ async def test_text_sensor_update(client, demo):
 async def test_binary_sensor_debugging(client, demo):
     sensors = await infos(client, BinarySensorInfo)
     d = sensors["Debugging"]
-    assert (set(sensors), d.object_id, d.icon, d.device_class) == ({"Debugging"}, "debugging", "mdi:bug", "running")
+    assert (set(sensors), d.object_id, d.icon, d.device_class) == (
+        {"Debugging", "Baby monitor"},
+        "debugging",
+        "mdi:bug",
+        "running",
+    )
+    m = sensors["Baby monitor"]
+    assert (m.object_id, m.icon, m.device_class) == ("baby_monitor", "mdi:baby-face-outline", "running")
 
     got = []
     client.subscribe_states(got.append)

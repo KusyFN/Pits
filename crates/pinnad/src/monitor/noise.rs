@@ -38,6 +38,21 @@ pub enum Sensitivity {
 }
 
 impl Sensitivity {
+    pub const ALL: [Sensitivity; 3] = [Self::Low, Self::Medium, Self::High];
+
+    /// The name Home Assistant's select shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Low => pinna_esphome::BABY_MONITOR_LOW,
+            Self::Medium => pinna_esphome::BABY_MONITOR_MEDIUM,
+            Self::High => pinna_esphome::BABY_MONITOR_HIGH,
+        }
+    }
+
+    pub fn from_label(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.label() == s)
+    }
+
     /// The margin in dB. Placeholders, measured together with the floor and
     /// the gain (ADR 0046).
     pub fn margin_db(self) -> f64 {

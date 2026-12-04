@@ -74,6 +74,10 @@ pub const ACTION_MUTE: &str = "Mute microphones";
 pub const ACTION_SWITCH_MODE: &str = "Switch mode";
 pub const ACTION_PROMPT: &str = "Ask a question";
 
+pub const BABY_MONITOR_LOW: &str = "Low";
+pub const BABY_MONITOR_MEDIUM: &str = "Medium";
+pub const BABY_MONITOR_HIGH: &str = "High";
+
 pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
     cfg.light = Some(LightConfig {
         name: "LED ring".into(),
@@ -187,11 +191,20 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             "mdi:brightness-6",
         ),
     ];
-    cfg.buttons = vec![ButtonConfig {
-        object_id: "cancel_request".into(),
-        name: "Cancel request".into(),
-        icon: "mdi:close-circle-outline".into(),
-    }];
+    cfg.buttons = vec![
+        ButtonConfig {
+            object_id: "cancel_request".into(),
+            name: "Cancel request".into(),
+            icon: "mdi:close-circle-outline".into(),
+        },
+        // Turns this satellite's baby monitor off (ADR 0046). There is no
+        // switch: only Action, held at the satellite, turns it on.
+        ButtonConfig {
+            object_id: "turn_off_baby_monitor".into(),
+            name: "Turn off baby monitor".into(),
+            icon: "mdi:baby-face-outline".into(),
+        },
+    ];
     let press = ["press", "long_press", "double_press"];
     cfg.events = vec![
         event("volume_up", "Volume up button", Some("button"), &press),
@@ -243,12 +256,21 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
     ];
     // On while debugging runs on the satellite (ADR 0036). Home Assistant can
     // only read it: there is deliberately no switch.
-    cfg.binary_sensors = vec![BinarySensorConfig {
-        object_id: "debugging".into(),
-        name: "Debugging".into(),
-        icon: "mdi:bug".into(),
-        device_class: "running".into(),
-    }];
+    cfg.binary_sensors = vec![
+        BinarySensorConfig {
+            object_id: "debugging".into(),
+            name: "Debugging".into(),
+            icon: "mdi:bug".into(),
+            device_class: "running".into(),
+        },
+        // On while this satellite's baby monitor is on (ADR 0046).
+        BinarySensorConfig {
+            object_id: "baby_monitor".into(),
+            name: "Baby monitor".into(),
+            icon: "mdi:baby-face-outline".into(),
+            device_class: "running".into(),
+        },
+    ];
     cfg.media_player = Some(MediaPlayerConfig {
         object_id: "media_player".into(),
         name: "Media player".into(),
@@ -353,6 +375,15 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
                 ACTION_SWITCH_MODE,
                 ACTION_PROMPT,
             ]),
+            entity_category: EntityCategory::Config,
+        },
+        // How loud a sound must be before the baby monitor sends it
+        // (ADR 0046).
+        SelectConfig {
+            object_id: "baby_monitor_sensitivity".into(),
+            name: "Baby monitor sensitivity".into(),
+            icon: "mdi:tune-variant".into(),
+            options: strings(&[BABY_MONITOR_LOW, BABY_MONITOR_MEDIUM, BABY_MONITOR_HIGH]),
             entity_category: EntityCategory::Config,
         },
     ];

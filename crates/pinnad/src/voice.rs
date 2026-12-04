@@ -1077,6 +1077,9 @@ impl Brain {
         let mut sent_pairing = false;
         let mut updates = self.opts.updates.as_ref().map(|u| u.subscribe());
         let mut baby_monitor = self.shared.baby_monitor.watch();
+        // What Home Assistant's *Baby monitor* sensor was last told here; a
+        // connect sends it again.
+        let mut sent_baby_monitor = None;
         loop {
             // A single press waiting for a second one acts on time, not at
             // the next tick (ADR 0048).
@@ -1086,8 +1089,14 @@ impl Brain {
                     Some(input) => self.handle(input).await,
                     None => return,
                 },
-                // The refresh below publishes it.
-                Ok(()) = baby_monitor.changed() => {}
+                // The refresh below publishes the rest.
+                Ok(()) = baby_monitor.changed() => {
+                    let on = baby_monitor.borrow_and_update().on_since.is_some();
+                    if sent_baby_monitor != Some(on) {
+                        sent_baby_monitor = Some(on);
+                        self.send_baby_monitor().await;
+                    }
+                }
                 _ = tick.tick() => self.tick().await,
                 _ = async {
                     match action_deadline {
@@ -1698,6 +1707,24 @@ impl Brain {
         .await;
     }
 
+    /// The *Baby monitor* binary sensor (ADR 0046).
+    async fn send_baby_monitor(&self) {
+        self.send(DeviceEvent::BinarySensorState {
+            object_id: "baby_monitor".into(),
+            state: self.shared.baby_monitor.is_on(),
+        })
+        .await;
+    }
+
+    /// The *Baby monitor sensitivity* select (ADR 0046).
+    async fn send_baby_monitor_sensitivity(&self) {
+        self.send(DeviceEvent::SelectState {
+            object_id: "baby_monitor_sensitivity".into(),
+            state: self.settings.baby_monitor_sensitivity().label().to_owned(),
+        })
+        .await;
+    }
+
     /// The "Timer alarm sound" select.
     async fn send_timer_alarm_sound(&self) {
         self.send(DeviceEvent::SelectState {
@@ -2070,6 +2097,8 @@ impl Brain {
                 self.send_wake_sound_tone().await;
                 self.send_timer_alarm_sound().await;
                 self.send_gestures().await;
+                self.send_baby_monitor().await;
+                self.send_baby_monitor_sensitivity().await;
                 self.send_mode().await;
                 self.send_update_state().await;
                 self.send_light().await;
@@ -2283,6 +2312,21 @@ impl Brain {
             {
                 if let Some(gesture) = Gesture::from_object_id(&object_id) {
                     self.gesture_from_ha(gesture, &state).await;
+                }
+            }
+            HaCommand::Select { object_id, state } if object_id == "baby_monitor_sensitivity" => {
+                if let Some(sensitivity) = crate::monitor::noise::Sensitivity::from_label(&state) {
+                    self.set_baby_monitor_sensitivity(sensitivity);
+                    if let Err(e) = self.store.try_save(&self.settings) {
+                        tracing::warn!("saving the settings: {e}");
+                    }
+                }
+                // Echoed either way: an unknown label puts the select back.
+                self.send_baby_monitor_sensitivity().await;
+            }
+            HaCommand::Button { object_id } if object_id == "turn_off_baby_monitor" => {
+                if self.shared.baby_monitor.turn_off() {
+                    tracing::info!("baby monitor: turned off by Home Assistant");
                 }
             }
             HaCommand::Select { object_id, state } if object_id == "timer_alarm_sound" => {
@@ -2680,6 +2724,7 @@ impl Brain {
         }
         if let Some(sensitivity) = patch.baby_monitor_sensitivity {
             self.set_baby_monitor_sensitivity(sensitivity);
+            self.send_baby_monitor_sensitivity().await;
         }
         // Applied, but a restart would undo it: say so (ADR 0007).
         self.store.try_save(&self.settings).map_err(|e| {

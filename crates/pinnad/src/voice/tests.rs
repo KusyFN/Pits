@@ -712,6 +712,45 @@ async fn a_baby_monitor_on_keeps_an_update_from_restarting_the_satellite() {
 }
 
 #[tokio::test]
+async fn home_assistant_turns_the_baby_monitor_off_and_sets_its_sensitivity() {
+    use crate::monitor::noise::Sensitivity;
+    let mut d = Device::new();
+    let monitor = d.brain.shared.baby_monitor.clone();
+    monitor.turn_on();
+    d.ha(HaCommand::Button {
+        object_id: "turn_off_baby_monitor".into(),
+    })
+    .await;
+    assert!(!monitor.is_on());
+
+    let select = |state: &str| DeviceEvent::SelectState {
+        object_id: "baby_monitor_sensitivity".into(),
+        state: state.into(),
+    };
+    d.ha(HaCommand::Select {
+        object_id: "baby_monitor_sensitivity".into(),
+        state: "High".into(),
+    })
+    .await;
+    assert_eq!(
+        d.brain.settings.baby_monitor_sensitivity,
+        Some(Sensitivity::High)
+    );
+    d.expect(&[select("High")]);
+    // An unknown choice changes nothing and puts the select back.
+    d.ha(HaCommand::Select {
+        object_id: "baby_monitor_sensitivity".into(),
+        state: "Loud".into(),
+    })
+    .await;
+    assert_eq!(
+        d.brain.settings.baby_monitor_sensitivity,
+        Some(Sensitivity::High)
+    );
+    d.expect(&[select("High")]);
+}
+
+#[tokio::test]
 async fn a_confirmation_nobody_presses_ends_on_its_own() {
     let mut d = Device::new();
     let (pressed, press) = oneshot::channel();

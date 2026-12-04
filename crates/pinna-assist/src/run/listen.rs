@@ -101,6 +101,13 @@ mod tests {
         std::iter::repeat_n(frame(3_000), count)
     }
 
+    /// Speech-like frames: a first syllable long enough for the onset, then
+    /// syllables with short dips. A constant level for many seconds is steady
+    /// noise, which the noise floor absorbs.
+    fn talk(count: usize) -> impl Iterator<Item = Bytes> {
+        (0..count).map(|i| frame(if i < 70 || i % 25 < 20 { 3_000 } else { 10 }))
+    }
+
     #[tokio::test(start_paused = true)]
     async fn speech_then_silence_ends() {
         let (mut mic, _tx) = input(false, loud(110).chain(quiet(100)), true);
@@ -142,7 +149,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn speech_is_capped_at_the_recording_limit() {
-        let (mut mic, _tx) = input(false, loud(1_600), true);
+        let (mut mic, _tx) = input(false, talk(1_600), true);
         let frames = listen(&mut mic).await.unwrap();
         assert_eq!(frames.len(), 1_500);
     }

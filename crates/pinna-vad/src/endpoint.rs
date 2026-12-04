@@ -234,9 +234,64 @@ mod tests {
 
     #[test]
     fn long_speech_is_capped() {
-        let (frames, state, _) = run(EndpointConfig::REQUEST, Some(SEED), &vec![LOUD; 1600]);
+        // Speech dips between syllables; a constant level would be steady
+        // noise, which the floor absorbs.
+        let (frames, state, _) = run(EndpointConfig::REQUEST, Some(SEED), &talk(1600));
         assert_eq!(state, Endpoint::Capped);
         assert_eq!(frames, 1500, "recording cap is 15 s");
+    }
+
+    /// Speech-like frames over a floor at `dip`: a first syllable of 700 ms,
+    /// so the onset passes after the ignored start, then 200 ms syllables at
+    /// `loud` with 50 ms dips.
+    fn syllables(frames: usize, loud: i16, dip: i16) -> Vec<i16> {
+        (0..frames)
+            .map(|i| if i < 70 || i % 25 < 20 { loud } else { dip })
+            .collect()
+    }
+
+    fn talk(frames: usize) -> Vec<i16> {
+        syllables(frames, LOUD, QUIET)
+    }
+
+    /// The amplitude of a constant frame at `dbfs` (mean square, full scale 1).
+    fn amplitude(dbfs: f64) -> i16 {
+        (10f64.powf(dbfs / 20.0) * 32768.0).round() as i16
+    }
+
+    #[test]
+    fn noise_that_steps_up_after_speech_ends_the_listen() {
+        // Steady noise at -50 dBFS, speech, then the noise steps up and
+        // stays. Before the floor could rise this ran to the cap.
+        let noise = amplitude(-50.0);
+        let seed = u64::from(noise.unsigned_abs()).pow(2);
+        // The noise stops counting as speech after about 2.1 s and 7.1 s; the
+        // 800 ms pause follows.
+        for (step_db, within_ms) in [(15.0, 3_000), (30.0, 8_000)] {
+            let mut amps = syllables(150, LOUD, noise);
+            amps.extend(std::iter::repeat_n(amplitude(-50.0 + step_db), 1_500));
+            let (frames, state, _) = run(EndpointConfig::REQUEST, Some(seed), &amps);
+            assert_eq!(state, Endpoint::Ended, "+{step_db} dB");
+            let after_ms = (frames - 150) as u64 * FRAME_MS;
+            assert!(
+                after_ms <= within_ms,
+                "+{step_db} dB ended {after_ms} ms after the step"
+            );
+        }
+    }
+
+    #[test]
+    fn speech_over_steady_noise_does_not_raise_the_floor_into_it() {
+        // Syllables 15 dB over steady noise with short dips, for 12 s: the
+        // floor rises during each syllable and falls in each dip, so the
+        // listen runs to the cap instead of ending inside the talk.
+        let noise = amplitude(-50.0);
+        let speech = amplitude(-35.0);
+        let seed = u64::from(noise.unsigned_abs()).pow(2);
+        let amps = syllables(1_600, speech, noise);
+        let (frames, state, _) = run(EndpointConfig::REQUEST, Some(seed), &amps);
+        assert_eq!(state, Endpoint::Capped);
+        assert_eq!(frames, 1500);
     }
 
     #[test]

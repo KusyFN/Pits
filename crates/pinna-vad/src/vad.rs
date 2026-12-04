@@ -2,7 +2,9 @@
 //! with its default 16 RMS floor. Runs on 160-sample (10 ms) frames: a frame is
 //! speech above 6x the tracked noise energy; two consecutive speech frames
 //! activate it, 20 non-speech frames of hangover deactivate it, and the noise
-//! estimate only adapts (slowly) while inactive.
+//! estimate only adapts (slowly) while inactive. [`Vad::classify`], the
+//! end-of-speech detector's view (ADR 0017), also lets the estimate rise
+//! while frames count as speech.
 
 const FLOOR_RMS: u64 = 16;
 const MIN_ENERGY: u64 = FLOOR_RMS * FLOOR_RMS;
@@ -10,6 +12,20 @@ const MIN_ENERGY: u64 = FLOOR_RMS * FLOOR_RMS;
 const SPEECH_RATIO: u64 = 6;
 /// The noise estimate moves 1/32 of the way to each quiet frame.
 const NOISE_SMOOTHING: u64 = 32;
+/// In [`Vad::classify`], the noise estimate grows by 1/144 of itself on each
+/// speech frame: 0.03 dB per 10 ms frame, 3 dB a second, the rise of the AGC's
+/// and the beamformer's noise floors. Noise that grows more than 6x louder at
+/// once is then absorbed instead of counting as speech for good.
+const NOISE_RISE: u64 = 144;
+/// In [`Vad::classify`], the noise estimate moves 1/8 of the way down to each
+/// quieter frame, four times as fast as up, so the pauses between words undo
+/// what the rise added during them. In a one-off simulation of syllables over
+/// steady noise (not kept), with 1/32 down fluent speech 15 dB over the noise
+/// raised the estimate 16 dB and ended after 4.6 s; with 1/8 it rose no more
+/// than without the rise, and none of 1,000 utterances 12 to 30 dB over the
+/// noise ended sooner than without it. The endpointer's tests keep the two
+/// cases: noise that steps up, and syllables over steady noise.
+const NOISE_FALL: u64 = 8;
 const ONSET_FRAMES: u32 = 2;
 const HANGOVER_FRAMES: u32 = 20;
 
@@ -74,16 +90,30 @@ impl Vad {
     }
 
     /// The raw per-frame decision: is this frame above the speech threshold?
-    /// Unlike [`process`](Self::process) there is no onset or hangover, and the
-    /// noise estimate adapts on every non-speech frame. The endpointer counts
-    /// silence on these decisions, so the hangover can't extend it.
+    /// Unlike [`process`](Self::process) there is no onset or hangover, the
+    /// noise estimate adapts on every non-speech frame, falling faster than it
+    /// rises, and it rises about 3 dB a second on speech frames. The endpointer
+    /// counts silence on these decisions, so the hangover can't extend it. The
+    /// pauses between words pull the estimate back down, so speech barely
+    /// raises it; steady noise has no such pauses.
     pub fn classify(&mut self, frame: &[i16]) -> bool {
         if frame.is_empty() {
             return false;
         }
-        let energy = self.energy(frame);
+        self.classify_energy(frame_energy(frame))
+    }
+
+    /// [`Self::classify`] for a frame whose energy ([`frame_energy`]) the
+    /// caller already has.
+    pub(crate) fn classify_energy(&mut self, energy: u64) -> bool {
+        self.seed(energy);
         let speech = self.is_speech(energy);
-        if !speech {
+        let noise = self.noise_energy.max(MIN_ENERGY);
+        if speech {
+            self.noise_energy = noise + noise.div_ceil(NOISE_RISE);
+        } else if energy < noise {
+            self.noise_energy = (noise - (noise - energy) / NOISE_FALL).max(MIN_ENERGY);
+        } else {
             self.adapt(energy);
         }
         speech
@@ -92,11 +122,15 @@ impl Vad {
     /// A frame's energy; the first frame seeds the noise estimate.
     fn energy(&mut self, frame: &[i16]) -> u64 {
         let energy = frame_energy(frame);
+        self.seed(energy);
+        energy
+    }
+
+    fn seed(&mut self, energy: u64) {
         if !self.initialized {
             self.noise_energy = energy.max(MIN_ENERGY);
             self.initialized = true;
         }
-        energy
     }
 
     fn is_speech(&self, energy: u64) -> bool {
@@ -122,7 +156,8 @@ impl Default for Vad {
     }
 }
 
-fn frame_energy(samples: &[i16]) -> u64 {
+/// A frame's mean square in sample units (full scale is 32768 squared).
+pub(crate) fn frame_energy(samples: &[i16]) -> u64 {
     let sum: u64 = samples
         .iter()
         .map(|&s| (i64::from(s) * i64::from(s)) as u64)

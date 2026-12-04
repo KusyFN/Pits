@@ -2,13 +2,11 @@
 // satellite plays, which members' rooms can be played, and the Assistant row.
 // From Status and AssistantService's group view; no Svelte and no runtime
 // imports, so `node --test` runs it.
-import { when } from "./view.ts";
+import { BABY_LINK, BABY_SENSITIVITY, when } from "./view.ts";
 
-// pinna.v1.BabyMonitorMode, BabyMonitorLink and BabyMonitorSensitivity values
-// (generated TS enums, which `node --test` cannot load).
-export const BABY_MODE = { onNoise: 1, always: 2 } as const;
-export const BABY_LINK = { connecting: 1, connected: 2, muted: 3, lost: 4 } as const;
-export const BABY_SENSITIVITY = { low: 1, medium: 2, high: 3 } as const;
+// The values live in view.ts, which ringEffect needs them in; re-exported here
+// so the page imports everything about the baby monitor from one place.
+export { BABY_LINK, BABY_MODE, BABY_SENSITIVITY } from "./view.ts";
 export type BabySensitivityName = keyof typeof BABY_SENSITIVITY;
 
 /** The "Sensitivity" choice for a pinna.v1.BabyMonitorSensitivity value; medium until set. */

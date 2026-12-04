@@ -49,9 +49,15 @@ export function ringEffect(s: Status | null, link: Link, testStep = 0): Effect {
   // A recording or an enrollment changes no phase (ADR 0030, ADR 0038), but the ring says that the
   // microphones record: Listening covers a timer's arc and a notification.
   if (s.recording) return "listening";
+  // The baby monitor (ADR 0046): a lost room and audio leaving the room show above the timer's arc.
+  // The pilot shows where the idle ring would, so here it waits for the timer and the notification.
+  const baby = s.babyMonitor;
+  if (baby?.playing?.link === BABY_LINK.lost) return "baby-lost";
+  if (baby?.sending) return "baby-sending";
   // The soonest running timer's arc shows above a waiting notification.
   if (s.timers.some((t) => t.active)) return "timer";
   if (s.notification) return "notification";
+  if (baby?.on || baby?.playing) return "baby-pilot";
   return "idle";
 }
 
@@ -414,6 +420,12 @@ export function when(unixMs: number, now: Date): string {
 
 /** The project's documentation (the dashboard works offline; these are plain links). */
 export const DOCS = "https://getpinna.dev/docs/";
+
+// pinna.v1.BabyMonitorMode, BabyMonitorLink and BabyMonitorSensitivity values
+// (generated TS enums, which `node --test` cannot load).
+export const BABY_MODE = { onNoise: 1, always: 2 } as const;
+export const BABY_LINK = { connecting: 1, connected: 2, muted: 3, lost: 4 } as const;
+export const BABY_SENSITIVITY = { low: 1, medium: 2, high: 3 } as const;
 
 // pinna.v1.WifiSecurity and JoinStage values (TS enums node --test can't load).
 const SECURITY_WORDS: Record<number, string> = {

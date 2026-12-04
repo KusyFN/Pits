@@ -138,6 +138,28 @@ test("setup breathes a still white arc at the front", () => {
   assert.deepEqual(ringFrame("setup", 4000), dim);
 });
 
+test("baby monitor pilot is one dim pixel at the front, steady", () => {
+  const f = ringFrame("baby-pilot", 0);
+  assert.equal(lit(f), 1);
+  assert.deepEqual(f[10], { c: LED.listening, level: 0.12 });
+  assert.deepEqual(ringFrame("baby-pilot", 800), f);
+});
+
+test("baby monitor sending glows steadily and dimmed", () => {
+  const f = ringFrame("baby-sending", 0);
+  assert.ok(f.every((p) => p.c === LED.listening && p.level === 0.4));
+  assert.deepEqual(ringFrame("baby-sending", 800), f);
+  assert.deepEqual(ringFrame("baby-sending", 1700), f);
+});
+
+test("baby monitor lost flashes error, rests, and repeats", () => {
+  const on = (ms: number) => lit(ringFrame("baby-lost", ms)) > 0;
+  assert.ok(on(0) && !on(300) && on(500) && !on(800) && on(1000) && !on(1300));
+  assert.ok(!on(1600) && !on(3999));
+  assert.ok(on(4000) && !on(4300) && on(4500));
+  assert.ok(ringFrame("baby-lost", 500).every((p) => p.c === LED.error && p.level === 1));
+});
+
 test("boot spins, then off", () => {
   assert.ok(lit(ringFrame("boot", 100)) > 0);
   assert.equal(lit(ringFrame("boot", 1300)), 0);

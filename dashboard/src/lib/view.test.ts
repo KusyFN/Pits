@@ -164,6 +164,16 @@ test("ring follows the device: muted, then a ringing alarm, then the phase", () 
   assert.equal(ringEffect(null, "connecting"), "idle");
 });
 
+test("the baby monitor shows where the idle ring would, a lost room and sending above a timer", () => {
+  const baby = (over: Record<string, unknown>) =>
+    status({ phase: 0, babyMonitor: { on: false, sending: false, playedBy: [], onSinceUnixMs: 0n, ...over } as unknown as Status["babyMonitor"] });
+  assert.equal(ringEffect(baby({ on: true }), "live"), "baby-pilot");
+  assert.equal(ringEffect(baby({ on: true, sending: true }), "live"), "baby-sending");
+  assert.equal(ringEffect(baby({ on: true, playing: { link: 4 } }), "live"), "baby-lost");
+  assert.equal(ringEffect(baby({ playing: { link: 2 } }), "live"), "baby-pilot");
+  assert.equal(ringEffect(baby({}), "live"), "idle");
+});
+
 test("the test pattern shows above everything, step by step, and holds its last step", () => {
   const testing = status({ ledTest: true, muted: true, alarmRinging: true, phase: 3 });
   assert.equal(ringEffect(testing, "live"), "listening");

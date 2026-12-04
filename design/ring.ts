@@ -45,7 +45,10 @@ export type Effect =
   | "pairing"
   | "confirm"
   | "confirm-recording"
-  | "setup";
+  | "setup"
+  | "baby-pilot"
+  | "baby-sending"
+  | "baby-lost";
 
 /** Music equalizer, bass to treble. */
 export const EQUALIZER: readonly Rgb[] = [
@@ -196,6 +199,19 @@ export function ringFrame(effect: Effect, tMs: number, value?: number | readonly
         f[(10 - k + RING_PIXELS) % RING_PIXELS] = { c: LED.setup, level };
       }
       return f;
+    }
+    // The baby monitor (ADR 0046); the levels are placeholders, as in anim.rs.
+    case "baby-pilot": {
+      const f = dark();
+      f[10] = { c: LED.listening, level: 0.12 };
+      return f;
+    }
+    case "baby-sending":
+      return solid(LED.listening, 0.4);
+    case "baby-lost": {
+      // Three Error flashes, then a rest, every 4 s (anim.rs BABY_LOST_PERIOD).
+      const slot = Math.floor((tMs % 4000) / 250);
+      return slot < 6 && slot % 2 === 0 ? solid(LED.error, 1) : dark();
     }
     default:
       return dark();

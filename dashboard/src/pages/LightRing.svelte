@@ -43,6 +43,13 @@
       what: "No Wi-Fi network is saved: join the satellite's setup hotspot to choose one.",
     },
     { effect: "error", word: "Error", what: "A request failed: three flashes. Logs, under System, says why." },
+    { effect: "baby-pilot", word: "Baby monitor", what: "The baby monitor is on, or plays a room: one dim pixel at the front." },
+    { effect: "baby-sending", word: "Baby monitor sending", what: "Audio leaves the room the baby monitor watches." },
+    {
+      effect: "baby-lost",
+      word: "Baby monitor link lost",
+      what: "The room this satellite plays has lost its link: three flashes, then a rest.",
+    },
   ]);
 </script>
 

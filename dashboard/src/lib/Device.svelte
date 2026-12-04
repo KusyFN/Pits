@@ -33,7 +33,7 @@
   // Built once per model; the effect below lights it.
   const svg = $derived(drawing?.svg(id) ?? "");
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const STATIC: ReadonlySet<Effect> = new Set(["idle", "muted", "timer"]);
+  const STATIC: ReadonlySet<Effect> = new Set(["idle", "muted", "timer", "baby-pilot", "baby-sending"]);
   // The halo takes the state's UI colour; LED colours stay on the device.
   const HALO: Partial<Record<Effect, string>> = {
     listening: "--listening",
@@ -41,6 +41,7 @@
     speaking: "--speaking",
     muted: "--danger",
     error: "--danger",
+    "baby-lost": "--danger",
     timer: "--timer",
     "timer-ringing": "--timer",
   };

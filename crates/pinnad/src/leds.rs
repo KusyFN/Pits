@@ -111,6 +111,9 @@ pub struct LedState {
     pub setup: bool,
     /// Overall ring brightness 0..=100 ("LED brightness" number).
     pub brightness: u8,
+    /// The baby monitor's pattern (ADR 0046): the pilot, Sending or Lost. Shown
+    /// only where the idle ring would show; see [`frame_for`].
+    pub baby_monitor: Option<Effect>,
 }
 
 impl Default for LedState {
@@ -124,9 +127,15 @@ impl Default for LedState {
             notification: false,
             setup: false,
             brightness: 100,
+            baby_monitor: None,
         }
     }
 }
+
+/// The baby monitor's patterns keep this share of brightness (ADR 0046), so a
+/// ring at brightness 0 still shows that a room is heard. Placeholder, settled
+/// by eye in the dark.
+const BABY_MONITOR_FLOOR: u8 = 20;
 
 /// `music`: the band levels sounding now, if music is playing. `speech`: the
 /// reply's smoothed level (0..=1) while it is heard; without it the speaking
@@ -147,7 +156,46 @@ pub fn frame_for(
             *px = scale(*px, k);
         }
     }
+    // The baby monitor (ADR 0046) layers over the scaled idle ring, so its
+    // pixels take the floor and nothing else does. Where the idle ring shows,
+    // from the top: an overlay (Error, Volume) shows first and the layer waits
+    // for it. Lost and Sending replace the idle frame, so they show above a
+    // timer's arc, a notification, the light and the music. The pilot's one
+    // pixel goes over whatever the idle ring shows, so a timer's arc stays
+    // visible under it. A request, an alarm, a mute and the other base effects
+    // keep their own patterns. The boot stages and the setup arc stay as they
+    // are: a monitor can't be on during the start, so they are never under it.
+    if let Some(effect) = state.baby_monitor
+        && idle_ring_shows(state, base_since, now)
+    {
+        let k = f32::from(state.brightness.max(BABY_MONITOR_FLOOR)) / 100.0;
+        let drawn = render(effect, now.saturating_duration_since(base_since));
+        match effect {
+            Effect::BabyMonitorPilot => {
+                for (px, lit) in frame.iter_mut().zip(drawn) {
+                    if lit != Rgb::OFF {
+                        *px = scale(lit, k);
+                    }
+                }
+            }
+            _ => frame = drawn.map(|px| scale(px, k)),
+        }
+    }
     frame
+}
+
+/// Whether the idle ring shows now: no overlay runs, and the base is Idle, or
+/// Boot once its stage is over (as [`unscaled_frame`] shows them).
+fn idle_ring_shows(state: &LedState, base_since: Instant, now: Instant) -> bool {
+    let overlaid = state
+        .overlay
+        .is_some_and(|(effect, since)| !effect.is_finished(now.saturating_duration_since(since)));
+    let idle = match state.base {
+        Effect::Idle => true,
+        Effect::Boot => Effect::Boot.is_finished(now.saturating_duration_since(base_since)),
+        _ => false,
+    };
+    idle && !overlaid
 }
 
 fn unscaled_frame(
@@ -332,6 +380,7 @@ fn show(leds: Option<&LedHandle>, shown: &watch::Sender<Frame>, frame: Frame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pinna_hal::led::FRONT_CENTRE;
 
     #[tokio::test]
     async fn frames_are_shown_without_a_ring() {
@@ -745,5 +794,99 @@ mod tests {
             frame_for(&muted, None, now, now, None, None),
             render(Effect::Muted, Duration::ZERO)
         );
+    }
+
+    #[test]
+    fn baby_monitor_lost_and_sending_replace_the_idle_ring() {
+        let now = Instant::now();
+        let mut s = LedState {
+            base: Effect::Idle,
+            timer: Some(0.5),
+            light: Some(Rgb::new(0, 200, 40)),
+            baby_monitor: Some(Effect::BabyMonitorLost),
+            ..Default::default()
+        };
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            [Rgb::new(239, 80, 80); RING_PIXELS]
+        );
+        s.baby_monitor = Some(Effect::BabyMonitorSending);
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            render(Effect::BabyMonitorSending, Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn baby_monitor_pilot_goes_over_the_idle_ring() {
+        let now = Instant::now();
+        let mut s = LedState {
+            base: Effect::Idle,
+            timer: Some(0.5),
+            baby_monitor: Some(Effect::BabyMonitorPilot),
+            ..Default::default()
+        };
+        let f = frame_for(&s, None, now, now, None, None);
+        let pilot = render(Effect::BabyMonitorPilot, Duration::ZERO)[FRONT_CENTRE[0]];
+        assert_eq!(f[FRONT_CENTRE[0]], pilot);
+        // The timer's arc stays visible around the pilot's pixel.
+        assert_eq!(f[0], render(Effect::Timer(0.5), Duration::ZERO)[0]);
+        assert_eq!(f[1..10], render(Effect::Timer(0.5), Duration::ZERO)[1..10]);
+        // Not over an overlay, or a request.
+        s.overlay = Some((Effect::Volume(50), now));
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            render(Effect::Volume(50), Duration::ZERO)
+        );
+        s.overlay = None;
+        s.base = Effect::Listening;
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            render(Effect::Listening, Duration::ZERO)
+        );
+    }
+
+    #[test]
+    fn baby_monitor_keeps_a_floor_at_brightness_zero() {
+        let now = Instant::now();
+        let mut s = LedState {
+            base: Effect::Idle,
+            brightness: 0,
+            baby_monitor: Some(Effect::BabyMonitorSending),
+            ..Default::default()
+        };
+        let sending = render(Effect::BabyMonitorSending, Duration::ZERO)[0];
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            [scale(sending, 0.2); RING_PIXELS]
+        );
+        // Without the layer, brightness 0 is dark, as before.
+        s.baby_monitor = None;
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            [Rgb::OFF; RING_PIXELS]
+        );
+        s.baby_monitor = Some(Effect::BabyMonitorPilot);
+        let f = frame_for(&s, None, now, now, None, None);
+        assert_ne!(f[FRONT_CENTRE[0]], Rgb::OFF);
+        assert_eq!(lit(&f), 1);
+    }
+
+    #[test]
+    fn baby_monitor_waits_for_the_boot_stage_to_end() {
+        let now = Instant::now();
+        let s = LedState {
+            base: Effect::Boot,
+            baby_monitor: Some(Effect::BabyMonitorLost),
+            ..Default::default()
+        };
+        assert_eq!(
+            frame_for(&s, None, now, now, None, None),
+            render(Effect::Boot, Duration::ZERO)
+        );
+    }
+
+    fn lit(f: &Frame) -> usize {
+        f.iter().filter(|p| **p != Rgb::OFF).count()
     }
 }

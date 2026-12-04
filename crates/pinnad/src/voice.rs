@@ -4596,6 +4596,18 @@ impl Brain {
         let (effect, brightness) = (self.light_effect, self.settings.led_brightness);
         let notification = self.settings.notification;
         let setup = self.hotspot;
+        // The baby monitor (ADR 0046): leds.rs shows it where the idle ring is.
+        let baby = self.shared.baby_monitor.snapshot();
+        let baby_monitor = match &baby.playing {
+            Some(p) if matches!(p.link, crate::monitor::Link::Lost) => {
+                Some(Effect::BabyMonitorLost)
+            }
+            _ if baby.sending => Some(Effect::BabyMonitorSending),
+            _ if baby.on_since.is_some() || baby.playing.is_some() => {
+                Some(Effect::BabyMonitorPilot)
+            }
+            _ => None,
+        };
         self.leds.send_if_modified(|s| {
             let changed = s.base != base
                 || s.light != light
@@ -4603,7 +4615,8 @@ impl Brain {
                 || s.notification != notification
                 || s.setup != setup
                 || s.light_effect != effect
-                || s.brightness != brightness;
+                || s.brightness != brightness
+                || s.baby_monitor != baby_monitor;
             s.base = base;
             s.light = light;
             s.timer = timer;
@@ -4611,6 +4624,7 @@ impl Brain {
             s.setup = setup;
             s.light_effect = effect;
             s.brightness = brightness;
+            s.baby_monitor = baby_monitor;
             changed
         });
         let duck = matches!(

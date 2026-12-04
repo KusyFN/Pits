@@ -38,6 +38,18 @@ pub const SETUP: Rgb = Rgb::new(255, 255, 255);
 const SETUP_HALF_ARC: usize = 2;
 /// One breath of the setup arc, in seconds.
 const SETUP_BREATH_S: f32 = 4.0;
+/// The baby monitor's pilot: the Listening colour at this share, on one pixel
+/// at the front centre. Steady. Placeholder, settled by eye in the dark (ADR 0046).
+const BABY_PILOT_LEVEL: f32 = 0.12;
+/// The baby monitor sends: the whole ring at this share of the Listening
+/// colour, held still. The request's Listening pulses from 0.3 to 1.0, so a
+/// steady ring reads as a different state. Placeholder (ADR 0046).
+const BABY_SENDING_LEVEL: f32 = 0.4;
+/// The baby monitor's link is lost: the Error flashes, then a rest, every 4 s.
+/// The flashes keep Error's rhythm, so the ring reads as the same warning. The
+/// rest is long, so a nursery isn't lit for long and the pattern doesn't ring
+/// like an alarm (ADR 0046).
+const BABY_LOST_PERIOD: Duration = Duration::from_secs(4);
 
 /// How long the volume meter is held.
 pub const VOLUME_HOLD: Duration = Duration::from_millis(1500);
@@ -96,6 +108,14 @@ pub enum Effect {
     /// The setup hotspot runs (ADR 0028): a white arc at the front, slowly
     /// getting brighter and dimmer.
     Setup,
+    /// The baby monitor is on, or plays a room (ADR 0046): one dim pixel at
+    /// the front centre, in the Listening colour.
+    BabyMonitorPilot,
+    /// Audio leaves a baby's room (ADR 0046): the whole ring glows, steadily.
+    BabyMonitorSending,
+    /// The listener has lost the room (ADR 0046): the Error flashes, then a
+    /// rest, repeating.
+    BabyMonitorLost,
     Boot,
     /// Music: band levels 0.0..=1.0, bass first, one band per pixel.
     Equalizer([f32; RING_PIXELS]),
@@ -203,6 +223,22 @@ pub fn render(effect: Effect, t: Duration) -> Frame {
                 f[(FRONT_CENTRE[0] + RING_PIXELS - k) % RING_PIXELS] = c;
             }
             f
+        }
+        Effect::BabyMonitorPilot => {
+            let mut f = [Rgb::OFF; RING_PIXELS];
+            f[FRONT_CENTRE[0]] = LISTENING.scaled(BABY_PILOT_LEVEL);
+            f
+        }
+        Effect::BabyMonitorSending => solid(LISTENING.scaled(BABY_SENDING_LEVEL)),
+        Effect::BabyMonitorLost => {
+            // Slot 0 is the first flash. Slots 0, 2 and 4 are on: three flashes
+            // of Error's length, then the rest of the period is dark.
+            let slot = t.as_millis() % BABY_LOST_PERIOD.as_millis() / ERROR_FLASH.as_millis();
+            if slot < u128::from(ERROR_FLASHES * 2) && slot.is_multiple_of(2) {
+                solid(ERROR)
+            } else {
+                solid(Rgb::OFF)
+            }
         }
         Effect::Pairing => {
             let a = spin(PAIRING, t, 2.4, 4.0);
@@ -355,6 +391,36 @@ mod tests {
         // It holds still: back where it started after one breath.
         assert_eq!(render(Effect::Setup, ms(4000)), dim);
         assert!(!Effect::Setup.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn baby_monitor_pilot_is_one_dim_pixel_at_the_front() {
+        let f = render(Effect::BabyMonitorPilot, Duration::ZERO);
+        assert_eq!(lit(&f), 1, "{f:?}");
+        assert_eq!(f[FRONT_CENTRE[0]], LISTENING.scaled(BABY_PILOT_LEVEL));
+        assert!(f[FRONT_CENTRE[0]].b < LISTENING.b / 4);
+        assert_eq!(f, render(Effect::BabyMonitorPilot, ms(800)));
+        assert!(!Effect::BabyMonitorPilot.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn baby_monitor_sending_glows_steadily_and_dimmed() {
+        let f = render(Effect::BabyMonitorSending, Duration::ZERO);
+        assert!(f.iter().all(|p| *p == LISTENING.scaled(BABY_SENDING_LEVEL)));
+        assert!(f[0].b < LISTENING.b / 2);
+        // No pulse: the request's Listening breathes, this doesn't.
+        assert_eq!(f, render(Effect::BabyMonitorSending, ms(800)));
+        assert_eq!(f, render(Effect::BabyMonitorSending, ms(1700)));
+        assert!(!Effect::BabyMonitorSending.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn baby_monitor_lost_flashes_error_then_rests_and_repeats() {
+        let on = |t| render(Effect::BabyMonitorLost, ms(t))[0] == ERROR;
+        assert!(on(0) && !on(300) && on(500) && !on(800) && on(1000) && !on(1300));
+        assert!(!on(1600) && !on(3999));
+        assert!(on(4000) && !on(4300) && on(4500));
+        assert!(!Effect::BabyMonitorLost.is_finished(Duration::from_secs(600)));
     }
 
     #[test]
@@ -569,6 +635,9 @@ mod tests {
             Effect::Equalizer([1.0; 12]),
             Effect::Notification,
             Effect::Calibration(50),
+            Effect::BabyMonitorPilot,
+            Effect::BabyMonitorSending,
+            Effect::BabyMonitorLost,
         ] {
             assert!(!e.is_finished(Duration::from_secs(3600)));
         }

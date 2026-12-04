@@ -436,6 +436,7 @@ pub struct SettingsPatch {
     /// action is allowed for the gesture, and a prompt follows
     /// `checks::question`. `None` keeps the gesture's question.
     pub action_gestures: Vec<(Gesture, ButtonAction, Option<String>)>,
+    pub baby_monitor_sensitivity: Option<crate::monitor::noise::Sensitivity>,
 }
 
 /// A wake or a near miss, for the dashboard's recent list.
@@ -1065,6 +1066,10 @@ impl Brain {
             .then(|| self.sendspin_report.clone());
         self.restore_timers(Instant::now(), SystemTime::now(), crate::clock::synced)
             .await;
+        self.shared
+            .baby_monitor
+            .tap
+            .set_sensitivity(self.settings.baby_monitor_sensitivity());
         self.refresh();
         let mut sent_media = (self.media_state, self.media_volume(), self.media_muted());
         // Home Assistant's "Bluetooth pairing" switch follows the window,
@@ -1649,6 +1654,14 @@ impl Brain {
                 PlaybackKind::Cue,
             );
         }
+    }
+
+    /// The baby monitor's *Sensitivity* (ADR 0046): it applies to the next
+    /// 100 ms of the room, whether the monitor is on or not.
+    fn set_baby_monitor_sensitivity(&mut self, sensitivity: crate::monitor::noise::Sensitivity) {
+        tracing::info!("baby monitor sensitivity: {sensitivity:?}");
+        self.settings.baby_monitor_sensitivity = Some(sensitivity);
+        self.shared.baby_monitor.tap.set_sensitivity(sensitivity);
     }
 
     /// The "Timer alarm sound" select (ADR 0007). Choosing a sound plays one
@@ -2664,6 +2677,9 @@ impl Brain {
         }
         for (gesture, action, prompt) in patch.action_gestures {
             self.set_gesture(gesture, action, prompt).await;
+        }
+        if let Some(sensitivity) = patch.baby_monitor_sensitivity {
+            self.set_baby_monitor_sensitivity(sensitivity);
         }
         // Applied, but a restart would undo it: say so (ADR 0007).
         self.store.try_save(&self.settings).map_err(|e| {

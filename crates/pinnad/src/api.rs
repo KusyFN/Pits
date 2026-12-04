@@ -413,6 +413,10 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
                 Gesture::DoublePress,
             )),
             action_hold: MessageField::some(proto_gesture(&s.settings, Gesture::Hold)),
+            baby_monitor_sensitivity: proto_baby_monitor_sensitivity(
+                s.settings.baby_monitor_sensitivity(),
+            )
+            .into(),
             ..Default::default()
         }),
         api_encrypted: s.encrypted,
@@ -563,6 +567,18 @@ fn gesture_change(
         Some(crate::checks::question(prompt).map_err(ConnectError::invalid_argument)?)
     };
     Ok((gesture, action, prompt))
+}
+
+fn proto_baby_monitor_sensitivity(
+    s: crate::monitor::noise::Sensitivity,
+) -> pinna_api::BabyMonitorSensitivity {
+    use crate::monitor::noise::Sensitivity;
+    use pinna_api::BabyMonitorSensitivity as Proto;
+    match s {
+        Sensitivity::Low => Proto::BABY_MONITOR_SENSITIVITY_LOW,
+        Sensitivity::Medium => Proto::BABY_MONITOR_SENSITIVITY_MEDIUM,
+        Sensitivity::High => Proto::BABY_MONITOR_SENSITIVITY_HIGH,
+    }
 }
 
 fn proto_channel(c: UpdateChannel) -> pinna_api::UpdateChannel {
@@ -1062,6 +1078,21 @@ impl DeviceService for DeviceApi {
                 action_gestures.push(gesture_change(gesture, g.action.as_known(), g.prompt)?);
             }
         }
+        let baby_monitor_sensitivity = {
+            use crate::monitor::noise::Sensitivity;
+            use pinna_api::BabyMonitorSensitivity as Proto;
+            match request.baby_monitor_sensitivity.map(|s| s.as_known()) {
+                None => None,
+                Some(Some(Proto::BABY_MONITOR_SENSITIVITY_LOW)) => Some(Sensitivity::Low),
+                Some(Some(Proto::BABY_MONITOR_SENSITIVITY_MEDIUM)) => Some(Sensitivity::Medium),
+                Some(Some(Proto::BABY_MONITOR_SENSITIVITY_HIGH)) => Some(Sensitivity::High),
+                Some(_) => {
+                    return Err(ConnectError::invalid_argument(
+                        "Choose low, medium or high for the baby monitor's Sensitivity.",
+                    ));
+                }
+            }
+        };
         // Both ends together are what counts: a swap is one request.
         let install_window =
             if request.install_window_start.is_some() || request.install_window_end.is_some() {
@@ -1117,6 +1148,7 @@ impl DeviceService for DeviceApi {
             wake_sound_tone,
             timer_alarm_sound,
             action_gestures,
+            baby_monitor_sensitivity,
         };
         if patch.reply_follows_volume == Some(true) && patch.reply_volume.is_some() {
             return Err(ConnectError::invalid_argument(
@@ -3324,6 +3356,43 @@ mod tests {
         })
         .await
         .unwrap_err();
+        assert_eq!(err.code, connectrpc::ErrorCode::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn the_baby_monitor_sensitivity_is_medium_until_set_and_refuses_unspecified() {
+        use pinna_api::BabyMonitorSensitivity as Proto;
+        let (c, _inputs) = start_device().await;
+        let sensitivity = async || {
+            status(&c)
+                .await
+                .settings
+                .into_option()
+                .unwrap()
+                .baby_monitor_sensitivity
+                .as_known()
+        };
+        assert_eq!(
+            sensitivity().await,
+            Some(Proto::BABY_MONITOR_SENSITIVITY_MEDIUM)
+        );
+        c.update_settings(pinna_api::UpdateSettingsRequest {
+            baby_monitor_sensitivity: Some(Proto::BABY_MONITOR_SENSITIVITY_HIGH.into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            sensitivity().await,
+            Some(Proto::BABY_MONITOR_SENSITIVITY_HIGH)
+        );
+        let err = c
+            .update_settings(pinna_api::UpdateSettingsRequest {
+                baby_monitor_sensitivity: Some(Proto::BABY_MONITOR_SENSITIVITY_UNSPECIFIED.into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
         assert_eq!(err.code, connectrpc::ErrorCode::InvalidArgument);
     }
 

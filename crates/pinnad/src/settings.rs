@@ -356,6 +356,9 @@ pub struct Settings {
     pub action_hold: Option<ButtonAction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub action_hold_prompt: Option<String>,
+    /// The baby monitor's *Sensitivity* (ADR 0046). `None`: medium.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baby_monitor_sensitivity: Option<crate::monitor::noise::Sensitivity>,
     /// Keys a newer pinnad wrote, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -396,6 +399,7 @@ impl Default for Settings {
             action_double_press_prompt: None,
             action_hold: None,
             action_hold_prompt: None,
+            baby_monitor_sensitivity: None,
             extra: toml::Table::new(),
         }
     }
@@ -472,6 +476,10 @@ impl Settings {
         if let Some(prompt) = prompt {
             *question = Some(prompt);
         }
+    }
+
+    pub fn baby_monitor_sensitivity(&self) -> crate::monitor::noise::Sensitivity {
+        self.baby_monitor_sensitivity.unwrap_or_default()
     }
 
     /// The install window; the default for a pair that is not valid.
@@ -861,6 +869,7 @@ mod tests {
                 && !text.contains("include_in_statistics")
                 && !text.contains("wake_sound_tone")
                 && !text.contains("timer_alarm_sound")
+                && !text.contains("baby_monitor")
         );
         assert!(rolled_back.group_messages());
         assert!(rolled_back.include_in_statistics());
@@ -877,6 +886,7 @@ mod tests {
             include_in_statistics: Some(false),
             wake_sound_tone: Some(WakeSoundTone::Low),
             timer_alarm_sound: Some(TimerAlarmSound::Bell),
+            baby_monitor_sensitivity: Some(crate::monitor::noise::Sensitivity::High),
             ..Default::default()
         };
         store.try_save(&named).unwrap();
@@ -892,6 +902,10 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("wake_sound_tone = \"low\""), "{text}");
         assert!(text.contains("timer_alarm_sound = \"bell\""), "{text}");
+        assert!(
+            text.contains("baby_monitor_sensitivity = \"high\""),
+            "{text}"
+        );
         assert_eq!(Store::load(&path, FILE_MODE, Settings::default()).1, named);
         // The old host names are no setting any more, but stay in the file.
         std::fs::write(&path, "allowed_hosts = [\"x\"]\n").unwrap();

@@ -25,9 +25,11 @@ const ONSET_WINDOW: u8 = 0b1_1111;
 /// (ADR 0046).
 pub const MIN_FLOOR: f64 = (16.0 / 32768.0) * (16.0 / 32768.0);
 
-/// How much louder than the floor a block must be to count as loud. The
-/// default is Medium.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// How much louder than the floor a block must be to count as loud: the
+/// baby monitor's *Sensitivity*, as settings.toml stores it. The default is
+/// Medium.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Sensitivity {
     Low,
     #[default]

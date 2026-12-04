@@ -6,7 +6,9 @@ ADR 0021. Amended 2026-11-21: an MCP server's tool list may be larger, a server 
 tools starts with them off, and tool lists refresh in the background. Amended 2026-11-24: an MCP
 server may have a credential that pinnad sends in a header. Amended 2026-12-01: the owner sets the
 silence that ends a request. Amended 2026-12-02: the brain may search the web through its own
-service.
+service. Amended 2026-12-04: the end-of-speech noise floor follows noise that grows louder, a short
+burst no longer restarts the silence, and each listen logs the levels that a threshold relative to the
+talker would use.
 
 ## Context
 
@@ -343,12 +345,46 @@ service.
   - Speech starts after 300 ms of voice and ends after a silence the owner sets on the dashboard:
     0.5 to 2 s, 800 ms by default, for requests and follow-ups alike. A normal pause to think takes
     about 1 s, which 800 ms cuts off (GitHub issue #4). Home Assistant offers the same choice, at
-    0.25, 0.7 or 1.25 s. The longer the silence, the later every reply starts, and a single frame
-    above the noise floor still restarts the count, so a long silence rarely ends in a noisy room
-    and the request runs to the 15 s cap. The range stops at 2 s for that reason. It is stored as
+    0.25, 0.7 or 1.25 s. The longer the silence, the later every reply starts, and the more
+    likely noise restarts it, so a long silence rarely ends in a noisy room and the request runs
+    to the 15 s cap. The range stops at 2 s for that reason. It is stored as
     `end_of_speech_pause_ms` in `standalone.toml`; a value outside the range gives the default.
     The other limits stay fixed. The end of speech pinnad logs during Home Assistant requests keeps
     800 ms.
+  - A 10 ms frame is speech above 6 times the noise floor's energy, about 8 dB. The floor learns
+    from the frames below that. Since 2026-12-04 it also rises about 3 dB a second while frames
+    count as speech, as the AGC's and the beamformer's floors do, and it falls towards quieter
+    frames four times as fast as it rises towards louder ones (1/8 of the way per frame instead of
+    1/32), so the pauses between words undo what speech added. Until then, noise that grew more
+    than 8 dB louder at once, a fan or a vacuum switched on, counted as speech until the cap. Now
+    noise 15 dB over the floor stops counting after about 2 s, and 30 dB over it after about 7 s.
+    Measured once offline, in a simulation of syllables over steady noise that the tree doesn't
+    keep (the endpointer's tests keep both cases): with the rise alone, fluent speech 15 dB over
+    the noise raised the floor 16 dB and ended after 4.6 s; with the faster fall the floor rose no
+    more than under the old rule, and none of 1,000 utterances 12 to 30 dB over the noise ended
+    sooner. Noise that rises and falls like speech, a TV or people talking, still
+    holds a request open up to the cap. The wake word detector's VAD keeps its own rule.
+  - Speech restarts the silence only after 30 ms of it, three frames in a row (since 2026-12-04;
+    until then one frame did). A shorter burst, a click or a clatter, counts as silence. While such a
+    run lasts the request doesn't end, so a word that resumes after a long pause is never cut.
+  - **A threshold relative to the talker is measured before it's built** (amended 2026-12-04). The
+    wake word gives the talker's level just before the request: the same person, at the same
+    distance. A frame would also have to come within a margin of that level to count as speech, so
+    noise well under the talker could not hold a request open, however it varies. Each listen logs
+    one line, in standalone mode from the request and in Home Assistant mode from the shadow
+    endpointer:
+    - the wake word's level and the request's speech level, before the gain, as the wake word
+      lines of ADR 0026 measure it;
+    - the noise floor at the start and the end, and the gain at the start and the end;
+    - how the listen ended, and after how much audio;
+    - what the endpointer would have decided with the talker threshold 15, 20 or 25 dB under the
+      wake word's level.
+
+    The comparison is made before the gain because the AGC lowers the gain when the room gets
+    louder: a threshold after the gain would move with the noise. The level comes from the wake word
+    that started the request. A follow-up keeps it, and a request from the Action button or an
+    announcement has none, nor has a wake word whose frames were no longer held. The rule changes
+    only when these lines show a margin that never loses speech in a quiet room. A model VAD would not replace it: a TV's dialogue is speech too.
   - Nothing heard within 5 s ends the request (4 s for a follow-up), and nothing is uploaded.
   - A request records at most 15 s.
 - **The reply streams.**
@@ -524,6 +560,9 @@ service.
 - The energy VAD may cut off a slow talker, or wait too long in a noisy room.
   - During Home Assistant requests, pinnad logs its own end of speech next to Home Assistant's.
   - If the two disagree, a model VAD (Silero) replaces the energy VAD.
+  - Noise that varies like speech still holds a request open until the cap. The talker threshold
+    above is the next step, and a beam held on the talker (ADR 0004) the one after: no level rule
+    separates a TV that is as loud at the satellite as the talker.
 - pinnad trusts the CAs in the image. A self-hosted server with a private CA needs plain http on the LAN
   until owners can add a CA.
 - Moving to reqwest 0.13 touches the update and audio code too.

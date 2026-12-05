@@ -13,15 +13,19 @@ use connectrpc::{
     ConnectError, ErrorCode, RequestContext, Server, ServiceRequest, ServiceResult, ServiceStream,
 };
 use futures::future::BoxFuture;
+use pinna_api::peer_call_audio_message::Event as CallAudioEvent;
 use pinna_api::peer_delivery::Outcome;
 use pinna_api::peer_monitor_message::Event;
 use pinna_api::{
     AddGroupMemberRequest, AssistantServiceClient, BabyMonitorMode, GetSatelliteGroupRequest,
-    PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList,
-    PeerMessage, PeerMonitorEndReason, PeerMonitorMessage, PeerMonitorRequest, PeerSender,
-    PeerService, PeerServiceClient, PeerToolCall, PeerToolResult, RemoveGroupMemberRequest,
-    SatelliteGroupView, SetSatelliteGroupRequest, TurnOffBabyMonitorRequest,
+    PeerCallAudioMessage, PeerCallAudioRequest, PeerCallEndReason, PeerCallRefusal, PeerDelivery,
+    PeerEnvelope, PeerHangUp, PeerHello, PeerJoinRequest, PeerJoinResponse, PeerMemberList,
+    PeerMessage, PeerMonitorEndReason, PeerMonitorMessage, PeerMonitorRequest, PeerPickUp,
+    PeerPickUpResult, PeerRing, PeerRingResult, PeerSender, PeerService, PeerServiceClient,
+    PeerToolCall, PeerToolResult, RemoveGroupMemberRequest, SatelliteGroupView,
+    SetSatelliteGroupRequest, TurnOffBabyMonitorRequest,
 };
+use pinna_audio::live::LiveBuffer;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::client::{Failed, To, Transport};
@@ -36,6 +40,11 @@ use super::tls::{Identity, KeyHash};
 use super::{Group, Joined, Limits, exchange};
 use crate::assistant_api::AssistantApi;
 use crate::auth::Auth;
+use crate::call::media::{CallLane, Media};
+use crate::call::{
+    CallId, Calls, EndReason, Event as CallEvent, Member as CallMember, Refusal as CallRefusal,
+    Serving,
+};
 use crate::mcp::McpServer;
 use crate::metrics::Counters;
 use crate::monitor::BabyMonitor;
@@ -93,6 +102,12 @@ struct FakeBrain {
     reading: watch::Sender<bool>,
     /// Its queue.
     inputs: mpsc::Sender<Input>,
+    /// What it answers a ring with (ADR 0037).
+    ring: Mutex<Result<(), CallRefusal>>,
+    /// What it answers a pick-up with: whether the call connects.
+    picked: Mutex<bool>,
+    /// The call events it got, in order, as short words.
+    call_seen: Mutex<Vec<String>>,
 }
 
 impl FakeBrain {
@@ -106,6 +121,9 @@ impl FakeBrain {
             notes: Mutex::default(),
             reading,
             inputs,
+            ring: Mutex::new(Ok(())),
+            picked: Mutex::new(true),
+            call_seen: Mutex::default(),
         });
         let me = Arc::downgrade(&brain);
         tokio::spawn(async move {
@@ -124,6 +142,10 @@ impl FakeBrain {
                     }
                     Input::Monitor(note) => {
                         me.notes.lock().unwrap().push(note);
+                        continue;
+                    }
+                    Input::Call(event) => {
+                        me.call(event);
                         continue;
                     }
                     _ => continue,
@@ -203,6 +225,60 @@ impl FakeBrain {
     fn notes(&self) -> Vec<Note> {
         self.notes.lock().unwrap().clone()
     }
+
+    /// Answers the call events as told: a ring with `answer`, a pick-up with
+    /// `picked`. Each event is recorded in `call_seen`.
+    fn call(&self, event: CallEvent) {
+        let seen = match event {
+            CallEvent::Ring { from, reply, .. } => {
+                let _ = reply.send(*self.ring.lock().unwrap());
+                format!("ring {}", from.mac)
+            }
+            CallEvent::PickUp { mac, reply, .. } => {
+                let _ = reply.send(*self.picked.lock().unwrap());
+                format!("pick up {mac}")
+            }
+            CallEvent::HangUp { mac, reason, .. } => format!("hang up {mac} {reason:?}"),
+            CallEvent::Media { note, .. } => format!("{note:?}"),
+            _ => return,
+        };
+        self.call_seen.lock().unwrap().push(seen);
+    }
+
+    fn rings(&self, answer: Result<(), CallRefusal>) {
+        *self.ring.lock().unwrap() = answer;
+    }
+
+    fn picks(&self, picked: bool) {
+        *self.picked.lock().unwrap() = picked;
+    }
+
+    fn call_seen(&self) -> Vec<String> {
+        self.call_seen.lock().unwrap().clone()
+    }
+}
+
+/// A call's lane, which records what reaches it (ADR 0037).
+#[derive(Default)]
+struct CallRecorded {
+    /// The samples pushed to it, in order.
+    samples: Mutex<Vec<i16>>,
+    /// `open` and `close`, in order.
+    calls: Mutex<Vec<&'static str>>,
+}
+
+impl CallLane for CallRecorded {
+    fn open(&self, _buffer: LiveBuffer) {
+        self.calls.lock().unwrap().push("open");
+    }
+
+    fn push(&self, samples: Vec<i16>) {
+        self.samples.lock().unwrap().extend(samples);
+    }
+
+    fn close(&self) {
+        self.calls.lock().unwrap().push("close");
+    }
 }
 
 /// A satellite's live lane, which records what the listener did to it.
@@ -258,6 +334,10 @@ struct Sat {
     /// The room it plays for another member (ADR 0046), and the lane it plays on.
     listener: Player,
     lane: Arc<Recorded>,
+    /// Its calls between members (ADR 0037): the microphone it serves, and
+    /// the lane a call's audio from the other side plays on.
+    calls: Arc<Calls>,
+    call_lane: Arc<CallRecorded>,
     counters: Counters,
     _inputs: mpsc::Receiver<Input>,
     _dir: tempfile::TempDir,
@@ -304,6 +384,8 @@ impl Sat {
         let monitor = Arc::new(BabyMonitor::default());
         group.set_baby_monitor(monitor.clone());
         group.watch_baby_monitor();
+        let calls = Arc::new(Calls::new(0.0));
+        calls.set_group(group.clone());
         let (inputs, inputs_rx) = mpsc::channel(8);
         let brain = FakeBrain::start();
         let lane = Arc::new(Recorded::default());
@@ -336,7 +418,8 @@ impl Sat {
                 .with_auth(auth.clone())
                 .with_brain(brain.inputs.clone())
                 .with_tools(mcp.clone())
-                .with_monitor(monitor.clone()),
+                .with_monitor(monitor.clone())
+                .with_calls(calls.clone()),
         );
         let url = format!("http://127.0.0.1:{port}");
         let config = || ClientConfig::new(url.parse().unwrap());
@@ -358,6 +441,8 @@ impl Sat {
             monitor,
             listener,
             lane,
+            calls,
+            call_lane: Arc::new(CallRecorded::default()),
             counters,
             _inputs: inputs_rx,
             _dir: dir,
@@ -4724,4 +4809,552 @@ async fn stop_works_when_nothing_plays() {
         ToolOutput::ok("Stopped playing Nursery's baby monitor.")
     );
     assert!(kitchen.listener.playing().is_none());
+}
+
+/// The call id the call tests use.
+const CALL: CallId = [9; 16];
+
+/// `from`'s call `rpc` to `to` with `body`, signed with `group`'s key: the
+/// answer, opened, or the refusal.
+async fn call_peer<Req: buffa::Message, Resp: buffa::Message>(
+    to: &Sat,
+    from: &Sat,
+    group: &Joined,
+    rpc: Rpc,
+    body: &Req,
+) -> Result<Resp, ConnectError> {
+    let client = to.peer_as(from);
+    let call = Sat::sealed(group, from, rpc, body);
+    let answer = match rpc {
+        Rpc::Ring => client.ring(call).await,
+        Rpc::PickUp => client.pick_up(call).await,
+        Rpc::HangUp => client.hang_up(call).await,
+        _ => panic!("the call tests make only the call between members"),
+    }?
+    .into_view()
+    .to_owned_message();
+    assert!(same_mac(&answer.sender_mac, &to.mac));
+    Ok(envelope::open(group, rpc.answer(), (&answer).into()).unwrap())
+}
+
+/// A ring from `from` for call `CALL`, with `sample_rate`.
+fn ring_body(from: &Sat, sample_rate: u32) -> PeerRing {
+    PeerRing {
+        sender: hello(from).sender,
+        call_id: CALL.to_vec(),
+        everyone: false,
+        sample_rate,
+        ..Default::default()
+    }
+}
+
+/// `sat` serves its microphone for call `CALL` to `to`, open or not.
+fn serve_mic(sat: &Sat, to: &Sat, mic_open: bool) {
+    sat.calls.serve(Some(Serving {
+        id: CALL,
+        mac: to.mac.clone(),
+        mic_open,
+    }));
+}
+
+/// `from`'s request for `sat`'s microphone in call `id`, with `nonce`.
+fn audio_request(group: &Joined, from: &Sat, id: CallId, nonce: &[u8]) -> PeerEnvelope {
+    let request = PeerCallAudioRequest {
+        sender: hello(from).sender,
+        call_id: id.to_vec(),
+        nonce: nonce.to_vec(),
+        ..Default::default()
+    };
+    Sat::sealed(group, from, Rpc::CallAudio, &request)
+}
+
+type CallMessages = mpsc::UnboundedReceiver<Result<PeerCallAudioMessage, ConnectError>>;
+
+/// The stream of `sat`'s microphone that `from` pulls: each message opened
+/// with `group`'s key, in order on the channel, which closes at the end.
+fn hear(sat: &Sat, from: &Sat, group: &Joined, request: PeerEnvelope) -> CallMessages {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let client = sat.peer_as(from);
+    let (group, sat_mac) = (group.clone(), sat.mac.clone());
+    tokio::spawn(async move {
+        let mut stream = match client.call_audio(request).await {
+            Ok(stream) => stream,
+            Err(e) => {
+                let _ = tx.send(Err(e));
+                return;
+            }
+        };
+        loop {
+            match stream.message::<PeerEnvelope>().await {
+                Ok(Some(message)) => {
+                    let envelope = message.to_owned_message();
+                    let opened = if same_mac(&envelope.sender_mac, &sat_mac) {
+                        envelope::open::<PeerCallAudioMessage>(
+                            &group,
+                            Rpc::CallAudio.answer(),
+                            (&envelope).into(),
+                        )
+                        .map_err(|e| ConnectError::internal(format!("{e:?}")))
+                    } else {
+                        Err(ConnectError::internal("signed by another satellite"))
+                    };
+                    if tx.send(opened).is_err() {
+                        return;
+                    }
+                }
+                Ok(None) => return,
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    return;
+                }
+            }
+        }
+    });
+    rx
+}
+
+/// The stream's next message, within five seconds, which must open.
+async fn next_call(rx: &mut CallMessages) -> Option<PeerCallAudioMessage> {
+    tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .expect("a message within 5 s")
+        .map(|message| message.expect("a message that opens"))
+}
+
+/// The samples of an audio message.
+fn samples(message: &PeerCallAudioMessage) -> Vec<i16> {
+    let Some(CallAudioEvent::Audio(bytes)) = &message.event else {
+        panic!("audio");
+    };
+    bytes
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .collect()
+}
+
+/// Ring, answer and hang up go to the Brain in the owner's order: a ring the
+/// satellite can't take is refused with its reason and the Brain is never
+/// asked; a ring it can take is the Brain's answer, forwarded (ADR 0037).
+#[tokio::test]
+async fn a_ring_is_refused_in_the_owners_order_and_the_brain_answers_the_rest() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let group = kitchen.joined().unwrap();
+    let refusal = |answer: &PeerRingResult| {
+        assert!(!answer.ringing);
+        answer.refusal.as_known()
+    };
+
+    // Home Assistant mode comes before Calls off.
+    hallway.status.send_modify(|s| {
+        s.mode = Mode::HomeAssistant;
+        s.settings.calls = Some(false);
+    });
+    let answer: PeerRingResult = call_peer(
+        hallway,
+        kitchen,
+        &group,
+        Rpc::Ring,
+        &ring_body(kitchen, 16_000),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        refusal(&answer),
+        Some(PeerCallRefusal::PEER_CALL_REFUSAL_MODE)
+    );
+
+    hallway.status.send_modify(|s| s.mode = Mode::Standalone);
+    let answer: PeerRingResult = call_peer(
+        hallway,
+        kitchen,
+        &group,
+        Rpc::Ring,
+        &ring_body(kitchen, 16_000),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        refusal(&answer),
+        Some(PeerCallRefusal::PEER_CALL_REFUSAL_CALLS_OFF)
+    );
+
+    // Another sample rate, then the Brain's answer, which is forwarded.
+    hallway.status.send_modify(|s| s.settings.calls = None);
+    let answer: PeerRingResult = call_peer(
+        hallway,
+        kitchen,
+        &group,
+        Rpc::Ring,
+        &ring_body(kitchen, 8_000),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        refusal(&answer),
+        Some(PeerCallRefusal::PEER_CALL_REFUSAL_UNAVAILABLE)
+    );
+    assert!(hallway.brain.call_seen().is_empty());
+
+    hallway.brain.rings(Err(CallRefusal::Busy));
+    let answer: PeerRingResult = call_peer(
+        hallway,
+        kitchen,
+        &group,
+        Rpc::Ring,
+        &ring_body(kitchen, 16_000),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        refusal(&answer),
+        Some(PeerCallRefusal::PEER_CALL_REFUSAL_BUSY)
+    );
+
+    hallway.brain.rings(Ok(()));
+    let answer: PeerRingResult = call_peer(
+        hallway,
+        kitchen,
+        &group,
+        Rpc::Ring,
+        &ring_body(kitchen, 16_000),
+    )
+    .await
+    .unwrap();
+    assert!(answer.ringing);
+    assert_eq!(
+        answer.refusal.as_known(),
+        Some(PeerCallRefusal::PEER_CALL_REFUSAL_UNSPECIFIED)
+    );
+    assert_eq!(
+        hallway.brain.call_seen(),
+        [
+            format!("ring {}", kitchen.mac),
+            format!("ring {}", kitchen.mac)
+        ]
+    );
+}
+
+/// A ring whose call id isn't 16 bytes is an invalid argument, as the
+/// other calls' ids are (ADR 0037).
+#[tokio::test]
+async fn a_call_id_that_isnt_16_bytes_is_refused_as_invalid() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let group = kitchen.joined().unwrap();
+    let mut ring = ring_body(kitchen, 16_000);
+    ring.call_id = vec![1; 3];
+    let refused = call_peer::<_, PeerRingResult>(hallway, kitchen, &group, Rpc::Ring, &ring)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidArgument);
+    assert!(hallway.brain.call_seen().is_empty());
+}
+
+/// A pick-up says whether the call connects, and a hang-up reaches the Brain
+/// with its reason. An unset reason means hung up (ADR 0037).
+#[tokio::test]
+async fn pick_up_and_hang_up_reach_the_brain() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let group = kitchen.joined().unwrap();
+    let pick = PeerPickUp {
+        sender: hello(hallway).sender,
+        call_id: CALL.to_vec(),
+        ..Default::default()
+    };
+    let answer: PeerPickUpResult = call_peer(kitchen, hallway, &group, Rpc::PickUp, &pick)
+        .await
+        .unwrap();
+    assert!(answer.connected);
+    kitchen.brain.picks(false);
+    let answer: PeerPickUpResult = call_peer(kitchen, hallway, &group, Rpc::PickUp, &pick)
+        .await
+        .unwrap();
+    assert!(!answer.connected);
+
+    let hang_up = PeerHangUp {
+        sender: hello(hallway).sender,
+        call_id: CALL.to_vec(),
+        reason: PeerCallEndReason::PEER_CALL_END_REASON_DECLINED.into(),
+        ..Default::default()
+    };
+    let _: PeerHello = call_peer(kitchen, hallway, &group, Rpc::HangUp, &hang_up)
+        .await
+        .unwrap();
+    let unset = PeerHangUp {
+        reason: PeerCallEndReason::PEER_CALL_END_REASON_UNSPECIFIED.into(),
+        ..hang_up.clone()
+    };
+    let _: PeerHello = call_peer(kitchen, hallway, &group, Rpc::HangUp, &unset)
+        .await
+        .unwrap();
+    assert_eq!(
+        kitchen.brain.call_seen(),
+        [
+            format!("pick up {}", hallway.mac),
+            format!("pick up {}", hallway.mac),
+            format!("hang up {} Declined", hallway.mac),
+            format!("hang up {} HungUp", hallway.mac),
+        ]
+    );
+}
+
+/// The Calls the Brain uses: a member that refuses is the Brain's refusal,
+/// and one the search doesn't list is unavailable (ADR 0037).
+#[tokio::test]
+async fn the_brain_hears_a_refusal_and_an_unlisted_member_is_unavailable() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let to = CallMember {
+        mac: hallway.mac.clone(),
+        name: "Hallway".into(),
+    };
+    hallway.brain.rings(Err(CallRefusal::Muted));
+    assert_eq!(
+        kitchen.calls.ring(&to, CALL, false).await,
+        Err(CallRefusal::Muted)
+    );
+    let stranger = CallMember {
+        mac: "02:00:00:00:00:09".into(),
+        name: "Stranger".into(),
+    };
+    assert_eq!(
+        kitchen.calls.ring(&stranger, CALL, false).await,
+        Err(CallRefusal::Unavailable)
+    );
+    assert!(!kitchen.calls.pick_up(&stranger, CALL).await);
+}
+
+/// The call's audio is silent until the Brain opens the microphone, and
+/// nothing from the tap before that is sent: the tap is subscribed only
+/// then (ADR 0037).
+#[tokio::test]
+async fn call_audio_is_silent_until_the_brain_opens_the_microphone() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let group = kitchen.joined().unwrap();
+    serve_mic(kitchen, hallway, false);
+    // Before the stream starts, and while the microphone is closed.
+    kitchen.calls.tap.frame(&[1000; 320]);
+    let mut rx = hear(
+        kitchen,
+        hallway,
+        &group,
+        audio_request(&group, hallway, CALL, NONCE.as_slice()),
+    );
+    let mut seq = 0;
+    for _ in 0..3 {
+        let message = next_call(&mut rx).await.unwrap();
+        assert_eq!(message.seq, seq);
+        assert_eq!(message.nonce, NONCE.to_vec());
+        assert_eq!(samples(&message), vec![0; 320], "silence while closed");
+        seq += 1;
+    }
+
+    serve_mic(kitchen, hallway, true);
+    // Let the stream notice the change and subscribe: a frame fed before that
+    // is dropped, as it should be, and would leave the read below waiting.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut heard = false;
+    for _ in 0..50 {
+        kitchen.calls.tap.frame(&[500; 320]);
+        let message = next_call(&mut rx).await.unwrap();
+        assert_eq!(message.seq, seq);
+        seq += 1;
+        let frame = samples(&message);
+        assert!(!frame.contains(&1000), "nothing from before the open");
+        if frame.first() == Some(&500) {
+            heard = true;
+            break;
+        }
+    }
+    assert!(heard, "the microphone's frames arrive once it is open");
+}
+
+/// A stream for a call that isn't the one served, or a member that isn't in
+/// the call, is refused (ADR 0037).
+#[tokio::test]
+async fn call_audio_is_refused_for_another_call_or_another_member() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway", "Nursery"]).await;
+    let (kitchen, hallway, nursery) = (&s[0], &s[1], &s[2]);
+    grouped(&[kitchen, hallway, nursery]).await;
+    let group = kitchen.joined().unwrap();
+    serve_mic(kitchen, hallway, false);
+
+    let mut other_call = hear(
+        kitchen,
+        hallway,
+        &group,
+        audio_request(&group, hallway, [7; 16], NONCE.as_slice()),
+    );
+    let refused = other_call.recv().await.unwrap().unwrap_err();
+    assert_eq!(refused.code, ErrorCode::FailedPrecondition);
+    assert_eq!(
+        refused.message.as_deref(),
+        Some("Kitchen isn't in a call with Hallway.")
+    );
+
+    let mut other_member = hear(
+        kitchen,
+        nursery,
+        &group,
+        audio_request(&group, nursery, CALL, NONCE.as_slice()),
+    );
+    let refused = other_member.recv().await.unwrap().unwrap_err();
+    assert_eq!(refused.code, ErrorCode::FailedPrecondition);
+    assert_eq!(
+        refused.message.as_deref(),
+        Some("Kitchen isn't in a call with Nursery.")
+    );
+}
+
+/// A listener that falls behind is told how many chunks it missed, and the
+/// audio after the gap is the newest (ADR 0037).
+#[tokio::test]
+async fn a_listener_that_falls_behind_is_told_of_the_gap() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let group = kitchen.joined().unwrap();
+    serve_mic(kitchen, hallway, true);
+    let mut rx = hear(
+        kitchen,
+        hallway,
+        &group,
+        audio_request(&group, hallway, CALL, NONCE.as_slice()),
+    );
+    // Let the stream subscribe to the tap, then feed it faster than it reads:
+    // its queue keeps ten frames, so the first twenty of thirty are dropped.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for k in 1..=30i16 {
+        kitchen.calls.tap.frame(&[k; 320]);
+    }
+    let gap = next_call(&mut rx).await.unwrap();
+    assert_eq!(gap.seq, 0);
+    assert!(matches!(gap.event, Some(CallAudioEvent::Gap(20))));
+    let newest = next_call(&mut rx).await.unwrap();
+    assert_eq!(newest.seq, 1);
+    assert_eq!(
+        samples(&newest)[0],
+        21,
+        "the audio after the gap is the newest"
+    );
+}
+
+/// A call is rung, answered, carries audio both ways and is hung up by the
+/// caller; each side's Brain hears the steps (ADR 0037).
+#[tokio::test]
+async fn a_call_is_rung_answered_carries_audio_both_ways_and_is_hung_up_by_the_caller() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let (media_kitchen, media_hallway) = connected(kitchen, hallway).await;
+    carry(kitchen, hallway).await;
+    assert!(
+        kitchen.call_lane.samples.lock().unwrap().contains(&700),
+        "the kitchen hears the hallway's microphone"
+    );
+    assert!(
+        hallway.call_lane.samples.lock().unwrap().contains(&300),
+        "the hallway hears the kitchen's microphone"
+    );
+    arrives(|| kitchen.brain.call_seen().contains(&"AudioThere".to_owned())).await;
+
+    let to_hallway = CallMember {
+        mac: hallway.mac.clone(),
+        name: "Hallway".into(),
+    };
+    kitchen
+        .calls
+        .hang_up(&to_hallway, CALL, EndReason::HungUp)
+        .await;
+    arrives(|| {
+        hallway
+            .brain
+            .call_seen()
+            .contains(&format!("hang up {} HungUp", kitchen.mac))
+    })
+    .await;
+    serve_mic(kitchen, hallway, false);
+    serve_mic(hallway, kitchen, false);
+    drop(media_kitchen);
+    drop(media_hallway);
+    assert_eq!(
+        kitchen.call_lane.calls.lock().unwrap().as_slice(),
+        ["open", "close"]
+    );
+}
+
+/// The same call, hung up by the member that answered.
+#[tokio::test]
+async fn a_call_is_hung_up_by_the_callee_too() {
+    let s = Sat::switched_on(&["Kitchen", "Hallway"]).await;
+    let (kitchen, hallway) = (&s[0], &s[1]);
+    grouped(&[kitchen, hallway]).await;
+    let (_media_kitchen, _media_hallway) = connected(kitchen, hallway).await;
+    let to_kitchen = CallMember {
+        mac: kitchen.mac.clone(),
+        name: "Kitchen".into(),
+    };
+    hallway
+        .calls
+        .hang_up(&to_kitchen, CALL, EndReason::HungUp)
+        .await;
+    arrives(|| {
+        kitchen
+            .brain
+            .call_seen()
+            .contains(&format!("hang up {} HungUp", hallway.mac))
+    })
+    .await;
+}
+
+/// Rings `hallway` from `kitchen` through the Calls, has it answered, and
+/// serves each side's microphone to the other. Returns each side's `Media`,
+/// kitchen's first.
+async fn connected(kitchen: &Sat, hallway: &Sat) -> (Media, Media) {
+    let to_hallway = CallMember {
+        mac: hallway.mac.clone(),
+        name: "Hallway".into(),
+    };
+    let to_kitchen = CallMember {
+        mac: kitchen.mac.clone(),
+        name: "Kitchen".into(),
+    };
+    kitchen.calls.ring(&to_hallway, CALL, false).await.unwrap();
+    assert_eq!(hallway.brain.call_seen(), [format!("ring {}", kitchen.mac)]);
+    assert!(hallway.calls.pick_up(&to_kitchen, CALL).await);
+    serve_mic(kitchen, hallway, true);
+    serve_mic(hallway, kitchen, true);
+    let media_kitchen = Media::with_lane(
+        kitchen.calls.clone(),
+        to_hallway,
+        CALL,
+        Some(kitchen.call_lane.clone() as Arc<dyn CallLane>),
+        kitchen.brain.inputs.clone(),
+    );
+    let media_hallway = Media::with_lane(
+        hallway.calls.clone(),
+        to_kitchen,
+        CALL,
+        Some(hallway.call_lane.clone() as Arc<dyn CallLane>),
+        hallway.brain.inputs.clone(),
+    );
+    (media_kitchen, media_hallway)
+}
+
+/// Feeds each side's microphone to its tap for a second: 300 from the
+/// kitchen, 700 from the hallway.
+async fn carry(kitchen: &Sat, hallway: &Sat) {
+    for _ in 0..50 {
+        kitchen.calls.tap.frame(&[300; 320]);
+        hallway.calls.tap.frame(&[700; 320]);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }

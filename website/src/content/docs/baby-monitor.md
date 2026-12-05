@@ -34,9 +34,9 @@ the ring.
 Turn the microphones on first: while they are off, a hold flashes the ring
 red and doesn't turn the baby monitor on.
 
-A hold turns the baby monitor on until you give the hold another action. If
-you did, choose **Baby monitor** for **Hold** under **Action button** on the
-room's **Voice & sound** page. See
+In standalone mode in a satellite group, a hold turns the baby monitor on
+unless you gave the hold another action. If you did, choose **Baby monitor**
+for **Hold** under **Action button** on the room's **Voice & sound** page. See
 [Choose what the Action button does](/docs/ring-and-buttons/#choose-what-the-action-button-does).
 
 Only a person at the room can turn it on. There is no switch for it on the

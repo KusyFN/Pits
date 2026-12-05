@@ -75,6 +75,12 @@ Or use its dashboard:
 The listener says "Playing Nursery". The room shows the whole ring dim and
 steady blue while its sound goes to the listener.
 
+Both satellites stay Idle: the baby monitor doesn't change the phase, so an
+automation that waits for Listening doesn't see it. Each satellite's
+**Overview** shows a card instead: on the listener, the room it plays, with
+**Stop**; on the room, that its baby monitor is on and who plays it, with
+**Turn off**.
+
 - **One room at a time.** Playing another room replaces the first, and the
   listener says so.
 - **Not during a call.** A listener in a [call](/docs/calls/) doesn't play a
@@ -85,8 +91,8 @@ steady blue while its sound goes to the listener.
   requests play over the room, with the room quieter. Music on the listener
   gets quieter while the room plays.
 - **The Action button and Cancel request don't stop it.** Stop it by voice,
-  with **Stop** on the dashboard, or with **Stop playing baby monitor** in
-  Home Assistant.
+  with **Stop** on the dashboard's **Overview** or **Baby monitor** page, or
+  with **Stop playing baby monitor** in Home Assistant.
 - **It keeps playing across a restart of the listener.** After the restart,
   it says "Playing Nursery again".
 
@@ -132,8 +138,8 @@ Any of these turn it off:
 - Hold the Action button on the room for 2 seconds again. A falling two-note
   tone says that it is off. This works with the microphones off too, and
   whatever action the hold has.
-- On the room's dashboard, select **Assistant**, then **Baby monitor**, then
-  **Turn off**.
+- On the room's dashboard, select **Turn off** on the **Overview** card, or
+  select **Assistant**, then **Baby monitor**, then **Turn off**.
 - On another member's dashboard, under **Other members** on the same page,
   select **Turn off** next to the room.
 - In Home Assistant, press the room's **Turn off baby monitor** button.

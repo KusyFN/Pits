@@ -16,20 +16,23 @@ use buffa::MessageField;
 use connectrpc::ConnectError;
 use futures::future::join_all;
 use pinna_api::{
-    BabyMonitorMode, PeerDelivery, PeerHello, PeerJoinRequest, PeerMember, PeerMemberList,
-    PeerMessage, PeerMonitorMessage, PeerMonitorRequest, PeerNotes, PeerNotesDigest, PeerSender,
-    PeerToolCall, PeerToolResult,
+    BabyMonitorMode, PeerCallAudioRequest, PeerCallEndReason, PeerDelivery, PeerHangUp, PeerHello,
+    PeerJoinRequest, PeerMember, PeerMemberList, PeerMessage, PeerMonitorMessage,
+    PeerMonitorRequest, PeerNotes, PeerNotesDigest, PeerPickUp, PeerPickUpResult, PeerRing,
+    PeerRingResult, PeerSender, PeerToolCall, PeerToolResult,
 };
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::sync::watch;
 
-use super::client::{Client, Failed, Monitor, To};
+use super::client::{CallAudio, Client, Failed, Monitor, To};
 use super::envelope::Rpc;
 use super::model::{self, Member, mac_form, same_mac};
 use super::notes::{NotesStore, Shared};
+use super::peer::SAMPLE_RATE;
 use super::persisted::Joined;
 use super::tls::{Identity, KeyHash};
 use super::view::CandidateState;
+use crate::call::CallId;
 use crate::monitor::BabyMonitor;
 use crate::satellites::{Found, Seen, mac_digits};
 use crate::settings::Mode;
@@ -801,6 +804,160 @@ impl Group {
             None,
         );
         Ok(result)
+    }
+
+    /// Ring the member `peer_mac` at `to` for call `id` (ADR 0037). Its
+    /// signed answer is ringing, or the reason it refused.
+    pub async fn ring(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        id: CallId,
+        everyone: bool,
+        deadline: Duration,
+    ) -> Result<PeerRingResult, Failed> {
+        let ring = PeerRing {
+            sender: MessageField::some(self.sender()),
+            call_id: id.to_vec(),
+            everyone,
+            sample_rate: SAMPLE_RATE,
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        let (answer, _): (PeerRingResult, _) = self
+            .client
+            .signed(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                Rpc::Ring,
+                group,
+                &self.own_mac,
+                peer_mac,
+                &ring,
+                deadline,
+            )
+            .await?;
+        self.heard(
+            peer_mac,
+            answer.sender.as_option().unwrap_or(&PeerSender::default()),
+            None,
+        );
+        Ok(answer)
+    }
+
+    /// Tell the member `peer_mac` at `to` that someone answered its call `id`.
+    /// Its signed answer says whether the call is connected.
+    pub async fn pick_up(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        id: CallId,
+        deadline: Duration,
+    ) -> Result<PeerPickUpResult, Failed> {
+        let pick_up = PeerPickUp {
+            sender: MessageField::some(self.sender()),
+            call_id: id.to_vec(),
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        let (answer, _): (PeerPickUpResult, _) = self
+            .client
+            .signed(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                Rpc::PickUp,
+                group,
+                &self.own_mac,
+                peer_mac,
+                &pick_up,
+                deadline,
+            )
+            .await?;
+        self.heard(
+            peer_mac,
+            answer.sender.as_option().unwrap_or(&PeerSender::default()),
+            None,
+        );
+        Ok(answer)
+    }
+
+    /// Tell the member `peer_mac` at `to` that call `id` ends, and why. Its
+    /// signed answer is its own facts.
+    pub async fn hang_up(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        id: CallId,
+        reason: PeerCallEndReason,
+        deadline: Duration,
+    ) -> Result<(), Failed> {
+        let hang_up = PeerHangUp {
+            sender: MessageField::some(self.sender()),
+            call_id: id.to_vec(),
+            reason: reason.into(),
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        let (answer, _): (PeerHello, _) = self
+            .client
+            .signed(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                Rpc::HangUp,
+                group,
+                &self.own_mac,
+                peer_mac,
+                &hang_up,
+                deadline,
+            )
+            .await?;
+        self.heard(
+            peer_mac,
+            answer.sender.as_option().unwrap_or(&PeerSender::default()),
+            None,
+        );
+        Ok(())
+    }
+
+    /// Open the stream of the member `peer_mac`'s microphone at `to` in call
+    /// `id` (ADR 0037). The request has a nonce of its own.
+    pub async fn call_audio(
+        &self,
+        to: &To,
+        group: &Joined,
+        peer_mac: &str,
+        id: CallId,
+        deadline: Duration,
+    ) -> Result<CallAudio, Failed> {
+        let mut nonce = [0u8; 16];
+        SystemRandom::new()
+            .fill(&mut nonce)
+            .map_err(|_| Failed::Unreachable(ConnectError::internal(NO_NONCE)))?;
+        let request = PeerCallAudioRequest {
+            sender: MessageField::some(self.sender()),
+            call_id: id.to_vec(),
+            nonce: nonce.to_vec(),
+            ..Default::default()
+        };
+        let identity = self.identity_for(peer_mac)?;
+        self.client
+            .call_audio(
+                to,
+                &identity,
+                Self::key_of(group, peer_mac),
+                group,
+                &self.own_mac,
+                peer_mac,
+                &request,
+                deadline,
+            )
+            .await
     }
 
     /// Each other member's MAC with the address its last signed call came

@@ -25,6 +25,11 @@
 //! satellite leaves standalone mode. A member that doesn't read for the stall
 //! limit loses its place.
 //!
+//! `Ring`, `PickUp` and `HangUp` hand a call's steps to the Brain, which runs
+//! the call's rules (ADR 0037). `CallAudio` carries this satellite's
+//! microphone to the member in the call the Brain serves, silence until the
+//! Brain opens it, and ends when the Brain stops serving the call.
+//!
 //! With a dashboard password (ADR 0029), `Join` is accepted only inside the
 //! window the owner opens on this satellite, and `Call` and `Deliver` are
 //! refused from a member that has none, so nobody reaches a protected
@@ -39,18 +44,22 @@ use connectrpc::{
     ConnectError, RequestContext, Response, Router, ServiceRequest, ServiceResult, ServiceStream,
 };
 use futures::stream;
+use pinna_api::peer_call_audio_message::Event as CallAudioEvent;
 use pinna_api::peer_delivery::Outcome;
 use pinna_api::peer_monitor_message::Event;
 use pinna_api::{
-    BabyMonitorMode, PeerDelivery, PeerEnvelope, PeerHello, PeerJoinRequest, PeerJoinResponse,
-    PeerMemberList, PeerMessage, PeerMonitorEnd, PeerMonitorEndReason, PeerMonitorHeartbeat,
-    PeerMonitorMessage, PeerMonitorRequest, PeerMonitorStarted, PeerNotes, PeerNotesDigest,
-    PeerSender, PeerService, PeerToolCall, PeerToolResult,
+    BabyMonitorMode, PeerCallAudioMessage, PeerCallAudioRequest, PeerCallEndReason,
+    PeerCallRefusal, PeerDelivery, PeerEnvelope, PeerHangUp, PeerHello, PeerJoinRequest,
+    PeerJoinResponse, PeerMemberList, PeerMessage, PeerMonitorEnd, PeerMonitorEndReason,
+    PeerMonitorHeartbeat, PeerMonitorMessage, PeerMonitorRequest, PeerMonitorStarted, PeerNotes,
+    PeerNotesDigest, PeerPickUp, PeerPickUpResult, PeerRing, PeerRingResult, PeerSender,
+    PeerService, PeerToolCall, PeerToolResult,
 };
 use pinna_mcp::ToolOutput;
+use pinna_vad::Vad;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::client::To;
 use super::envelope::{self, Parts, Rpc, Unopened};
@@ -63,12 +72,15 @@ use super::seal::{KEY_LEN, Key};
 use super::serve::PeerKey;
 use super::tls::KeyHash;
 use crate::auth::{self, Auth};
+use crate::call::Refusal as CallRefusal;
+use crate::call::tap::{CallSubscriber, Item as CallItem};
+use crate::call::{CallId, Calls, EndReason, Event as CallEvent, MediaNote, Member, Serving};
 use crate::mcp::McpServer;
 use crate::monitor::BabyMonitor;
 use crate::monitor::tap::{self, Item, Refused, Subscriber};
 use crate::settings::Mode;
 use crate::standalone::service::Refusal;
-use crate::tools::{self, SATELLITE};
+use crate::tools::{self, BRAIN_RESERVE, SATELLITE};
 use crate::voice::{Delivery, Input, Taken, messages};
 
 /// The refusal of a call for a group this satellite isn't in. A member reads
@@ -90,19 +102,27 @@ const NO_KEY_SHOWN: &str = "The call didn't show a TLS key.";
 const NO_BABY_MONITOR: &str = "This satellite can't play a baby monitor.";
 const BAD_MODE: &str = "The baby monitor's mode is neither On noise nor Always.";
 const BAD_NONCE: &str = "The stream's nonce isn't 16 bytes.";
+const BAD_CALL_ID: &str = "The call's id isn't 16 bytes.";
+const NO_CALLS: &str = "This satellite can't carry a call's audio.";
 /// The refusal of a stream for a satellite that isn't in standalone mode.
 const HOME_ASSISTANT_MODE: &str =
     "is in Home Assistant mode. A baby monitor needs standalone mode.";
 /// The nonce a stream's messages carry (ADR 0046).
 const NONCE_LEN: usize = 16;
-/// The rate of the audio: 16 kHz, mono.
-const SAMPLE_RATE: u32 = 16_000;
+/// The rate of the audio: 16 kHz, mono. Calls and baby monitors both use it.
+pub const SAMPLE_RATE: u32 = 16_000;
 /// Messages a stream holds for its member. Audio the member is too slow for
 /// is dropped in the baby monitor's queue, which reports it as a gap, so this
 /// stays small.
 const STREAM_CHANNEL: usize = 4;
 /// How often a stream says how the room is.
 const HEARTBEAT: Duration = Duration::from_secs(1);
+/// How long a call waits for the Brain's answer to a ring or a pick-up
+/// (ADR 0037): the answer comes at once unless the Brain's queue is stuck.
+const CALL_REPLY: Duration = Duration::from_secs(2);
+/// One call-audio frame: 20 ms at 16 kHz (ADR 0037).
+const FRAME: Duration = Duration::from_millis(20);
+const FRAME_SAMPLES: usize = 320;
 
 /// Requests and messages are a member list at most: far below the default
 /// 4 MiB, and `Join` is open to anyone on the LAN.
@@ -120,6 +140,9 @@ pub struct PeerApi {
     /// This satellite's baby monitor (ADR 0046). Without it, both of its
     /// calls are refused.
     monitor: Option<Arc<BabyMonitor>>,
+    /// The call the microphone is served to (ADR 0037). Without it,
+    /// `CallAudio` is refused.
+    calls: Option<Arc<Calls>>,
 }
 
 impl PeerApi {
@@ -130,7 +153,20 @@ impl PeerApi {
             tools: None,
             auth: None,
             monitor: None,
+            calls: None,
         }
+    }
+
+    /// Serve the calls between members from `calls` (ADR 0037).
+    pub fn with_calls(mut self, calls: Arc<Calls>) -> Self {
+        self.calls = Some(calls);
+        self
+    }
+
+    fn calls(&self) -> Result<&Arc<Calls>, ConnectError> {
+        self.calls
+            .as_ref()
+            .ok_or_else(|| ConnectError::unimplemented(NO_CALLS))
     }
 
     /// Serve the baby monitor's calls from `monitor` (ADR 0046).
@@ -906,39 +942,300 @@ impl PeerService for PeerApi {
 
     async fn ring(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, PeerEnvelope>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<PeerEnvelope> {
-        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, ring): (_, PeerRing) = self.open(Rpc::Ring, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = sender_of(ring.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, &sender, ctx.peer_addr(), key)
+            .await?;
+        let id = call_id(&ring.call_id)?;
+        let from = name_in(&joined, &caller);
+        // The checks come in the order the owner can act on them; the Brain is
+        // asked only when they all pass.
+        let refused = match self.ring_refused(&sender, ring.sample_rate) {
+            Some(refusal) => Some(refusal),
+            None => self
+                .ring_brain(&caller, &from, id, ring.everyone)
+                .await
+                .err(),
+        };
+        match refused {
+            None => tracing::info!("call: {from} rang this satellite"),
+            Some(refusal) => {
+                tracing::info!(
+                    "call: {from} rang this satellite, refused: {}",
+                    refusal.words()
+                );
+            }
+        }
+        let answer = PeerRingResult {
+            sender: MessageField::some(self.group.sender()),
+            ringing: refused.is_none(),
+            refusal: refused
+                .map_or(
+                    PeerCallRefusal::PEER_CALL_REFUSAL_UNSPECIFIED,
+                    PeerCallRefusal::from,
+                )
+                .into(),
+            ..Default::default()
+        };
+        Response::ok(self.answer(&joined, Rpc::Ring, &answer))
     }
 
     async fn pick_up(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, PeerEnvelope>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<PeerEnvelope> {
-        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, pick): (_, PeerPickUp) = self.open(Rpc::PickUp, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = sender_of(pick.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, &sender, ctx.peer_addr(), key)
+            .await?;
+        let id = call_id(&pick.call_id)?;
+        let from = name_in(&joined, &caller);
+        let connected = self.pick_up_brain(&caller, id).await;
+        if connected {
+            tracing::info!("call: {from} answered this satellite's call");
+        } else {
+            tracing::info!("call: {from} answered, but the call is gone");
+        }
+        let answer = PeerPickUpResult {
+            sender: MessageField::some(self.group.sender()),
+            connected,
+            ..Default::default()
+        };
+        Response::ok(self.answer(&joined, Rpc::PickUp, &answer))
     }
 
     async fn hang_up(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, PeerEnvelope>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<PeerEnvelope> {
-        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, hang): (_, PeerHangUp) = self.open(Rpc::HangUp, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = sender_of(hang.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, &sender, ctx.peer_addr(), key)
+            .await?;
+        let id = call_id(&hang.call_id)?;
+        let reason = hang
+            .reason
+            .as_known()
+            .map_or(EndReason::HungUp, EndReason::from);
+        let from = name_in(&joined, &caller);
+        tracing::info!("call: {from} ended the call: {}", end_words(reason));
+        if let Some(brain) = &self.brain {
+            let event = CallEvent::HangUp {
+                mac: caller.clone(),
+                id,
+                reason,
+            };
+            if brain.try_send(Input::Call(event)).is_err() {
+                tracing::warn!(
+                    "call: the Brain didn't take {from}'s hang-up; the call ends on its own limits"
+                );
+            }
+        }
+        let answer = PeerHello {
+            sender: MessageField::some(self.group.sender()),
+            ..Default::default()
+        };
+        Response::ok(self.answer(&joined, Rpc::HangUp, &answer))
     }
 
     async fn call_audio(
         &self,
-        _ctx: RequestContext,
-        _request: ServiceRequest<'_, PeerEnvelope>,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
     ) -> ServiceResult<ServiceStream<PeerEnvelope>> {
-        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+        let parts = Parts {
+            group_id: request.group_id,
+            sender_mac: request.sender_mac,
+            body: request.body,
+            tag: request.tag,
+        };
+        let key = caller_key(&ctx);
+        let (joined, req): (_, PeerCallAudioRequest) = self.open(Rpc::CallAudio, parts, key)?;
+        let caller = request.sender_mac.to_owned();
+        let sender = sender_of(req.sender.as_option());
+        let joined = self
+            .verified_member(joined, &caller, &sender, ctx.peer_addr(), key)
+            .await?;
+        let id = call_id(&req.call_id)?;
+        let nonce: [u8; NONCE_LEN] = req
+            .nonce
+            .as_slice()
+            .try_into()
+            .map_err(|_| ConnectError::invalid_argument(BAD_NONCE))?;
+        let calls = self.calls()?.clone();
+        let name = self.group.own_name();
+        let from = name_in(&joined, &caller);
+        // Subscribed before the check, so no change of the call goes unseen.
+        let serving = calls.serving();
+        let now = serving.borrow().clone();
+        if !serves(&now, id, &caller) {
+            return Err(ConnectError::failed_precondition(format!(
+                "{name} isn't in a call with {from}."
+            )));
+        }
+        let play = CallPlay {
+            group: self.group.clone(),
+            joined,
+            caller,
+            from,
+            id,
+            nonce: nonce.to_vec(),
+            stall: self.group.limits().stall,
+            brain: self.brain.clone(),
+        };
+        let (tx, rx) = mpsc::channel(STREAM_CHANNEL);
+        tokio::spawn(play.run(calls, serving, tx));
+        Response::ok(Box::pin(stream::unfold(rx, |mut rx| async move {
+            rx.recv()
+                .await
+                .map(|message| (Ok::<_, ConnectError>(message), rx))
+        })))
     }
 }
 
-/// The calls between members are in the API before their handlers (ADR 0037).
-const CALLS_NOT_BUILT: &str = "Calls between satellites aren't built yet.";
+impl PeerApi {
+    /// Why the Brain can't take a ring from the sender (ADR 0037), before it
+    /// is asked: a password the sender lacks, a mode, Calls off, another
+    /// sample rate, and a Brain that is missing or nearly full. None when it
+    /// may ring.
+    fn ring_refused(&self, sender: &PeerSender, sample_rate: u32) -> Option<CallRefusal> {
+        if self.password_refusal(sender).is_some() {
+            return Some(CallRefusal::Password);
+        }
+        let status = self.group.status();
+        if status.mode != Mode::Standalone {
+            return Some(CallRefusal::Mode);
+        }
+        if !status.settings.calls() {
+            return Some(CallRefusal::CallsOff);
+        }
+        if sample_rate != SAMPLE_RATE {
+            return Some(CallRefusal::Unavailable);
+        }
+        match &self.brain {
+            None => Some(CallRefusal::Unavailable),
+            Some(brain) if brain.capacity() < BRAIN_RESERVE => Some(CallRefusal::Busy),
+            Some(_) => None,
+        }
+    }
+
+    /// The Brain's answer to a ring: it rings, or refuses. Busy when the
+    /// Brain doesn't answer in time.
+    async fn ring_brain(
+        &self,
+        mac: &str,
+        from: &str,
+        id: CallId,
+        everyone: bool,
+    ) -> Result<(), CallRefusal> {
+        let Some(brain) = &self.brain else {
+            return Err(CallRefusal::Unavailable);
+        };
+        let (reply, answered) = oneshot::channel();
+        let event = CallEvent::Ring {
+            from: Member {
+                mac: mac.to_owned(),
+                name: from.to_owned(),
+            },
+            id,
+            everyone,
+            reply,
+        };
+        match brain.try_send(Input::Call(event)) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => return Err(CallRefusal::Busy),
+            Err(TrySendError::Closed(_)) => return Err(CallRefusal::Unavailable),
+        }
+        match tokio::time::timeout(CALL_REPLY, answered).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) | Err(_) => Err(CallRefusal::Busy),
+        }
+    }
+
+    /// Whether the Brain says the call `id` is connected: false when there is
+    /// no Brain, its queue is full, or it doesn't answer in time.
+    async fn pick_up_brain(&self, mac: &str, id: CallId) -> bool {
+        let Some(brain) = &self.brain else {
+            return false;
+        };
+        let (reply, answered) = oneshot::channel();
+        let event = CallEvent::PickUp {
+            mac: mac.to_owned(),
+            id,
+            reply,
+        };
+        if brain.try_send(Input::Call(event)).is_err() {
+            return false;
+        }
+        matches!(
+            tokio::time::timeout(CALL_REPLY, answered).await,
+            Ok(Ok(true))
+        )
+    }
+}
+
+/// A call id as the wire carries it: 16 random bytes.
+fn call_id(bytes: &[u8]) -> Result<CallId, ConnectError> {
+    bytes
+        .try_into()
+        .map_err(|_| ConnectError::invalid_argument(BAD_CALL_ID))
+}
+
+/// Whether `serving` is the call `id` with the member `mac` (ADR 0037).
+fn serves(serving: &Option<Serving>, id: CallId, mac: &str) -> bool {
+    serving
+        .as_ref()
+        .is_some_and(|s| s.id == id && same_mac(&s.mac, mac))
+}
+
+/// How a call ended, for the log.
+fn end_words(reason: EndReason) -> &'static str {
+    match reason {
+        EndReason::HungUp => "hung up",
+        EndReason::Declined => "declined",
+        EndReason::Unanswered => "nobody answered",
+        EndReason::AnsweredElsewhere => "another member answered",
+        EndReason::Muted => "its microphones are off",
+        EndReason::NoSpeech => "nobody spoke",
+        EndReason::TimeLimit => "the call reached its limit",
+        EndReason::NoAudio => "no audio arrived",
+        EndReason::CallsOff => "its Calls switch is off",
+        EndReason::Restarting => "pinnad restarts",
+        EndReason::Refused => "every member refused",
+    }
+}
 
 /// One stream that plays this satellite's room to a member (ADR 0046).
 struct Play {
@@ -1078,6 +1375,202 @@ impl Play {
                 false
             }
         }
+    }
+}
+
+/// One stream that carries this satellite's microphone to the member in a
+/// call (ADR 0037): silence until the Brain opens the microphone, then the
+/// tap's frames, each as an envelope with the request's nonce and a number.
+struct CallPlay {
+    group: Arc<Group>,
+    joined: Joined,
+    /// The member in the call, by MAC.
+    caller: String,
+    /// The member's name in the group's list, for the log.
+    from: String,
+    id: CallId,
+    /// The request's nonce, which every message carries.
+    nonce: Vec<u8>,
+    /// How long the member may take to read one message.
+    stall: Duration,
+    /// The Brain's queue, for the speech this side hears.
+    brain: Option<mpsc::Sender<Input>>,
+}
+
+/// What a call's stream does next.
+enum Step {
+    /// Go on with the next frame.
+    Next,
+    /// The Brain stopped serving the call: the stream says it ended.
+    Ended,
+    /// The member stopped reading, or the stream is gone.
+    Gone,
+}
+
+impl CallPlay {
+    /// Runs the stream until the call ends. The tap is subscribed only while
+    /// the Brain says the microphone is open, so nothing from before is sent.
+    async fn run(
+        self,
+        calls: Arc<Calls>,
+        mut serving: watch::Receiver<Option<Serving>>,
+        tx: mpsc::Sender<PeerEnvelope>,
+    ) {
+        let started = Instant::now();
+        let mut seq = 0u64;
+        let mut chunks = 0u64;
+        let mut gaps = 0u64;
+        let mut dropped = 0u64;
+        let mut vad = Vad::new();
+        let mut speech_said: Option<Instant> = None;
+        let mut subscriber: Option<CallSubscriber> = None;
+        let mut silence = tokio::time::interval(FRAME);
+        silence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut ended = false;
+        loop {
+            let now = serving.borrow_and_update().clone();
+            if !self.follow(&calls, &now, &mut subscriber) {
+                ended = true;
+                break;
+            }
+            let step = tokio::select! {
+                changed = serving.changed() => match changed {
+                    Ok(()) => Step::Next,
+                    Err(_) => Step::Ended,
+                },
+                _ = silence.tick(), if subscriber.is_none() => {
+                    let frame = [0i16; FRAME_SAMPLES];
+                    self.send(&tx, &mut seq, CallAudioEvent::Audio(pcm_bytes(&frame))).await
+                }
+                item = next_frame(&mut subscriber), if subscriber.is_some() => match item {
+                    Some(CallItem::Audio(frame)) => {
+                        chunks += 1;
+                        let speech = vad.process(&frame);
+                        if speech && self.speech_due(&mut speech_said) {
+                            self.heard_speech();
+                        }
+                        self.send(&tx, &mut seq, CallAudioEvent::Audio(pcm_bytes(&frame))).await
+                    }
+                    Some(CallItem::Gap(n)) => {
+                        gaps += 1;
+                        dropped += u64::from(n);
+                        self.send(&tx, &mut seq, CallAudioEvent::Gap(n)).await
+                    }
+                    // Another subscriber took the tap: silence until the Brain
+                    // opens the microphone again.
+                    None => {
+                        subscriber = None;
+                        Step::Next
+                    }
+                },
+            };
+            match step {
+                Step::Next => {}
+                Step::Ended => {
+                    ended = true;
+                    break;
+                }
+                Step::Gone => break,
+            }
+        }
+        if ended {
+            let reason = PeerCallEndReason::PEER_CALL_END_REASON_HUNG_UP;
+            self.send(&tx, &mut seq, CallAudioEvent::Ended(reason.into()))
+                .await;
+        }
+        tracing::info!(
+            "call: {} heard this satellite's microphone for {}s, {chunks} chunks sent, {gaps} gaps, {dropped} chunks dropped",
+            self.from,
+            started.elapsed().as_secs(),
+        );
+    }
+
+    /// Whether the call still runs as `serving` says, and the tap is
+    /// subscribed exactly while the Brain opens the microphone.
+    fn follow(
+        &self,
+        calls: &Calls,
+        serving: &Option<Serving>,
+        subscriber: &mut Option<CallSubscriber>,
+    ) -> bool {
+        if !serves(serving, self.id, &self.caller) {
+            return false;
+        }
+        let open = serving.as_ref().is_some_and(|s| s.mic_open);
+        match (open, subscriber.is_some()) {
+            (true, false) => *subscriber = Some(calls.tap.subscribe()),
+            (false, true) => *subscriber = None,
+            _ => {}
+        }
+        true
+    }
+
+    /// Whether a speech note is due: at most one a second (ADR 0037).
+    fn speech_due(&self, said: &mut Option<Instant>) -> bool {
+        if said.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+            *said = Some(Instant::now());
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Tells the Brain that the microphone here carries speech. Never waits
+    /// for the Brain's queue.
+    fn heard_speech(&self) {
+        if let Some(brain) = &self.brain {
+            let event = CallEvent::Media {
+                id: self.id,
+                note: MediaNote::SpeechHere,
+            };
+            let _ = brain.try_send(Input::Call(event));
+        }
+    }
+
+    /// Seals `event` as the stream's next message and hands it to the
+    /// member. `Gone` once the member is gone, or hasn't taken the message
+    /// within the stall limit.
+    async fn send(
+        &self,
+        tx: &mpsc::Sender<PeerEnvelope>,
+        seq: &mut u64,
+        event: CallAudioEvent,
+    ) -> Step {
+        let body = PeerCallAudioMessage {
+            sender: MessageField::some(self.group.sender()),
+            nonce: self.nonce.clone(),
+            seq: *seq,
+            event: Some(event),
+            ..Default::default()
+        };
+        *seq += 1;
+        let sealed = envelope::seal(
+            &self.joined,
+            self.group.own_mac(),
+            Rpc::CallAudio.answer(),
+            &body,
+        );
+        match tokio::time::timeout(self.stall, tx.send(sealed)).await {
+            Ok(Ok(())) => Step::Next,
+            Ok(Err(_)) => Step::Gone,
+            Err(_) => {
+                tracing::info!(
+                    "call: {} didn't read the audio for {}s",
+                    self.from,
+                    self.stall.as_secs()
+                );
+                Step::Gone
+            }
+        }
+    }
+}
+
+/// The next frame of the microphone's tap, or pending while there is no
+/// subscriber. `None` once the subscriber was replaced.
+async fn next_frame(subscriber: &mut Option<CallSubscriber>) -> Option<CallItem> {
+    match subscriber {
+        Some(subscriber) => subscriber.recv().await,
+        None => std::future::pending().await,
     }
 }
 

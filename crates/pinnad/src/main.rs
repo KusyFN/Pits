@@ -1405,7 +1405,8 @@ async fn main() -> Result<()> {
             .with_auth(auth.clone())
             .with_brain(in_tx.clone())
             .with_tools(mcp_server.clone())
-            .with_monitor(shared.baby_monitor.clone()),
+            .with_monitor(shared.baby_monitor.clone())
+            .with_calls(shared.calls.clone()),
     );
     // The satellite group's calls are served on their own TLS port while the
     // switch is on (ADR 0041).

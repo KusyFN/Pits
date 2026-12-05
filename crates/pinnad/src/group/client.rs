@@ -30,8 +30,8 @@ use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use pinna_api::peer_monitor_message::Event;
 use pinna_api::{
-    PeerEnvelope, PeerEnvelopeView, PeerJoinRequest, PeerJoinResponse, PeerMonitorMessage,
-    PeerMonitorRequest, PeerServiceClient,
+    PeerCallAudioMessage, PeerCallAudioRequest, PeerEnvelope, PeerEnvelopeView, PeerJoinRequest,
+    PeerJoinResponse, PeerMonitorMessage, PeerMonitorRequest, PeerServiceClient,
 };
 use pinna_http::{NetError, trace};
 use rustls::pki_types::ServerName;
@@ -82,8 +82,8 @@ impl To {
     }
 }
 
-/// `Monitor` is a stream: it is never sent as a signed call.
-const STREAM_NOT_SIGNED: &str = "A baby monitor is a stream, not a signed call.";
+/// `Monitor` and `CallAudio` are streams: they are never sent as a signed call.
+const STREAM_NOT_SIGNED: &str = "A stream is not a signed call.";
 
 /// How long a stream may go without a message before the listener gives it
 /// up (ADR 0046). A heartbeat comes every second.
@@ -176,7 +176,7 @@ impl Client {
                 "Its TLS key isn't known yet, so nothing but its list is asked for.",
             )));
         }
-        if rpc == Rpc::Monitor {
+        if matches!(rpc, Rpc::Monitor | Rpc::CallAudio) {
             return Err(Failed::Unreachable(ConnectError::internal(
                 STREAM_NOT_SIGNED,
             )));
@@ -200,7 +200,12 @@ impl Client {
                             Rpc::Deliver => client.deliver_with_options(call, options).await,
                             Rpc::Call => client.call_with_options(call, options).await,
                             Rpc::MonitorOff => client.monitor_off_with_options(call, options).await,
-                            Rpc::Monitor => Err(ConnectError::internal(STREAM_NOT_SIGNED)),
+                            Rpc::Ring => client.ring_with_options(call, options).await,
+                            Rpc::PickUp => client.pick_up_with_options(call, options).await,
+                            Rpc::HangUp => client.hang_up_with_options(call, options).await,
+                            Rpc::Monitor | Rpc::CallAudio => {
+                                Err(ConnectError::internal(STREAM_NOT_SIGNED))
+                            }
                         }?;
                         Ok(answer.into_view().to_owned_message())
                     }
@@ -276,6 +281,68 @@ impl Client {
                 Ok(Err(Failed::Unreachable(e))) if !connected(&e) => last = Some(e),
                 Ok(Err(failed)) => return Err(failed),
                 Ok(Ok(opened)) => return Ok(opened),
+            }
+        }
+        Err(Failed::Unreachable(last.unwrap_or_else(|| {
+            ConnectError::unavailable("The search heard no address for the satellite.")
+        })))
+    }
+
+    /// Open the stream that carries the microphone of the member `peer_mac` at
+    /// `to` in call `request.call_id` (ADR 0037). Pinned to `expect`, as a
+    /// signed call is. It returns once the stream is open; its messages come
+    /// from the reader, whose first message is the member's first 20 ms.
+    #[expect(clippy::too_many_arguments, reason = "each is one part of the call")]
+    pub async fn call_audio(
+        &self,
+        to: &To,
+        identity: &Identity,
+        expect: Option<KeyHash>,
+        group: &Joined,
+        own_mac: &str,
+        peer_mac: &str,
+        request: &PeerCallAudioRequest,
+        deadline: Duration,
+    ) -> Result<CallAudio, Failed> {
+        let Some(expect) = expect else {
+            return Err(Failed::Unreachable(ConnectError::unavailable(
+                "Its TLS key isn't known yet, so nothing but its list is asked for.",
+            )));
+        };
+        let call = envelope::seal(group, own_mac, Rpc::CallAudio.call(), request);
+        let started = Instant::now();
+        let mut last = None;
+        for address in &to.addresses {
+            let left = deadline.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                break;
+            }
+            let (transport, _) = Transport::new(*address, self.connect, identity, Some(expect))
+                .map_err(|e| {
+                    Failed::Unreachable(ConnectError::internal(format!("calling {address}: {e:#}")))
+                })?;
+            let client = PeerServiceClient::new(
+                transport,
+                ClientConfig::new(format!("http://{address}").parse().map_err(|e| {
+                    Failed::Unreachable(ConnectError::internal(format!("calling {address}: {e}")))
+                })?),
+            );
+            match timeout(left, client.call_audio(call.clone())).await {
+                Err(_) => {
+                    return Err(Failed::Unreachable(ConnectError::deadline_exceeded(
+                        format!("{address} didn't answer within {deadline:?}"),
+                    )));
+                }
+                Ok(Err(e)) if !connected(&e) => last = Some(e),
+                Ok(Err(e)) => return Err(classify(e)),
+                Ok(Ok(messages)) => {
+                    return Ok(CallAudio {
+                        messages,
+                        group: group.clone(),
+                        peer_mac: peer_mac.to_owned(),
+                        sequence: Sequence::new(&request.nonce),
+                    });
+                }
             }
         }
         Err(Failed::Unreachable(last.unwrap_or_else(|| {
@@ -473,22 +540,65 @@ impl Monitor {
     /// message and is skipped. Each read has [`IDLE`].
     pub async fn next(&mut self) -> Result<Option<PeerMonitorMessage>, Broke> {
         loop {
-            let item = match timeout(IDLE, self.messages.message::<PeerEnvelope>()).await {
-                Err(_) => return Err(Broke::Idle),
-                Ok(Err(e)) => return Err(Broke::Error(e)),
-                Ok(Ok(None)) => return Ok(None),
-                Ok(Ok(Some(item))) => item.to_owned_message(),
+            let Some(item) = next_envelope(&mut self.messages).await? else {
+                return Ok(None);
             };
             let Some(message) = open_monitor(&self.group, &self.peer_mac, &item) else {
                 continue;
             };
-            match self.sequence.check(&message) {
+            let opens = matches!(message.event, Some(Event::Started(_)));
+            match self.sequence.check(&message.nonce, message.seq, opens) {
                 Check::Take => return Ok(Some(message)),
                 Check::Drop => continue,
                 Check::Jump { expected, got } => return Err(Broke::Jump { expected, got }),
                 Check::NotStarted => return Err(Broke::NotStarted),
             }
         }
+    }
+}
+
+/// The stream of a member's microphone in a call, read by the call's media
+/// (ADR 0037). Each message is opened and put in order before it is handed on.
+pub struct CallAudio {
+    messages: ServerStream<Incoming, PeerEnvelopeView<'static>>,
+    group: Joined,
+    peer_mac: String,
+    sequence: Sequence,
+}
+
+impl CallAudio {
+    /// The next message in order. `Ok(None)` when the stream closes. A
+    /// message that doesn't open, or whose number was read already, is
+    /// skipped. Each read has [`IDLE`].
+    pub async fn next(&mut self) -> Result<Option<PeerCallAudioMessage>, Broke> {
+        loop {
+            let Some(item) = next_envelope(&mut self.messages).await? else {
+                return Ok(None);
+            };
+            let Some(message) = open_call_audio(&self.group, &self.peer_mac, &item) else {
+                continue;
+            };
+            // Any message may open a call's audio: it has no `started`.
+            match self.sequence.check(&message.nonce, message.seq, true) {
+                Check::Take => return Ok(Some(message)),
+                Check::Drop => continue,
+                Check::Jump { expected, got } => return Err(Broke::Jump { expected, got }),
+                Check::NotStarted => return Err(Broke::NotStarted),
+            }
+        }
+    }
+}
+
+/// The next envelope of a stream: `Ok(None)` when it closes, and each read
+/// has [`IDLE`].
+async fn next_envelope(
+    messages: &mut ServerStream<Incoming, PeerEnvelopeView<'static>>,
+) -> Result<Option<PeerEnvelope>, Broke> {
+    match timeout(IDLE, messages.message::<PeerEnvelope>()).await {
+        Err(_) => Err(Broke::Idle),
+        Ok(Err(e)) => Err(Broke::Error(e)),
+        Ok(Ok(None)) => Ok(None),
+        Ok(Ok(Some(item))) => Ok(Some(item.to_owned_message())),
     }
 }
 
@@ -542,11 +652,24 @@ pub fn open_monitor(
     envelope::open(group, Rpc::Monitor.answer(), envelope.into()).ok()
 }
 
-/// The order of one stream's messages (ADR 0046): the request's nonce on
-/// each, and sequence numbers from 0 that rise by one, with `started` first.
-/// A message from another stream, or a number already read, is dropped. A
-/// number that skips is a broken link. The tag covers no position, so a
-/// recorded heartbeat could otherwise hide a dead link.
+/// The message in an envelope a member's call audio sent, opened. It must be
+/// from the member that plays the audio, in this group, for this stream.
+pub fn open_call_audio(
+    group: &Joined,
+    peer_mac: &str,
+    envelope: &PeerEnvelope,
+) -> Option<PeerCallAudioMessage> {
+    if !same_mac(&envelope.sender_mac, peer_mac) {
+        return None;
+    }
+    envelope::open(group, Rpc::CallAudio.answer(), envelope.into()).ok()
+}
+
+/// The order of one stream's messages (ADR 0046, ADR 0037): the request's nonce
+/// on each, and sequence numbers from 0 that rise by one. A message from
+/// another stream, or a number already read, is dropped. A number that skips
+/// is a broken link. The tag covers no position, so a recorded heartbeat could
+/// otherwise hide a dead link.
 #[derive(Debug)]
 pub struct Sequence {
     nonce: Vec<u8>,
@@ -562,7 +685,7 @@ pub enum Check {
     Drop,
     /// A number past the next one.
     Jump { expected: u64, got: u64 },
-    /// The first message isn't `started`.
+    /// The first message may not open the stream.
     NotStarted,
 }
 
@@ -575,19 +698,20 @@ impl Sequence {
         }
     }
 
-    /// Whether `message` is the next one of the stream, and moves the
-    /// sequence on when it is.
-    pub fn check(&mut self, message: &PeerMonitorMessage) -> Check {
-        if message.nonce != self.nonce || message.seq < self.next {
+    /// Whether the message with `nonce` and number `seq` is the next one of
+    /// the stream, and moves the sequence on when it is. `opens` says whether
+    /// it may be the first: a baby monitor's must be `started`.
+    pub fn check(&mut self, nonce: &[u8], seq: u64, opens: bool) -> Check {
+        if nonce != self.nonce || seq < self.next {
             return Check::Drop;
         }
-        if message.seq > self.next {
+        if seq > self.next {
             return Check::Jump {
                 expected: self.next,
-                got: message.seq,
+                got: seq,
             };
         }
-        if self.next == 0 && !matches!(message.event, Some(Event::Started(_))) {
+        if self.next == 0 && !opens {
             return Check::NotStarted;
         }
         self.next += 1;
@@ -701,6 +825,12 @@ mod tests {
         }
     }
 
+    /// `message` checked by its stream's rules, as the monitor reads it.
+    fn check(sequence: &mut Sequence, message: &PeerMonitorMessage) -> Check {
+        let opens = matches!(message.event, Some(Event::Started(_)));
+        sequence.check(&message.nonce, message.seq, opens)
+    }
+
     fn started() -> Event {
         Event::Started(Box::default())
     }
@@ -713,20 +843,23 @@ mod tests {
     fn a_stream_starts_with_started_and_takes_its_numbers_in_turn() {
         let mut sequence = Sequence::new(&NONCE);
         assert_eq!(
-            sequence.check(&message(&NONCE, 0, heartbeat())),
+            check(&mut sequence, &message(&NONCE, 0, heartbeat())),
             Check::NotStarted
         );
-        assert_eq!(sequence.check(&message(&NONCE, 0, started())), Check::Take);
         assert_eq!(
-            sequence.check(&message(&NONCE, 1, heartbeat())),
+            check(&mut sequence, &message(&NONCE, 0, started())),
             Check::Take
         );
         assert_eq!(
-            sequence.check(&message(&NONCE, 2, Event::Audio(vec![0; 4]))),
+            check(&mut sequence, &message(&NONCE, 1, heartbeat())),
             Check::Take
         );
         assert_eq!(
-            sequence.check(&message(&NONCE, 5, Event::Gap(1))),
+            check(&mut sequence, &message(&NONCE, 2, Event::Audio(vec![0; 4]))),
+            Check::Take
+        );
+        assert_eq!(
+            check(&mut sequence, &message(&NONCE, 5, Event::Gap(1))),
             Check::Jump {
                 expected: 3,
                 got: 5
@@ -737,22 +870,25 @@ mod tests {
     #[test]
     fn a_replayed_number_and_another_streams_message_are_dropped_without_moving_on() {
         let mut sequence = Sequence::new(&NONCE);
-        assert_eq!(sequence.check(&message(&NONCE, 0, started())), Check::Take);
         assert_eq!(
-            sequence.check(&message(&NONCE, 1, heartbeat())),
+            check(&mut sequence, &message(&NONCE, 0, started())),
+            Check::Take
+        );
+        assert_eq!(
+            check(&mut sequence, &message(&NONCE, 1, heartbeat())),
             Check::Take
         );
         // A heartbeat recorded earlier, and one from another stream.
         assert_eq!(
-            sequence.check(&message(&NONCE, 1, heartbeat())),
+            check(&mut sequence, &message(&NONCE, 1, heartbeat())),
             Check::Drop
         );
         assert_eq!(
-            sequence.check(&message(&[8; 16], 2, heartbeat())),
+            check(&mut sequence, &message(&[8; 16], 2, heartbeat())),
             Check::Drop
         );
         assert_eq!(
-            sequence.check(&message(&NONCE, 2, heartbeat())),
+            check(&mut sequence, &message(&NONCE, 2, heartbeat())),
             Check::Take
         );
     }
@@ -771,5 +907,23 @@ mod tests {
         assert_eq!(open_monitor(&group(2), PEER, &sealed), None);
         let call = envelope::seal(&group(1), PEER, Rpc::Monitor.call(), &body);
         assert_eq!(open_monitor(&group(1), PEER, &call), None);
+    }
+
+    #[test]
+    fn a_call_audio_stream_may_open_with_any_message_and_drops_replays() {
+        // A call's audio has no `started`: its first message is audio.
+        let mut sequence = Sequence::new(&NONCE);
+        assert_eq!(sequence.check(&NONCE, 0, true), Check::Take);
+        // Another stream's message, and the first number again.
+        assert_eq!(sequence.check(&[8; 16], 1, true), Check::Drop);
+        assert_eq!(sequence.check(&NONCE, 0, true), Check::Drop);
+        assert_eq!(sequence.check(&NONCE, 1, true), Check::Take);
+        assert_eq!(
+            sequence.check(&NONCE, 3, true),
+            Check::Jump {
+                expected: 2,
+                got: 3
+            }
+        );
     }
 }

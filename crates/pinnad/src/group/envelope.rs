@@ -22,6 +22,10 @@ pub enum Rpc {
     Call,
     Monitor,
     MonitorOff,
+    Ring,
+    PickUp,
+    HangUp,
+    CallAudio,
 }
 
 impl Rpc {
@@ -36,6 +40,10 @@ impl Rpc {
             Self::Call => "Call",
             Self::Monitor => "Monitor",
             Self::MonitorOff => "MonitorOff",
+            Self::Ring => "Ring",
+            Self::PickUp => "PickUp",
+            Self::HangUp => "HangUp",
+            Self::CallAudio => "CallAudio",
         }
     }
 
@@ -50,6 +58,10 @@ impl Rpc {
             Self::Call => "Call/call",
             Self::Monitor => "Monitor/call",
             Self::MonitorOff => "MonitorOff/call",
+            Self::Ring => "Ring/call",
+            Self::PickUp => "PickUp/call",
+            Self::HangUp => "HangUp/call",
+            Self::CallAudio => "CallAudio/call",
         }
     }
 
@@ -64,6 +76,10 @@ impl Rpc {
             Self::Call => "Call/answer",
             Self::Monitor => "Monitor/answer",
             Self::MonitorOff => "MonitorOff/answer",
+            Self::Ring => "Ring/answer",
+            Self::PickUp => "PickUp/answer",
+            Self::HangUp => "HangUp/answer",
+            Self::CallAudio => "CallAudio/answer",
         }
     }
 }
@@ -230,6 +246,10 @@ mod tests {
             Rpc::Call,
             Rpc::Monitor,
             Rpc::MonitorOff,
+            Rpc::Ring,
+            Rpc::PickUp,
+            Rpc::HangUp,
+            Rpc::CallAudio,
         ];
         let mut purposes: Vec<&str> = all.iter().flat_map(|r| [r.call(), r.answer()]).collect();
         purposes.sort_unstable();

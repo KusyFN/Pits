@@ -31,6 +31,22 @@ pub use machine::{CallId, EndReason, Member, Refusal};
 /// What each member rung did with the ring: ringing, or why not.
 pub type Rung = Vec<(Member, Result<(), Refusal>)>;
 
+/// How long the status keeps a call that ended, so the dashboard can say why
+/// (ADR 0037).
+pub const END_SHOWN: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A call that ended, as the status keeps it for [`END_SHOWN`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    /// The other member; `None` for a ring to every member none answered.
+    pub peer: Option<Member>,
+    pub everyone: bool,
+    pub reason: EndReason,
+    /// The member's refusal, when a call to a single member was refused.
+    pub refusal: Option<Refusal>,
+    pub at: std::time::Instant,
+}
+
 /// What reaches the Brain about a call, as `Input::Call`.
 #[derive(Debug)]
 pub enum Event {

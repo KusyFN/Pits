@@ -99,6 +99,7 @@ impl Brain {
                     let _ = reply.send(Err(Refusal::Unavailable));
                     return;
                 };
+                self.call_refusal = None;
                 match self.call.dial(now, id, to.clone(), everyone) {
                     Err(why) => {
                         let _ = reply.send(Err(why));
@@ -133,6 +134,9 @@ impl Brain {
                 self.run_call(effects);
             }
             Event::RingResult { mac, id, result } => {
+                if let Err(why) = result {
+                    self.call_refusal = Some(why);
+                }
                 let effects = self.call.ring_result(now, &mac, id, result);
                 self.run_call(effects);
                 self.ring_answered(&mac, id, result);
@@ -308,7 +312,12 @@ impl Brain {
                 }
             }
         }
-        self.call_since = self.call.view().map(|v| v.since);
+        let view = self.call.view();
+        self.call_since = view.as_ref().map(|v| v.since);
+        if view.is_some() {
+            self.call_end = None;
+            self.call_last = view;
+        }
     }
 
     /// One call's end: a log line with why and how long, the metrics and the
@@ -323,6 +332,21 @@ impl Brain {
         );
         crate::timeline::event(EventKind::Call, &format!("ended: {reason:?}"));
         self.shared.counters.calls.ended(end_name(reason), secs);
+        // The status keeps it a while, so the dashboard can say why. A restart
+        // takes the status with it.
+        let last = self.call_last.take();
+        let refusal = self.call_refusal.take();
+        if reason != EndReason::Restarting
+            && let Some(view) = last
+        {
+            self.call_end = Some(crate::call::Ended {
+                refusal: refusal.filter(|_| reason == EndReason::Refused && !view.everyone),
+                peer: view.peer,
+                everyone: view.everyone,
+                reason,
+                at: Instant::now(),
+            });
+        }
     }
 
     /// Plays a call's clip on the voice lane, beside whatever plays, through

@@ -2856,3 +2856,60 @@ async fn a_ring_with_the_group_off_is_refused_as_unavailable() {
     d.brain.settings.mode = Mode::Standalone;
     assert_eq!(ring_from(&mut d, false).await, Err(Refusal::Unavailable));
 }
+
+#[tokio::test]
+async fn a_call_the_member_refused_stays_in_the_status_with_the_refusal() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let (reply, _answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    let id = d.brain.dialing.as_ref().unwrap().id;
+    d.brain
+        .handle(Input::Call(CallEvent::RingResult {
+            mac: kitchen().mac,
+            id,
+            result: Err(Refusal::Busy),
+        }))
+        .await;
+    let snapshot = d.brain.snapshot();
+    assert!(snapshot.call.is_none());
+    let end = snapshot.call_end.unwrap();
+    assert_eq!(end.reason, crate::call::EndReason::Refused);
+    assert_eq!(end.refusal, Some(Refusal::Busy));
+    assert_eq!(end.peer.unwrap().name, "Kitchen");
+}
+
+#[tokio::test]
+async fn an_ended_call_stays_in_the_status_for_ten_seconds() {
+    let mut d = Device::new();
+    in_a_call(&mut d).await;
+    action(&mut d, ButtonEvent::Press).await;
+    let end = d.brain.snapshot().call_end.unwrap();
+    assert_eq!(end.reason, crate::call::EndReason::HungUp);
+    assert_eq!(end.refusal, None);
+
+    d.brain.call_end.as_mut().unwrap().at =
+        Instant::now() - crate::call::END_SHOWN - Duration::from_secs(1);
+    assert!(d.brain.snapshot().call_end.is_none());
+}
+
+#[tokio::test]
+async fn a_new_ring_replaces_the_ended_call() {
+    let mut d = Device::new();
+    in_a_call(&mut d).await;
+    action(&mut d, ButtonEvent::Press).await;
+    assert!(d.brain.snapshot().call_end.is_some());
+    d.brain.call_pressed = None;
+    let _live = in_a_group(&mut d);
+    ring_from(&mut d, false).await.unwrap();
+    let snapshot = d.brain.snapshot();
+    assert!(snapshot.call.is_some());
+    assert!(snapshot.call_end.is_none());
+    assert!(d.brain.call_end.is_none());
+}

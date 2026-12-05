@@ -567,6 +567,8 @@ pub struct Snapshot {
     pub debugging: Option<DebuggingSnapshot>,
     /// The call with another member, as its machine has it (ADR 0037).
     pub call: Option<crate::call::machine::View>,
+    /// The call that ended within the last 10 seconds, while no other runs.
+    pub call_end: Option<crate::call::Ended>,
     /// Nothing runs that a reconnect or an enrollment would cut off: see
     /// `Brain::quiet`.
     pub quiet: bool,
@@ -619,6 +621,7 @@ impl Default for Snapshot {
             in_group: false,
             debugging: None,
             call: None,
+            call_end: None,
             quiet: true,
         }
     }
@@ -912,6 +915,11 @@ pub struct Brain {
     call_since: Option<Instant>,
     /// The Action press that acted on a call, for the press after it.
     call_pressed: Option<Instant>,
+    /// The call's view before its last change, for the ended call the status
+    /// keeps; that ended call; and the refusal of the last member rung.
+    call_last: Option<crate::call::machine::View>,
+    call_end: Option<crate::call::Ended>,
+    call_refusal: Option<crate::call::Refusal>,
 }
 
 /// Held announcements kept at most. Another one drops the oldest.
@@ -1090,6 +1098,9 @@ impl Brain {
             call_said_wait: None,
             call_since: None,
             call_pressed: None,
+            call_last: None,
+            call_end: None,
+            call_refusal: None,
             opts,
         }
     }
@@ -1719,6 +1730,10 @@ impl Brain {
             in_group: self.in_group(),
             debugging: self.debugging,
             call: self.call.view(),
+            call_end: self
+                .call_end
+                .clone()
+                .filter(|e| self.call.view().is_none() && e.at.elapsed() < crate::call::END_SHOWN),
             quiet: self.quiet(),
             airplay: self.airplay_report.borrow().clone(),
             sendspin: self.sendspin_report.borrow().clone(),

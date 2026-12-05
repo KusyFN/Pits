@@ -461,9 +461,11 @@ fn render(info: &Info, started: Instant, s: &Snapshot, reminders: Option<&Remind
             })
         }),
         baby_monitor: MessageField::some(crate::monitor::render(&s.baby_monitor)),
-        call: s.call.as_ref().map_or_else(MessageField::none, |v| {
-            MessageField::some(call_view(v, now))
-        }),
+        call: match (&s.call, &s.call_end) {
+            (Some(v), _) => MessageField::some(call_view(v, now)),
+            (None, Some(e)) => MessageField::some(call_end_view(e, now)),
+            (None, None) => MessageField::none(),
+        },
         recording: s.recording.map_or_else(MessageField::none, |r| {
             MessageField::some(pinna_api::Recording {
                 seconds_left: r.until.saturating_duration_since(now).as_secs_f32().ceil() as u32,
@@ -2149,6 +2151,50 @@ fn call_view(v: &crate::call::machine::View, now: Instant) -> pinna_api::Call {
     }
 }
 
+/// A call that ended, as the status keeps it for 10 seconds (ADR 0037): the
+/// other member, why it ended, and when.
+fn call_end_view(e: &crate::call::Ended, now: Instant) -> pinna_api::Call {
+    use crate::call::{EndReason, Refusal};
+    use pinna_api::{CallEnd, CallRefusal};
+    let end = match e.reason {
+        EndReason::HungUp | EndReason::Restarting => CallEnd::CALL_END_HUNG_UP,
+        EndReason::Declined => CallEnd::CALL_END_DECLINED,
+        EndReason::Unanswered => CallEnd::CALL_END_UNANSWERED,
+        EndReason::AnsweredElsewhere => CallEnd::CALL_END_ANSWERED_ELSEWHERE,
+        EndReason::Muted => CallEnd::CALL_END_MUTED,
+        EndReason::NoSpeech => CallEnd::CALL_END_NO_SPEECH,
+        EndReason::TimeLimit => CallEnd::CALL_END_TIME_LIMIT,
+        EndReason::NoAudio => CallEnd::CALL_END_NO_AUDIO,
+        EndReason::CallsOff => CallEnd::CALL_END_CALLS_OFF,
+        EndReason::Refused => CallEnd::CALL_END_REFUSED,
+    };
+    let refusal = e
+        .refusal
+        .map_or(CallRefusal::CALL_REFUSAL_UNSPECIFIED, |r| match r {
+            Refusal::CallsOff => CallRefusal::CALL_REFUSAL_CALLS_OFF,
+            Refusal::Muted => CallRefusal::CALL_REFUSAL_MUTED,
+            Refusal::Busy => CallRefusal::CALL_REFUSAL_BUSY,
+            Refusal::Mode => CallRefusal::CALL_REFUSAL_MODE,
+            Refusal::Password => CallRefusal::CALL_REFUSAL_PASSWORD,
+            Refusal::Unavailable => CallRefusal::CALL_REFUSAL_UNAVAILABLE,
+        });
+    let wall = SystemTime::now()
+        .checked_sub(now.saturating_duration_since(e.at))
+        .unwrap_or(UNIX_EPOCH);
+    pinna_api::Call {
+        state: pinna_api::CallState::CALL_STATE_ENDED.into(),
+        mac: e.peer.as_ref().map(|p| p.mac.clone()).unwrap_or_default(),
+        name: e.peer.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+        since_unix_ms: wall
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64),
+        everyone: e.everyone,
+        end: end.into(),
+        refusal: refusal.into(),
+        ..Default::default()
+    }
+}
+
 fn log_error(e: logs::Error) -> ConnectError {
     match e {
         logs::Error::Cursor(_) => ConnectError::invalid_argument(e.to_string()),
@@ -2213,6 +2259,28 @@ mod tests {
     use crate::voice::{Brain, Options, Shared};
 
     type Client = DeviceServiceClient<HttpClient>;
+
+    #[test]
+    fn an_ended_call_shows_why_and_the_member_s_refusal() {
+        use crate::call::{EndReason, Ended, Member, Refusal};
+        let now = Instant::now();
+        let ended = Ended {
+            peer: Some(Member {
+                mac: "02:00:00:00:00:01".into(),
+                name: "Kitchen".into(),
+            }),
+            everyone: false,
+            reason: EndReason::Refused,
+            refusal: Some(Refusal::Busy),
+            at: now,
+        };
+        let call = call_end_view(&ended, now);
+        assert_eq!(call.state, pinna_api::CallState::CALL_STATE_ENDED);
+        assert_eq!(call.name, "Kitchen");
+        assert_eq!(call.end, pinna_api::CallEnd::CALL_END_REFUSED);
+        assert_eq!(call.refusal, pinna_api::CallRefusal::CALL_REFUSAL_BUSY);
+        assert!(call.since_unix_ms > 0);
+    }
 
     static NEXT_DEVICE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 

@@ -407,12 +407,9 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
             include_in_statistics: s.settings.include_in_statistics(),
             wake_sound_tone: proto_wake_sound_tone(s.settings.wake_sound_tone()).into(),
             timer_alarm_sound: proto_timer_alarm_sound(s.settings.timer_alarm_sound()).into(),
-            action_press: MessageField::some(proto_gesture(&s.settings, Gesture::Press)),
-            action_double_press: MessageField::some(proto_gesture(
-                &s.settings,
-                Gesture::DoublePress,
-            )),
-            action_hold: MessageField::some(proto_gesture(&s.settings, Gesture::Hold)),
+            action_press: MessageField::some(proto_gesture(s, Gesture::Press)),
+            action_double_press: MessageField::some(proto_gesture(s, Gesture::DoublePress)),
+            action_hold: MessageField::some(proto_gesture(s, Gesture::Hold)),
             baby_monitor_sensitivity: proto_baby_monitor_sensitivity(
                 s.settings.baby_monitor_sensitivity(),
             )
@@ -513,19 +510,18 @@ fn proto_timer_alarm_sound(s: crate::settings::TimerAlarmSound) -> pinna_api::Ti
     }
 }
 
-fn proto_gesture(
-    settings: &crate::settings::Settings,
-    gesture: Gesture,
-) -> pinna_api::ActionGesture {
+fn proto_gesture(s: &Snapshot, gesture: Gesture) -> pinna_api::ActionGesture {
     use crate::settings::ButtonAction as A;
     use pinna_api::ButtonAction as P;
-    let action = match settings.action(gesture) {
+    let settings = &s.settings;
+    let action = match settings.action(gesture, s.in_group) {
         A::Nothing => P::BUTTON_ACTION_NOTHING,
         A::Request => P::BUTTON_ACTION_REQUEST,
         A::PlayPause => P::BUTTON_ACTION_PLAY_PAUSE,
         A::Mute => P::BUTTON_ACTION_MUTE,
         A::SwitchMode => P::BUTTON_ACTION_SWITCH_MODE,
         A::Prompt => P::BUTTON_ACTION_PROMPT,
+        A::BabyMonitor => P::BUTTON_ACTION_BABY_MONITOR,
     };
     pinna_api::ActionGesture {
         action: action.into(),
@@ -549,6 +545,7 @@ fn gesture_change(
         Some(P::BUTTON_ACTION_MUTE) => A::Mute,
         Some(P::BUTTON_ACTION_SWITCH_MODE) => A::SwitchMode,
         Some(P::BUTTON_ACTION_PROMPT) => A::Prompt,
+        Some(P::BUTTON_ACTION_BABY_MONITOR) => A::BabyMonitor,
         _ => {
             return Err(ConnectError::invalid_argument(format!(
                 "Choose an action for {}.",
@@ -557,9 +554,10 @@ fn gesture_change(
         }
     };
     if !action.allowed(gesture) {
-        return Err(ConnectError::invalid_argument(
-            "Only Hold can switch the mode.",
-        ));
+        return Err(ConnectError::invalid_argument(match action {
+            A::SwitchMode => "Only Hold can switch the mode.",
+            _ => "Only Hold can turn the baby monitor on and off.",
+        }));
     }
     let prompt = if prompt.trim().is_empty() {
         None
@@ -3286,6 +3284,14 @@ mod tests {
         assert_eq!(
             refused(pinna_api::UpdateSettingsRequest {
                 action_press: gesture(P::BUTTON_ACTION_SWITCH_MODE, ""),
+                ..Default::default()
+            })
+            .await,
+            connectrpc::ErrorCode::InvalidArgument
+        );
+        assert_eq!(
+            refused(pinna_api::UpdateSettingsRequest {
+                action_double_press: gesture(P::BUTTON_ACTION_BABY_MONITOR, ""),
                 ..Default::default()
             })
             .await,

@@ -126,10 +126,13 @@ pub enum Gesture {
 impl Gesture {
     pub const ALL: [Gesture; 3] = [Self::Press, Self::DoublePress, Self::Hold];
 
-    /// What the gesture does until the owner chooses: today's button.
-    pub fn default_action(self) -> ButtonAction {
+    /// What the gesture does until the owner chooses: today's button. On a
+    /// satellite where the baby monitor works (`baby_monitor`: standalone
+    /// mode, in a group), a hold turns it on and off (ADR 0046).
+    pub fn default_action(self, baby_monitor: bool) -> ButtonAction {
         match self {
             Self::Press => ButtonAction::Request,
+            Self::Hold if baby_monitor => ButtonAction::BabyMonitor,
             Self::DoublePress | Self::Hold => ButtonAction::Nothing,
         }
     }
@@ -170,16 +173,19 @@ pub enum ButtonAction {
     SwitchMode,
     /// Standalone mode only.
     Prompt,
+    /// Hold only: turns the baby monitor on and off (ADR 0046).
+    BabyMonitor,
 }
 
 impl ButtonAction {
-    pub const ALL: [ButtonAction; 6] = [
+    pub const ALL: [ButtonAction; 7] = [
         Self::Nothing,
         Self::Request,
         Self::PlayPause,
         Self::Mute,
         Self::SwitchMode,
         Self::Prompt,
+        Self::BabyMonitor,
     ];
 
     /// The option Home Assistant's selects show.
@@ -191,6 +197,7 @@ impl ButtonAction {
             Self::Mute => pinna_esphome::ACTION_MUTE,
             Self::SwitchMode => pinna_esphome::ACTION_SWITCH_MODE,
             Self::Prompt => pinna_esphome::ACTION_PROMPT,
+            Self::BabyMonitor => pinna_esphome::ACTION_BABY_MONITOR,
         }
     }
 
@@ -200,7 +207,7 @@ impl ButtonAction {
 
     /// Whether `gesture` may run it.
     pub fn allowed(self, gesture: Gesture) -> bool {
-        self != Self::SwitchMode || gesture == Gesture::Hold
+        !matches!(self, Self::SwitchMode | Self::BabyMonitor) || gesture == Gesture::Hold
     }
 }
 
@@ -438,16 +445,19 @@ impl Settings {
         self.timer_alarm_sound.unwrap_or_default()
     }
 
-    /// What `gesture` does (ADR 0048). An action the gesture may not run,
+    /// What `gesture` does (ADR 0048). `grouped`: the satellite is in a
+    /// satellite group, where an unset Hold in standalone mode turns the baby
+    /// monitor on and off (ADR 0046). An action the gesture may not run,
     /// written by hand, reads as the default.
-    pub fn action(&self, gesture: Gesture) -> ButtonAction {
+    pub fn action(&self, gesture: Gesture, grouped: bool) -> ButtonAction {
         let set = match gesture {
             Gesture::Press => self.action_press,
             Gesture::DoublePress => self.action_double_press,
             Gesture::Hold => self.action_hold,
         };
+        let baby_monitor = grouped && self.mode == Mode::Standalone;
         set.filter(|a| a.allowed(gesture))
-            .unwrap_or(gesture.default_action())
+            .unwrap_or(gesture.default_action(baby_monitor))
     }
 
     /// The question Prompt asks for `gesture`; empty until one is saved.
@@ -767,9 +777,9 @@ mod tests {
     #[test]
     fn action_gestures_default_store_and_read_leniently() {
         let mut s = Settings::default();
-        assert_eq!(s.action(Gesture::Press), ButtonAction::Request);
-        assert_eq!(s.action(Gesture::DoublePress), ButtonAction::Nothing);
-        assert_eq!(s.action(Gesture::Hold), ButtonAction::Nothing);
+        assert_eq!(s.action(Gesture::Press, false), ButtonAction::Request);
+        assert_eq!(s.action(Gesture::DoublePress, false), ButtonAction::Nothing);
+        assert_eq!(s.action(Gesture::Hold, false), ButtonAction::Nothing);
         assert_eq!(s.prompt(Gesture::Press), "");
 
         s.set_gesture(
@@ -792,12 +802,31 @@ mod tests {
 
         // Switch mode written by hand for a press reads as the default.
         let read: Settings = toml::from_str("action_press = \"switch_mode\"\n").unwrap();
-        assert_eq!(read.action(Gesture::Press), ButtonAction::Request);
+        assert_eq!(read.action(Gesture::Press, false), ButtonAction::Request);
         // An action this pinnad doesn't know keeps the rest of the file.
-        let read: Settings =
-            toml::from_str("action_hold = \"baby_monitor\"\nvolume = 30\n").unwrap();
-        assert_eq!(read.action(Gesture::Hold), ButtonAction::Nothing);
+        let read: Settings = toml::from_str("action_hold = \"wave\"\nvolume = 30\n").unwrap();
+        assert_eq!(read.action(Gesture::Hold, false), ButtonAction::Nothing);
         assert_eq!(read.volume, 30);
+    }
+
+    /// ADR 0046: an unset hold turns the baby monitor on and off in
+    /// standalone mode in a group, and only a hold can.
+    #[test]
+    fn the_hold_defaults_to_the_baby_monitor_in_standalone_mode_in_a_group() {
+        let mut s = Settings::default();
+        assert_eq!(s.action(Gesture::Hold, true), ButtonAction::Nothing);
+        s.mode = Mode::Standalone;
+        assert_eq!(s.action(Gesture::Hold, false), ButtonAction::Nothing);
+        assert_eq!(s.action(Gesture::Hold, true), ButtonAction::BabyMonitor);
+        // The owner's choice stands, Nothing included.
+        s.set_gesture(Gesture::Hold, ButtonAction::Nothing, None);
+        assert_eq!(s.action(Gesture::Hold, true), ButtonAction::Nothing);
+        s.set_gesture(Gesture::Hold, ButtonAction::BabyMonitor, None);
+        let text = toml::to_string(&s).unwrap();
+        assert!(text.contains("action_hold = \"baby_monitor\""), "{text}");
+        // Written by hand for a press, it reads as the default.
+        let read: Settings = toml::from_str("action_press = \"baby_monitor\"\n").unwrap();
+        assert_eq!(read.action(Gesture::Press, true), ButtonAction::Request);
     }
 
     #[test]

@@ -66,13 +66,14 @@ pub const ALARM_BEEPS: &str = "Beeps";
 pub const ALARM_CHIMES: &str = "Chimes";
 pub const ALARM_BELL: &str = "Bell";
 /// The "Action press", "Action double press" and "Action hold" selects'
-/// options (ADR 0048). Switch mode is the hold's only.
+/// options (ADR 0048). Switch mode and Baby monitor are the hold's only.
 pub const ACTION_NOTHING: &str = "Nothing";
 pub const ACTION_REQUEST: &str = "Start a request";
 pub const ACTION_PLAY_PAUSE: &str = "Play or pause";
 pub const ACTION_MUTE: &str = "Mute microphones";
 pub const ACTION_SWITCH_MODE: &str = "Switch mode";
 pub const ACTION_PROMPT: &str = "Ask a question";
+pub const ACTION_BABY_MONITOR: &str = "Baby monitor";
 
 pub const BABY_MONITOR_LOW: &str = "Low";
 pub const BABY_MONITOR_MEDIUM: &str = "Medium";
@@ -394,6 +395,7 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
                 ACTION_MUTE,
                 ACTION_SWITCH_MODE,
                 ACTION_PROMPT,
+                ACTION_BABY_MONITOR,
             ]),
             entity_category: EntityCategory::Config,
         },

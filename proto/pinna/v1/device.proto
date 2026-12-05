@@ -1053,8 +1053,9 @@ message Settings {
   // What two presses of the Action button within 0.4 seconds do. It is
   // `BUTTON_ACTION_NOTHING` until it is set.
   ActionGesture action_double_press = 27;
-  // What holding the Action button for 2 seconds does. It is
-  // `BUTTON_ACTION_NOTHING` until it is set.
+  // What holding the Action button for 2 seconds does. Until it is set, it
+  // is `BUTTON_ACTION_BABY_MONITOR` on a satellite in standalone mode in a
+  // satellite group, and `BUTTON_ACTION_NOTHING` elsewhere.
   ActionGesture action_hold = 28;
   // How loud a sound must be before the baby monitor sends it (ADR 0046).
   // It is `BABY_MONITOR_SENSITIVITY_MEDIUM` until it is set.
@@ -1102,6 +1103,12 @@ enum ButtonAction {
   // reply is spoken. Standalone mode only: in Home Assistant mode it does
   // nothing.
   BUTTON_ACTION_PROMPT = 6;
+  // Turns the baby monitor on, or off while it is on (ADR 0046). Only a hold
+  // can run it. Turning it on refuses, and the ring flashes red, in Home
+  // Assistant mode, outside a satellite group and while the microphones are
+  // off. While the baby monitor is on, a hold turns it off whatever the hold's
+  // action is.
+  BUTTON_ACTION_BABY_MONITOR = 7;
 }
 
 // The chime that plays when listening starts (ADR 0007).
@@ -1340,8 +1347,8 @@ message UpdateSettingsRequest {
   // ringing alarm takes it at its next round.
   optional TimerAlarmSound timer_alarm_sound = 26;
   // Changes what a press of the Action button does. `BUTTON_ACTION_UNSPECIFIED`,
-  // `BUTTON_ACTION_SWITCH_MODE` and a prompt longer than 1,000 characters fail
-  // with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with
+  // `BUTTON_ACTION_SWITCH_MODE`, `BUTTON_ACTION_BABY_MONITOR` and a prompt
+  // longer than 1,000 characters fail with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with
   // `failed_precondition` when neither the request nor the gesture has a
   // prompt.
   ActionGesture action_press = 27;
@@ -1350,9 +1357,9 @@ message UpdateSettingsRequest {
   // press waits 0.4 seconds for a second one before it acts.
   ActionGesture action_double_press = 28;
   // Changes what holding the Action button does, under the rules of
-  // `action_press`, but `BUTTON_ACTION_SWITCH_MODE` is allowed. With an action
-  // other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is
-  // released.
+  // `action_press`, but `BUTTON_ACTION_SWITCH_MODE` and
+  // `BUTTON_ACTION_BABY_MONITOR` are allowed. With an action other than
+  // `BUTTON_ACTION_NOTHING`, a single press acts when the button is released.
   ActionGesture action_hold = 29;
   // How loud a sound must be before the baby monitor sends it.
   // `BABY_MONITOR_SENSITIVITY_UNSPECIFIED` fails with `invalid_argument`.

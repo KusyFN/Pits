@@ -25,9 +25,10 @@ impl Brain {
     /// A press of Action that found nothing on the ring to act on. `pending`
     /// is the gesture that waited before this press, if one did.
     pub(super) async fn action_free_press(&mut self, pending: Option<Pending>, now: Instant) {
-        let double = self.settings.action(Gesture::DoublePress) != ButtonAction::Nothing;
-        let hold = self.settings.action(Gesture::Hold) != ButtonAction::Nothing
-            || self.hold_toggles_baby_monitor();
+        let double = self.gesture_action(Gesture::DoublePress) != ButtonAction::Nothing;
+        // While the baby monitor is on, a hold turns it off (ADR 0046).
+        let hold = self.gesture_action(Gesture::Hold) != ButtonAction::Nothing
+            || self.shared.baby_monitor.is_on();
         if double
             && pending.is_some_and(|p| p.released && now.duration_since(p.since) < DOUBLE_PRESS)
         {
@@ -50,7 +51,7 @@ impl Brain {
     /// now; with one, it waits for a second press until `DOUBLE_PRESS` after
     /// it began.
     pub(super) async fn action_released(&mut self, now: Instant) {
-        let double = self.settings.action(Gesture::DoublePress) != ButtonAction::Nothing;
+        let double = self.gesture_action(Gesture::DoublePress) != ButtonAction::Nothing;
         let Some(p) = self.action_gesture.as_mut().filter(|p| !p.released) else {
             return;
         };
@@ -62,24 +63,29 @@ impl Brain {
     }
 
     /// Action has been down for 2 s. Without a Hold action the press still
-    /// waits for its release. Where the hold turns the baby monitor on or
-    /// off (ADR 0046), it does that instead of the Hold action.
+    /// waits for its release. While the baby monitor is on, a hold turns it
+    /// off whatever the Hold action is, so it can always be turned off where
+    /// it was turned on (ADR 0046).
     pub(super) async fn action_held(&mut self) {
-        let baby = self.hold_toggles_baby_monitor();
-        if !baby && self.settings.action(Gesture::Hold) == ButtonAction::Nothing {
+        let monitor_on = self.shared.baby_monitor.is_on();
+        let action = if monitor_on {
+            ButtonAction::BabyMonitor
+        } else {
+            self.gesture_action(Gesture::Hold)
+        };
+        if action == ButtonAction::Nothing {
             return;
         }
         if self.action_gesture.as_ref().is_some_and(|p| !p.released) {
             self.action_gesture = None;
-            if !baby {
-                return self.run_gesture(Gesture::Hold).await;
-            }
-            if !self.action_free() {
-                tracing::info!("Action Hold: the satellite got busy first");
-                return;
-            }
-            self.toggle_baby_monitor();
+            self.run_action(Gesture::Hold, action).await;
         }
+    }
+
+    /// What `gesture` does here: the owner's choice, or its default, which
+    /// for Hold depends on the mode and the group (ADR 0046).
+    pub(super) fn gesture_action(&self, gesture: Gesture) -> ButtonAction {
+        self.settings.action(gesture, self.in_group())
     }
 
     /// When a released press stops waiting for a second one.
@@ -130,11 +136,15 @@ impl Brain {
     }
 
     async fn run_gesture(&mut self, gesture: Gesture) {
+        let action = self.gesture_action(gesture);
+        self.run_action(gesture, action).await;
+    }
+
+    async fn run_action(&mut self, gesture: Gesture, action: ButtonAction) {
         if !self.action_free() {
             tracing::info!("Action {}: the satellite got busy first", gesture.name());
             return;
         }
-        let action = self.settings.action(gesture);
         tracing::info!("Action {}: {}", gesture.name(), action.label());
         match action {
             ButtonAction::Nothing => {}
@@ -146,7 +156,29 @@ impl Brain {
             ButtonAction::Mute => self.action_mute().await,
             ButtonAction::SwitchMode => self.action_switch_mode().await,
             ButtonAction::Prompt => self.action_prompt(gesture).await,
+            ButtonAction::BabyMonitor => self.action_baby_monitor(),
         }
+    }
+
+    /// Hold only (ADR 0046): turns the baby monitor on, or off while it is
+    /// on. Turning it on needs standalone mode, a satellite group and the
+    /// microphones on.
+    fn action_baby_monitor(&mut self) {
+        if !self.shared.baby_monitor.is_on() {
+            if self.mode() != Mode::Standalone {
+                return self.refuse("The baby monitor works in standalone mode only.");
+            }
+            if !self.in_group() {
+                return self.refuse(
+                    "Add this satellite to a satellite group first: \
+                     the baby monitor plays to another member.",
+                );
+            }
+            if self.muted() {
+                return self.refuse("The microphones are muted.");
+            }
+        }
+        self.toggle_baby_monitor();
     }
 
     /// An action that can't run: the ring flashes red, and the log says why,
@@ -284,7 +316,7 @@ impl Brain {
     pub(super) async fn send_gesture(&self, gesture: Gesture) {
         self.send(DeviceEvent::SelectState {
             object_id: gesture.object_id().into(),
-            state: self.settings.action(gesture).label().to_owned(),
+            state: self.gesture_action(gesture).label().to_owned(),
         })
         .await;
     }

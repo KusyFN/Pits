@@ -776,6 +776,98 @@ async fn in_a_group_a_tap_of_action_starts_its_request_at_the_release() {
     assert!(!d.brain.shared.baby_monitor.is_on());
 }
 
+/// Press, hold for 2 s, release.
+async fn hold(d: &mut Device) {
+    action(d, ButtonEvent::Press).await;
+    action(d, ButtonEvent::LongPress).await;
+    action(d, ButtonEvent::Release).await;
+    // Far enough apart not to count as a double press.
+    d.brain.last_press.clear();
+}
+
+/// Another Hold action replaces the baby monitor in a group, but while the
+/// monitor is on, a hold still turns it off and does nothing else (ADR 0046).
+#[tokio::test]
+async fn another_hold_action_runs_instead_and_a_hold_still_turns_the_monitor_off() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let monitor = d.brain.shared.baby_monitor.clone();
+    d.brain
+        .settings
+        .set_gesture(Gesture::Hold, ButtonAction::Mute, None);
+    hold(&mut d).await;
+    assert!(d.brain.sw_muted);
+    assert!(!monitor.is_on());
+    hold(&mut d).await;
+    assert!(!d.brain.sw_muted);
+    monitor.turn_on();
+    hold(&mut d).await;
+    assert!(!monitor.is_on());
+    assert!(!d.brain.sw_muted);
+}
+
+/// Turned on before a switch to Home Assistant mode, the baby monitor still
+/// turns off with a hold, and the press starts no request (ADR 0046).
+#[tokio::test]
+async fn a_hold_turns_the_baby_monitor_off_in_home_assistant_mode() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::Nothing);
+    let monitor = d.brain.shared.baby_monitor.clone();
+    monitor.turn_on();
+    hold(&mut d).await;
+    assert!(!monitor.is_on());
+    assert_eq!(d.brain.phase, Phase::Idle);
+    d.expect(&[event("action", "press"), event("action", "long_press")]);
+}
+
+/// Chosen outside a group, the Baby monitor hold refuses: the ring flashes
+/// red and the monitor stays off (ADR 0046).
+#[tokio::test]
+async fn the_baby_monitor_hold_outside_a_group_flashes_red() {
+    let mut d = with_gesture(Gesture::Hold, ButtonAction::BabyMonitor);
+    d.brain.settings.mode = Mode::Standalone;
+    hold(&mut d).await;
+    assert!(!d.brain.shared.baby_monitor.is_on());
+    assert!(flashed_red(&d));
+}
+
+/// With the microphones off, a hold doesn't turn the baby monitor on
+/// (ADR 0046).
+#[tokio::test]
+async fn a_hold_while_muted_doesnt_turn_the_baby_monitor_on() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    d.brain.sw_muted = true;
+    hold(&mut d).await;
+    assert!(!d.brain.shared.baby_monitor.is_on());
+    assert!(flashed_red(&d));
+}
+
+/// Home Assistant's Action hold shows the default in a group and offers Baby
+/// monitor; a press can't take it (ADR 0046).
+#[tokio::test]
+async fn home_assistant_offers_the_baby_monitor_for_the_hold_only() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let select = |object_id: &str, state: &str| HaCommand::Select {
+        object_id: object_id.into(),
+        state: state.into(),
+    };
+    let state = |object_id: &str, state: &str| DeviceEvent::SelectState {
+        object_id: object_id.into(),
+        state: state.into(),
+    };
+    d.ha(select("action_press", "Baby monitor")).await;
+    d.expect(&[state("action_press", "Start a request")]);
+    d.ha(select("action_hold", "Nothing")).await;
+    d.expect(&[state("action_hold", "Nothing")]);
+    d.ha(select("action_hold", "Baby monitor")).await;
+    d.expect(&[state("action_hold", "Baby monitor")]);
+    assert_eq!(
+        d.brain.gesture_action(Gesture::Hold),
+        ButtonAction::BabyMonitor
+    );
+}
+
 #[tokio::test]
 async fn in_home_assistant_mode_a_hold_of_action_only_tells_home_assistant() {
     let mut d = Device::new();
@@ -2343,7 +2435,7 @@ async fn home_assistant_sets_a_gesture_and_gets_a_refusal_sent_back() {
     d.ha(select("action_hold", "Switch mode")).await;
     d.expect(&[state("action_hold", "Switch mode")]);
     assert_eq!(
-        d.brain.settings.action(Gesture::Hold),
+        d.brain.gesture_action(Gesture::Hold),
         ButtonAction::SwitchMode
     );
 
@@ -2378,7 +2470,7 @@ async fn an_update_without_a_question_for_prompt_is_refused() {
         "Type the question that the button asks."
     );
     assert_eq!(
-        d.brain.settings.action(Gesture::Press),
+        d.brain.gesture_action(Gesture::Press),
         ButtonAction::Request
     );
 }

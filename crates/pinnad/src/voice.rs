@@ -546,6 +546,9 @@ pub struct Snapshot {
     pub recording: Option<RecordingSnapshot>,
     /// The baby monitor, both sides (ADR 0046).
     pub baby_monitor: crate::monitor::Snapshot,
+    /// The satellite is in a satellite group: an unset Action hold then turns
+    /// the baby monitor on and off in standalone mode (ADR 0046).
+    pub in_group: bool,
     /// Debugging (ADR 0036).
     pub debugging: Option<DebuggingSnapshot>,
     /// Nothing runs that a reconnect or an enrollment would cut off: see
@@ -597,6 +600,7 @@ impl Default for Snapshot {
             answered_by: String::new(),
             recording: None,
             baby_monitor: Default::default(),
+            in_group: false,
             debugging: None,
             quiet: true,
         }
@@ -1090,6 +1094,8 @@ impl Brain {
         // Home Assistant's "Bluetooth pairing" switch follows the window,
         // however it opened or closed.
         let mut sent_pairing = false;
+        // The Action hold's default follows the mode and the group (ADR 0046).
+        let mut sent_hold = self.gesture_action(Gesture::Hold);
         let mut updates = self.opts.updates.as_ref().map(|u| u.subscribe());
         let mut baby_monitor = self.shared.baby_monitor.watch();
         // What Home Assistant's *Baby monitor* sensor was last told here; a
@@ -1156,6 +1162,11 @@ impl Brain {
                 }
                 sent_media = media;
                 self.send_media_state().await;
+            }
+            let hold = self.gesture_action(Gesture::Hold);
+            if hold != sent_hold {
+                sent_hold = hold;
+                self.send_gesture(Gesture::Hold).await;
             }
             let pairing = self.bt_pairing_until.is_some();
             if pairing != sent_pairing {
@@ -1625,6 +1636,7 @@ impl Brain {
             answered_by: self.answered_by.clone(),
             recording: self.recording,
             baby_monitor: self.shared.baby_monitor.snapshot(),
+            in_group: self.in_group(),
             debugging: self.debugging,
             quiet: self.quiet(),
             airplay: self.airplay_report.borrow().clone(),
@@ -2993,23 +3005,14 @@ impl Brain {
         }
     }
 
-    /// Whether holding Action turns the baby monitor on or off here: in
-    /// standalone mode and in a group (ADR 0046), or while it is on, so it can
-    /// always be turned off where it was turned on. Otherwise, in Home
-    /// Assistant mode, the long press stays Home Assistant's alone.
-    fn hold_toggles_baby_monitor(&self) -> bool {
-        let in_group = self.local.group_record().is_some_and(|id| !id.is_empty());
-        (self.mode() == Mode::Standalone && in_group) || self.shared.baby_monitor.is_on()
+    /// This satellite is in a satellite group (ADR 0026).
+    fn in_group(&self) -> bool {
+        self.local.group_record().is_some_and(|id| !id.is_empty())
     }
 
-    /// The long press, bound in one place so a later setting can choose
-    /// what it does (ADR 0046). The microphones must be on to turn it on; it
-    /// turns off with them off.
+    /// Turn the baby monitor on or off with the tone for each (ADR 0046).
+    /// The Action hold's action decides whether it may.
     fn toggle_baby_monitor(&mut self) {
-        if !self.shared.baby_monitor.is_on() && self.muted() {
-            tracing::info!("Action button: the microphones are muted, the baby monitor stays off");
-            return self.error_feedback("The microphones are muted.");
-        }
         let monitor = &self.shared.baby_monitor;
         let pcm = if monitor.is_on() {
             monitor.turn_off();

@@ -212,9 +212,9 @@ Request:
 | `include_in_statistics` | optional `bool` | False stops the daily update check from naming the hardware. |
 | `wake_sound_tone` | optional [`WakeSoundTone`](#wakesoundtone) | The chime that `wake_sound` plays. `WAKE_SOUND_TONE_UNSPECIFIED` fails with `invalid_argument`. The satellite plays the chime once when it is quiet, so a change can be heard. |
 | `timer_alarm_sound` | optional [`TimerAlarmSound`](#timeralarmsound) | The sound of the timer alarm. `TIMER_ALARM_SOUND_UNSPECIFIED` fails with `invalid_argument`. The satellite plays the sound once when it is quiet. A ringing alarm takes it at its next round. |
-| `action_press` | [`ActionGesture`](#actiongesture) | Changes what a press of the Action button does. `BUTTON_ACTION_UNSPECIFIED`, `BUTTON_ACTION_SWITCH_MODE` and a prompt longer than 1,000 characters fail with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with `failed_precondition` when neither the request nor the gesture has a prompt. |
+| `action_press` | [`ActionGesture`](#actiongesture) | Changes what a press of the Action button does. `BUTTON_ACTION_UNSPECIFIED`, `BUTTON_ACTION_SWITCH_MODE`, `BUTTON_ACTION_BABY_MONITOR` and a prompt longer than 1,000 characters fail with `invalid_argument`. `BUTTON_ACTION_PROMPT` fails with `failed_precondition` when neither the request nor the gesture has a prompt. |
 | `action_double_press` | [`ActionGesture`](#actiongesture) | Changes what a double press of the Action button does, under the rules of `action_press`. With an action other than `BUTTON_ACTION_NOTHING`, a single press waits 0.4 seconds for a second one before it acts. |
-| `action_hold` | [`ActionGesture`](#actiongesture) | Changes what holding the Action button does, under the rules of `action_press`, but `BUTTON_ACTION_SWITCH_MODE` is allowed. With an action other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is released. |
+| `action_hold` | [`ActionGesture`](#actiongesture) | Changes what holding the Action button does, under the rules of `action_press`, but `BUTTON_ACTION_SWITCH_MODE` and `BUTTON_ACTION_BABY_MONITOR` are allowed. With an action other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is released. |
 | `baby_monitor_sensitivity` | optional [`BabyMonitorSensitivity`](#babymonitorsensitivity) | How loud a sound must be before the baby monitor sends it. `BABY_MONITOR_SENSITIVITY_UNSPECIFIED` fails with `invalid_argument`. |
 
 Returns one field, `status`: [`Status`](#status).
@@ -2768,7 +2768,7 @@ Runtime settings, persisted on the satellite and shared with Home Assistant.
 | `timer_alarm_sound` | [`TimerAlarmSound`](#timeralarmsound) | The sound of the timer alarm. It is `TIMER_ALARM_SOUND_BEEPS` until it is set. |
 | `action_press` | [`ActionGesture`](#actiongesture) | What a press of the Action button does when the ring shows nothing for it to act on. It is `BUTTON_ACTION_REQUEST` until it is set. |
 | `action_double_press` | [`ActionGesture`](#actiongesture) | What two presses of the Action button within 0.4 seconds do. It is `BUTTON_ACTION_NOTHING` until it is set. |
-| `action_hold` | [`ActionGesture`](#actiongesture) | What holding the Action button for 2 seconds does. It is `BUTTON_ACTION_NOTHING` until it is set. |
+| `action_hold` | [`ActionGesture`](#actiongesture) | What holding the Action button for 2 seconds does. Until it is set, it is `BUTTON_ACTION_BABY_MONITOR` on a satellite in standalone mode in a satellite group, and `BUTTON_ACTION_NOTHING` elsewhere. |
 | `baby_monitor_sensitivity` | [`BabyMonitorSensitivity`](#babymonitorsensitivity) | How loud a sound must be before the baby monitor sends it. It is `BABY_MONITOR_SENSITIVITY_MEDIUM` until it is set. |
 
 ### Slot
@@ -3151,6 +3151,7 @@ An action that a gesture of the Action button runs.
 | `BUTTON_ACTION_MUTE` | Turns the microphones off, or on again, like `SetMute`. While the hardware switch has them off, it can't turn them on, and the ring flashes red. |
 | `BUTTON_ACTION_SWITCH_MODE` | Switches between Home Assistant mode and standalone mode, then says the new mode. Only a hold can run it. It refuses, and the ring flashes red, while a timer is set, because the switch would delete it, and when standalone mode isn't set up. |
 | `BUTTON_ACTION_PROMPT` | Asks the gesture's `prompt` as a typed question: no microphone, and the reply is spoken. Standalone mode only: in Home Assistant mode it does nothing. |
+| `BUTTON_ACTION_BABY_MONITOR` | Turns the baby monitor on, or off while it is on. Only a hold can run it. Turning it on refuses, and the ring flashes red, in Home Assistant mode, outside a satellite group and while the microphones are off. While the baby monitor is on, a hold turns it off whatever the hold's action is. |
 
 ### CalendarAccountKind
 

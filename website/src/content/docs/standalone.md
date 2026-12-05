@@ -262,14 +262,16 @@ Select **Assistant**, then **Tools**.
   updates, keeping and removing
   [notes](/docs/people/#keep-notes-by-voice) (`save_note`, `forget_note`),
   reading [your calendars](/docs/calendars/) and adding events to them
-  (`calendar_events`, `add_event`, `remove_added_event`), and
+  (`calendar_events`, `add_event`, `remove_added_event`),
+  [setting reminders and alarms](/docs/reminders/) (`set_reminder`,
+  `list_reminders`, `cancel_reminder`), and
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
   (`send_message`), and playing another satellite's room as a
   [baby monitor](/docs/baby-monitor/) (`baby_monitor`). In a satellite group,
   the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can
   turn the microphones back on, with the **Microphone off** button. The tools
-  are grouped by topic, such as **Timers** and **Mode and updates**. Each
+  are grouped by topic, such as **Timers and reminders** and **Mode and updates**. Each
   group's row names the tools that are off, or says how many are on; select
   it to show their switches. Turn off a tool you don't want used. Two tools
   start off:
@@ -375,6 +377,10 @@ the brain, the agent sets the timer through Pinna's MCP server.
 
 Up to 10 timers run at once, each for up to 24 hours. They survive a restart of
 the satellite.
+
+For a time of day rather than a length of time, such as "remind me at six to
+call the plumber" or "wake me at seven", see
+[Set reminders and alarms](/docs/reminders/).
 
 ## When a request fails
 

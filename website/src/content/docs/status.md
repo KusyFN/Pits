@@ -68,6 +68,12 @@ These parts are covered by tests that run without hardware:
   notes on the People page were checked against a simulated satellite only.
   The brain in the tests is scripted, so how a real model saves and reads back
   notes isn't checked yet.
+- [Reminders and alarms](/docs/reminders/) pass tests without a device:
+  setting, listing and cancelling them by voice with the refusals, the
+  recording of their words, ringing, stopping, missing and saying missed
+  reminders later, the time zone and clock rules, and the dashboard's
+  reminders API. The brain in the tests is scripted, so how a real model sets
+  reminders isn't checked yet.
 - [Standalone mode](/docs/standalone/) runs a request against simulated
   services: a spoken or typed request goes through speech-to-text, the brain's
   tool loop or an agent, and text-to-speech that plays while it streams. The

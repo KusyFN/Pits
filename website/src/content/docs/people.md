@@ -285,7 +285,8 @@ Change the automations that compare the old name.
 1. Open **Voice & sound > People**, and select **Change** next to the person.
 2. To rename, edit the **Name** and select **Save**.
 3. To remove, select **Remove…**, then **Remove**. This deletes the person's
-   name, extra instructions, notes and voiceprint from the satellite. A
+   name, extra instructions, notes, reminders and voiceprint from the
+   satellite. A
    request that is running finishes with the profile it started with.
 
 When the last person is removed, the satellite unloads the speaker model.
@@ -325,8 +326,8 @@ On the satellite, in its own storage:
   only when they change: a note is saved, changed or removed, here or, for a
   shared note, on another satellite.
 
-A factory reset deletes all of it. Removing a person deletes their voiceprint
-and their notes.
+A factory reset deletes all of it. Removing a person deletes their voiceprint,
+their notes and their [reminders](/docs/reminders/).
 The satellite can't promise that flash storage overwrites the bytes.
 
 ## What's next

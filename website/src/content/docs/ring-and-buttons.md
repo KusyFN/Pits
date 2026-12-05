@@ -34,7 +34,7 @@ this table wins:
 | A white light that circles slowly, one turn every 3 seconds | The dashboard asks you to confirm a change at the device. Press the Action button to confirm; see [Confirm a change at the device](#confirm-a-change-at-the-device). It shows above every other state, the red of the muted microphones included, for up to 60 seconds |
 | A blue light that circles slowly, one turn every 3 seconds | The dashboard asks to [record what the satellite hears](/docs/troubleshooting/#record-what-the-satellite-hears). Press the Action button to start the recording, or to enroll a voice, only if you asked for it. It shows like the white light, for up to 60 seconds |
 | Solid red | The microphones are off |
-| Amber, pulsing twice a second | A timer has finished. Say the wake word or press the Action button to stop it |
+| Amber, pulsing twice a second | A timer has finished, or a [reminder or alarm](/docs/reminders/) rings. Say the wake word or press the Action button to stop it |
 | Blue, with a brighter part pointing at you | The device is listening to you. When it can't tell where you are, for example before you speak or in a noisy room, the whole ring slowly gets brighter and dimmer instead. You can turn the pointing off with the **Listening direction** switch, on the dashboard under **Voice & sound > Ring** or in Home Assistant |
 | A violet light that runs around the ring | Your request is being answered: by Home Assistant, or in standalone mode by your services |
 | Cyan, brighter as the voice gets louder | The device is speaking a reply or an announcement |
@@ -84,9 +84,13 @@ The ring can tell you that something happened. While a notification is
 waiting and the device is idle, the whole ring slowly gets brighter and dimmer
 in yellow.
 
-Notifications need Home Assistant, in either mode: the **Notification** switch
-in Home Assistant controls them. Turn it on from an
-automation, for example when the washing machine finishes. The notification
+Home Assistant's **Notification** switch controls them, in either mode. Turn
+it on from an automation, for example when the washing machine finishes. In
+standalone mode, a [missed reminder](/docs/reminders/#when-you-miss-one) also
+shows the notification, without Home Assistant. Press the Action button to
+hear the missed reminders; a second press clears Home Assistant's
+notification, if one is waiting. The rest of this section is about Home
+Assistant's notification. The notification
 stays until one of these clears it:
 
 - You press the Action button while the ring shows the notification. This
@@ -267,7 +271,7 @@ place of the **Microphone off** button. Pinna reads the switch's position; see
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | What you [chose for a hold](#choose-what-the-action-button-does). Until you choose, it turns the [baby monitor](/docs/baby-monitor/) on or off in standalone mode in a satellite group, and does nothing elsewhere. While the baby monitor is on, a hold turns it off whatever you chose, in either mode. Sends a `long_press` event to Home Assistant after 2 seconds |
+| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer, a reminder or an alarm rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, says the missed reminders, if there are any, and otherwise clears the notification. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | What you [chose for a hold](#choose-what-the-action-button-does). Until you choose, it turns the [baby monitor](/docs/baby-monitor/) on or off in standalone mode in a satellite group, and does nothing elsewhere. While the baby monitor is on, a hold turns it off whatever you chose, in either mode. Sends a `long_press` event to Home Assistant after 2 seconds |
 | Volume up | Raises the volume by 5. While calibration runs, raises the wake word sensitivity to catch the strongest near miss heard in the last 15 seconds instead | Keeps raising the volume |
 | Volume down | Lowers the volume by 5. While calibration runs, lowers the wake word sensitivity to ignore the last wake instead | Keeps lowering the volume |
 | Microphone off | Turns the microphones off or on. The Echo Dot (5th gen) has a switch instead of a press | Nothing |

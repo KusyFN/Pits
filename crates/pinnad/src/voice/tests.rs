@@ -25,6 +25,7 @@ impl Device {
             watch::channel(Snapshot::default()).0,
             mpsc::channel(64).0,
             Options {
+                reminders: None,
                 key_file: dir.path().join("key"),
                 settings_file: dir.path().join("settings.toml"),
                 wake_words: crate::wakewords::test_catalogue(),

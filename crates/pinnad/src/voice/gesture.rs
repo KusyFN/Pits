@@ -113,7 +113,9 @@ impl Brain {
             && self.ringing.is_none()
             && self.calibration.is_none()
             && self.phase == Phase::Idle
+            && self.reminders.speaking.is_none()
             && !self.announcing()
+            && !self.press_says_missed()
             && !self.press_clears_notification()
     }
 

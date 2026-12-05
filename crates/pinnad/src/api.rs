@@ -2185,6 +2185,7 @@ mod tests {
             status_tx,
             in_tx.clone(),
             Options {
+                reminders: None,
                 key_file: std::env::temp_dir().join("pinnad-api-test-key"),
                 wake_words: catalogue,
                 active_wake_words: vec!["alexa_v0.1".into()],

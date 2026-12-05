@@ -1460,6 +1460,7 @@ async fn main() -> Result<()> {
             sendspin: Some(sendspin),
             settings: initial,
             updates: Some(updater),
+            reminders: Some(reminders.clone()),
         },
         LocalOptions {
             live: assistant.live(),

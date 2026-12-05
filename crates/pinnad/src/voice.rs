@@ -6,6 +6,7 @@ mod gesture;
 mod local;
 pub(crate) mod messages;
 mod mode;
+mod reminders;
 #[cfg(test)]
 mod tests;
 mod timers;
@@ -637,6 +638,8 @@ enum PlaybackKind {
     Cue,
     /// A message from another member of the satellite group (ADR 0026).
     Message,
+    /// A reminder's words, or a missed reminder's (ADR 0047).
+    Reminder,
 }
 
 /// Two presses of the same button within this window form a double press.
@@ -681,6 +684,8 @@ pub struct Options {
     /// Update channels and installs (ADR 0022); `None` in tests that don't
     /// need them.
     pub updates: Option<Arc<crate::updates::Updater>>,
+    /// Reminders and alarms (ADR 0047); `None` in tests that don't need them.
+    pub reminders: Option<Arc<crate::reminders::Reminders>>,
 }
 
 /// A wake word heard while the satellite group's others may claim it, held
@@ -780,7 +785,7 @@ pub struct Brain {
 
     timers: HashMap<String, Timer>,
     timer_store: timers::TimerStore,
-    ringing: Option<(String, Instant)>,
+    ringing: Option<reminders::Ringing>,
 
     playback: Option<(u64, PlaybackKind, tokio::task::JoinHandle<()>)>,
     next_token: u64,
@@ -873,6 +878,8 @@ pub struct Brain {
     /// Media player announcements that arrived while a request ran. They
     /// play, in turn, once it ends.
     held_announcements: Vec<String>,
+    /// Reminders and alarms: waiting, said, and the one ringing (ADR 0047).
+    reminders: reminders::State,
 }
 
 /// Held announcements kept at most. Another one drops the oldest.
@@ -1040,6 +1047,7 @@ impl Brain {
             encrypted: opts.encrypted,
             messages: messages::Messages::default(),
             held_announcements: Vec::new(),
+            reminders: reminders::State::default(),
             opts,
         }
     }
@@ -1223,6 +1231,7 @@ impl Brain {
                         .wakes
                         .get_or_create(&crate::metrics::Word { word: id.clone() })
                         .inc();
+                    self.wake_stops_missed();
                     if self.ringing.is_none() && self.calibration.is_none() {
                         self.request_wake(id, phrase, score, level).await;
                     } else {
@@ -1247,8 +1256,7 @@ impl Brain {
                             // alarm's claim keeps a farther member from answering it.
                             self.send_claim(&id, level, score, false);
                             tracing::info!("timer alarm dismissed by wake word");
-                            self.ringing = None;
-                            self.stop_playback();
+                            self.end_ring(reminders::Ending::Heard);
                         } else if let Some(c) = &mut self.calibration {
                             // Calibration acknowledges the wake itself: no request. Its
                             // claim gets no busy bonus: anyone can start a calibration, so
@@ -1439,8 +1447,7 @@ impl Brain {
             }
             ApiCommand::StopConversation(reply) => {
                 if self.ringing.is_some() {
-                    self.ringing = None;
-                    self.stop_playback();
+                    self.end_ring(reminders::Ending::Heard);
                 } else if self.phase != Phase::Idle {
                     self.abort_run(true).await;
                 }
@@ -1449,8 +1456,7 @@ impl Brain {
             ApiCommand::CancelForGroup(reply) => {
                 if self.ringing.is_some() {
                     tracing::info!("timer alarm dismissed by the satellite group");
-                    self.ringing = None;
-                    self.stop_playback();
+                    self.end_ring(reminders::Ending::Heard);
                 } else if self.phase != Phase::Idle {
                     tracing::info!("run cancelled by the satellite group");
                     self.abort_run(true).await;
@@ -2113,6 +2119,7 @@ impl Brain {
             || self.recording.is_some()
             || !self.timers.is_empty()
             || self.baby_monitor_busy()
+            || self.reminders_hold_update()
             || self
                 .update_restart_tried
                 .is_some_and(|t| now - t < UPDATE_RESTART_RETRY)
@@ -2870,7 +2877,12 @@ impl Brain {
         if self.phase != Phase::Idle {
             self.abort_run(true).await;
         }
-        self.ringing = Some((id, Instant::now()));
+        self.reminders_yield_to_timer();
+        self.ringing = Some(reminders::Ringing {
+            id,
+            since: Instant::now(),
+            what: reminders::Ring::Timer,
+        });
         self.play_pcm(
             tone::timer_alarm(self.settings.timer_alarm_sound().sound()),
             PlaybackKind::Alarm,
@@ -3023,8 +3035,7 @@ impl Brain {
                     );
                 } else if self.ringing.is_some() {
                     tracing::info!("timer alarm dismissed");
-                    self.ringing = None;
-                    self.stop_playback();
+                    self.end_ring(reminders::Ending::Heard);
                 } else if self.calibration.is_some() {
                     self.end_calibration().await;
                 } else if self.phase != Phase::Idle {
@@ -3034,11 +3045,17 @@ impl Brain {
                     }
                     crate::timeline::event(crate::timeline::EventKind::Interrupted, "Action");
                     self.abort_run(true).await;
+                } else if self.reminders.speaking.is_some() {
+                    self.reminder_said_by_action();
                 } else if self.announcing() {
                     // The ring shows it speaking: stop it, as for a reply.
                     tracing::info!("announcement stopped by button");
                     self.message_stopped("the Action button");
                     self.stop_playback();
+                } else if self.press_says_missed() {
+                    // The missed reminders are said first; a second press clears
+                    // the notification.
+                    self.queue_missed_for_action();
                 } else if self.press_clears_notification() {
                     self.clear_notification().await;
                 } else {
@@ -3753,8 +3770,7 @@ impl Brain {
     /// "Cancel request": dismiss an alarm, abort a run, or stop what is playing.
     async fn cancel(&mut self) {
         if self.ringing.is_some() {
-            self.ringing = None;
-            self.stop_playback();
+            self.end_ring(reminders::Ending::Heard);
         } else if self.phase != Phase::Idle {
             self.abort_run(true).await;
         } else {
@@ -4389,6 +4405,9 @@ impl Brain {
             if kind == PlaybackKind::Message {
                 self.message_cut();
             }
+            if matches!(kind, PlaybackKind::Alarm | PlaybackKind::Reminder) {
+                self.reminder_cut();
+            }
             if let Some(s) = &self.speaker {
                 s.stop();
             }
@@ -4500,17 +4519,22 @@ impl Brain {
                 }
             }
             PlaybackKind::Alarm => {
-                if let Some((_, since)) = &self.ringing {
-                    if since.elapsed() < RING_TIMEOUT && ok {
+                if !self.reminder_tone_done() {
+                    let again = self
+                        .ringing
+                        .as_ref()
+                        .is_some_and(|r| r.since.elapsed() < RING_TIMEOUT);
+                    if again && ok {
                         self.play_pcm(
                             tone::timer_alarm(self.settings.timer_alarm_sound().sound()),
                             PlaybackKind::Alarm,
                         );
                     } else {
-                        self.ringing = None;
+                        self.end_ring(reminders::Ending::Ended);
                     }
                 }
             }
+            PlaybackKind::Reminder => self.reminder_words_done(ok, Instant::now()),
             PlaybackKind::MediaAnnounce => self.update_media_state(),
             PlaybackKind::Reply => self.reply_done(ok).await,
             PlaybackKind::Message => self.message_done(ok, Instant::now()),
@@ -4555,6 +4579,7 @@ impl Brain {
         self.tick_local(now).await;
         self.tick_timers(now, SystemTime::now(), crate::clock::synced)
             .await;
+        self.tend_reminders(now, jiff::Timestamp::now());
         if self.calibration.as_ref().is_some_and(|c| c.expired(now)) {
             self.end_calibration().await;
         }
@@ -4775,7 +4800,7 @@ impl Brain {
             .map(|t| t.remaining(now) as f32 / t.total as f32)
             .reduce(f32::min);
         let (effect, brightness) = (self.light_effect, self.settings.led_brightness);
-        let notification = self.settings.notification;
+        let notification = self.settings.notification || self.reminders_missed_showing();
         let setup = self.hotspot;
         // The baby monitor (ADR 0046): leds.rs shows it where the idle ring is.
         let baby = self.shared.baby_monitor.snapshot();
@@ -4950,6 +4975,7 @@ mod checked_media_tests {
             watch::channel(Snapshot::default()).0,
             mpsc::channel(8).0,
             Options {
+                reminders: None,
                 key_file: dir.join("key"),
                 settings_file: dir.join("settings.toml"),
                 wake_words: crate::wakewords::test_catalogue(),

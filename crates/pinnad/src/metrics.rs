@@ -91,6 +91,11 @@ struct NoteRefusal {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct ReminderOutcome {
+    outcome: &'static str,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 struct Failure {
     slot: &'static str,
     reason: &'static str,
@@ -150,6 +155,7 @@ pub struct Counters {
     refused_notes: Family<NoteRefusal, Counter>,
     refused_calendar: Family<NoteRefusal, Counter>,
     refused_reminders: Family<NoteRefusal, Counter>,
+    reminders: Family<ReminderOutcome, Counter>,
 }
 
 /// Who asked for a tool call.
@@ -247,6 +253,14 @@ impl Counters {
             .inc();
     }
 
+    /// A reminder or alarm's time came due, by what became of it (ADR 0047):
+    /// `heard`, `missed`, `spoken_late` or `expired`. Never its words.
+    pub fn reminder(&self, outcome: &'static str) {
+        self.reminders
+            .get_or_create(&ReminderOutcome { outcome })
+            .inc();
+    }
+
     /// The capture loop's running total of microphone frames a standalone
     /// request did not take in time. There is one capture loop, so the
     /// counter itself holds the total already counted.
@@ -282,6 +296,7 @@ impl Default for Counters {
             refused_notes: Family::default(),
             refused_calendar: Family::default(),
             refused_reminders: Family::default(),
+            reminders: Family::default(),
         }
     }
 }
@@ -569,6 +584,12 @@ pub fn registry(
         "Reminders the brain's tools refused, by reason: no_time_zone, order, bad_time, too_long, \
          words, not_recorded, unknown_reminder or full",
         counters.refused_reminders.clone(),
+    );
+    r.register(
+        "pinna_reminders",
+        "Reminder and alarm times that came due, by outcome: heard, missed, spoken_late or \
+         expired",
+        counters.reminders.clone(),
     );
     r.register_collector(Box::new(Status {
         info,

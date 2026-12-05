@@ -501,6 +501,7 @@ mod brain_tests {
             watch::channel(Snapshot::default()).0,
             mpsc::channel(64).0,
             Options {
+                reminders: None,
                 key_file: dir.join("key"),
                 settings_file: dir.join("settings.toml"),
                 wake_words: wakewords::test_catalogue(),
@@ -582,7 +583,7 @@ mod brain_tests {
             )
             .await;
 
-        assert_eq!(brain.ringing.as_ref().map(|(id, _)| id), Some(&id));
+        assert_eq!(brain.ringing.as_ref().map(|r| &r.id), Some(&id));
         assert!(brain.timers.is_empty());
         assert_eq!(
             events.try_recv().unwrap(),

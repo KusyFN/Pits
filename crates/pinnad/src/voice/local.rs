@@ -168,6 +168,8 @@ pub(super) struct LocalRun {
     done: bool,
     spoke: bool,
     player_done: bool,
+    /// The person the request ran as (ADR 0038), once its profile is decided.
+    person: Option<String>,
 }
 
 impl LocalRun {
@@ -296,6 +298,7 @@ impl Brain {
             done: false,
             spoke: false,
             player_done: false,
+            person: None,
         });
         match &phrase {
             Some(phrase) => tracing::info!(
@@ -356,6 +359,9 @@ impl Brain {
         if !self.local.run.as_ref().is_some_and(|r| r.id == run) {
             tracing::debug!("dropped the profile of standalone run {}", run.0);
             return;
+        }
+        if let Some(current) = self.local.run.as_mut() {
+            current.person.clone_from(&person);
         }
         if reset {
             self.local.forget_conversation();
@@ -595,6 +601,11 @@ impl Brain {
         if run.spoke {
             self.local.last_error = None;
         }
+        // A spoken request's person hears the missed reminders that are theirs
+        // (ADR 0047); a typed question is nobody's voice.
+        if !matches!(run.kind, RunKind::Typed(_)) {
+            self.queue_missed_after_run(run.person.as_deref());
+        }
         self.apply_deferred_mute().await;
         if self.follows_up(&run) {
             self.start_local_run(RunKind::FollowUp, None).await;
@@ -611,6 +622,8 @@ impl Brain {
             && self.local.live.borrow().follow_ups
             && !self.muted()
             && self.ringing.is_none()
+            // A reminder that came due waits for the reply to end (ADR 0047).
+            && !self.reminders.waiting()
             && self.mode() == Mode::Standalone
             && self.assist_ready()
             // The reply confirmed a switch away from this mode.
@@ -884,7 +897,7 @@ async fn reply_in_turn(
 }
 
 /// Queue one reply item on the voice lane; resolves at its first decoded audio.
-fn open_reply_item(
+pub(super) fn open_reply_item(
     speaker: &Speaker,
     audio: SpeechAudio,
 ) -> BoxFuture<'_, pinna_audio::Result<VoicePlayback>> {
@@ -1110,6 +1123,7 @@ mod tests {
                 watch::channel(Snapshot::default()).0,
                 self_tx,
                 Options {
+                    reminders: None,
                     key_file: dir.path().join("key"),
                     settings_file: dir.path().join("settings.toml"),
                     wake_words: crate::wakewords::test_catalogue(),
@@ -1312,6 +1326,7 @@ mod tests {
             done: false,
             spoke: false,
             player_done: false,
+            person: None,
         });
         device.brain.phase = Phase::Thinking(now);
         dropped
@@ -1694,7 +1709,10 @@ mod tests {
         assert_eq!(device.overlay(), Some(LedEffect::Error));
 
         let mut device = TestDevice::ready();
-        device.brain.ringing = Some(("tea".into(), Instant::now()));
+        device.brain.ringing = Some(crate::voice::reminders::Ringing::timer(
+            "tea",
+            Instant::now(),
+        ));
         device.brain.start_local_run(RunKind::Request, None).await;
         assert_eq!(device.brain.phase, Phase::Idle);
         assert_eq!(device.spawner.count(), 0);
@@ -2467,7 +2485,12 @@ mod tests {
             let run = replying(&mut device).await;
             match case {
                 "muted" => device.brain.hw_muted = true,
-                "ringing" => device.brain.ringing = Some(("tea".into(), Instant::now())),
+                "ringing" => {
+                    device.brain.ringing = Some(crate::voice::reminders::Ringing::timer(
+                        "tea",
+                        Instant::now(),
+                    ))
+                }
                 "off" => device.set_live(AssistLive {
                     ready: true,
                     slots: Slots::all(true),
@@ -2871,7 +2894,10 @@ mod tests {
         );
         device.api(ApiCommand::StopConversation).await.unwrap();
 
-        device.brain.ringing = Some(("tea".into(), Instant::now()));
+        device.brain.ringing = Some(crate::voice::reminders::Ringing::timer(
+            "tea",
+            Instant::now(),
+        ));
         assert_eq!(
             device.speak("Hello.").await.await.unwrap(),
             Err("A timer alarm is ringing. Try again once it is dismissed.".into())
@@ -2934,7 +2960,10 @@ mod tests {
         assert_eq!(device.spawner.count(), 0);
         speaker_idle(&speaker).await;
 
-        device.brain.ringing = Some(("tea".into(), Instant::now()));
+        device.brain.ringing = Some(crate::voice::reminders::Ringing::timer(
+            "tea",
+            Instant::now(),
+        ));
         device.api(ApiCommand::CancelForGroup).await.unwrap();
         assert!(device.brain.ringing.is_none());
     }
@@ -3365,5 +3394,86 @@ mod tests {
                 .as_deref(),
             Some("brain via hermes: request timed out")
         );
+    }
+
+    /// Reminders (ADR 0047): a spoken request's person hears the missed
+    /// reminders that are theirs once it ends, and a follow-up window waits
+    /// for a reminder that came due.
+    #[tokio::test]
+    async fn a_missed_reminder_is_queued_for_its_person_and_a_reminder_closes_the_follow_up() {
+        use crate::people::{Paths, People, PersonEdit};
+        use crate::reminders::{NewReminder, Reminders, Repeat};
+        use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+
+        let mut device = TestDevice::ready();
+        let dir = tempfile::tempdir().unwrap();
+        let people = People::open(
+            &Paths::beside(&dir.path().join("settings.toml")),
+            std::path::PathBuf::new(),
+        );
+        let anna = people
+            .set_person(PersonEdit {
+                id: None,
+                revision: 0,
+                name: "Anna".into(),
+                instructions: String::new(),
+            })
+            .unwrap()
+            .id;
+        let store = Arc::new(Reminders::open(
+            &dir.path().join("reminders.toml"),
+            &dir.path().join("reminders"),
+            people,
+        ));
+        device.brain.opts.reminders = Some(store.clone());
+        // Due in an hour, and missed: the watch starts ten minutes after it.
+        let due = Timestamp::now() + SignedDuration::from_secs(3600);
+        let civil = due.to_zoned(TimeZone::UTC).datetime();
+        let at = civil.date().at(civil.hour(), civil.minute(), 0, 0);
+        let id = store
+            .add(
+                NewReminder {
+                    list: anna.clone(),
+                    at,
+                    repeat: Repeat::Once,
+                    text: Some("call the plumber".into()),
+                    audio: Some(vec![1, 2, 3]),
+                    source: crate::people::notes::Source::Voice,
+                },
+                &Timestamp::now().to_zoned(TimeZone::UTC),
+            )
+            .unwrap()
+            .id;
+        let later =
+            at.to_zoned(TimeZone::UTC).unwrap().timestamp() + SignedDuration::from_secs(600);
+        store.tend(later, &TimeZone::UTC, later);
+        assert!(store.get(&id).unwrap().missed_unix_ms.is_some());
+
+        // Someone else's request ends: nothing of Anna's is queued.
+        insert_local_run(&mut device);
+        device
+            .brain
+            .run_profile(RunId(1), Some("ben".into()), false, "Ben".into())
+            .await;
+        device.brain.finish_local().await;
+        assert!(device.brain.reminders.to_speak.is_empty());
+
+        // Anna's request ends: her missed reminder waits to be said.
+        insert_local_run(&mut device);
+        device
+            .brain
+            .run_profile(RunId(1), Some(anna.clone()), false, "Anna".into())
+            .await;
+        device.brain.finish_local().await;
+        assert_eq!(device.brain.reminders.to_speak, VecDeque::from([id]));
+
+        // A reply that ends a request with a reminder waiting opens no
+        // follow-up window.
+        insert_local_run(&mut device);
+        device.brain.local.run.as_mut().unwrap().spoke = true;
+        let run = device.brain.local.run.take().unwrap();
+        assert!(device.brain.follows_up(&run), "a spoken request follows up");
+        device.brain.reminders.queue.push_back("r9".into());
+        assert!(!device.brain.follows_up(&run));
     }
 }

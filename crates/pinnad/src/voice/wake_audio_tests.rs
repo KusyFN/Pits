@@ -44,6 +44,7 @@ impl Device {
                 airplay: false,
                 bluetooth: false,
                 sendspin: None,
+                reminders: None,
                 settings: Settings::default(),
             },
         );

@@ -548,6 +548,7 @@ mod tests {
                 watch::channel(Snapshot::default()).0,
                 self_tx,
                 Options {
+                    reminders: None,
                     key_file: dir.path().join("key"),
                     settings_file: dir.path().join("settings.toml"),
                     wake_words: crate::wakewords::test_catalogue(),
@@ -840,7 +841,10 @@ mod tests {
     #[tokio::test]
     async fn an_alarm_holds_it_and_cuts_one_that_plays() {
         let mut d = Device::new();
-        d.brain.ringing = Some(("tea".into(), Instant::now()));
+        d.brain.ringing = Some(crate::voice::reminders::Ringing::timer(
+            "tea",
+            Instant::now(),
+        ));
         assert_eq!(d.deliver("Kitchen", "dinner is ready.").await, Taken::Held);
         d.brain.ringing = None;
         d.brain.tend_messages(Instant::now());

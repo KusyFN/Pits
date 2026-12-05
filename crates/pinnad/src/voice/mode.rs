@@ -30,9 +30,9 @@ impl Brain {
         if self.phase != Phase::Idle {
             self.interrupt().await;
         }
-        if self.ringing.take().is_some() {
-            self.stop_playback();
-        }
+        // A ringing alarm is stopped by the switch: heard, as a button would
+        // stop it (ADR 0047).
+        self.end_ring(super::reminders::Ending::Heard);
         self.timers.clear();
         self.timer_store
             .clear(Instant::now(), SystemTime::now(), crate::clock::synced());
@@ -181,6 +181,7 @@ mod tests {
                 watch::channel(Snapshot::default()).0,
                 mpsc::channel(64).0,
                 Options {
+                    reminders: None,
                     key_file: dir.path().join("key"),
                     settings_file: dir.path().join("settings.toml"),
                     wake_words: crate::wakewords::test_catalogue(),

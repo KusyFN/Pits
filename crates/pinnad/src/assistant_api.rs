@@ -1085,6 +1085,7 @@ mod tests {
                 status_tx,
                 inputs.clone(),
                 Options {
+                    reminders: None,
                     key_file: dir.path().join("key"),
                     settings_file,
                     wake_words: crate::wakewords::test_catalogue(),

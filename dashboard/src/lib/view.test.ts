@@ -903,7 +903,7 @@ test("Switch mode is offered on Hold only", async () => {
     buttonActionOptions(gesture, true, "nothing").map((o) => o.id);
   assert.deepEqual(ids("press"), ["nothing", "request", "playPause", "mute", "prompt"]);
   assert.deepEqual(ids("doublePress"), ["nothing", "request", "playPause", "mute", "prompt"]);
-  assert.deepEqual(ids("hold"), ["nothing", "request", "playPause", "mute", "switchMode", "prompt"]);
+  assert.deepEqual(ids("hold"), ["nothing", "request", "playPause", "mute", "switchMode", "prompt", "babyMonitor"]);
   assert.equal(buttonActionOptions("hold", true, "nothing").find((o) => o.id === "switchMode")?.label, "Switch mode");
 });
 
@@ -915,6 +915,17 @@ test("Ask a question is offered in standalone mode, or while it is the current c
   assert.equal(has(false, "request"), false);
   assert.equal(has(false, "prompt"), true);
   assert.equal(buttonActionOptions("press", false, "prompt").at(-1)?.label, "Ask a question");
+});
+
+test("Baby monitor is offered on Hold in standalone mode, or while it is the current choice", async () => {
+  const { buttonActionOptions, buttonActionName, BUTTON_ACTION } = await import("./view.ts");
+  const has = (standalone: boolean, current: "nothing" | "babyMonitor") =>
+    buttonActionOptions("hold", standalone, current).some((o) => o.id === "babyMonitor");
+  assert.equal(has(true, "nothing"), true);
+  assert.equal(has(false, "nothing"), false);
+  assert.equal(has(false, "babyMonitor"), true);
+  assert.equal(buttonActionOptions("hold", true, "nothing").at(-1)?.label, "Baby monitor");
+  assert.equal(buttonActionName(BUTTON_ACTION.babyMonitor, "hold"), "babyMonitor");
 });
 
 test("the Action button's hints say what the timing does", async () => {
@@ -936,6 +947,10 @@ test("the Action button's hints say what the timing does", async () => {
   assert.equal(
     buttonActionHint("press", "prompt", false),
     "What a press does when the ring shows nothing for it to stop, clear or confirm. Asks a question only in standalone mode.",
+  );
+  assert.equal(
+    buttonActionHint("hold", "babyMonitor", true),
+    "Holding the button for 2 seconds. A single press now acts when you let go. Turns the baby monitor on and off. It turns on only in standalone mode, in a satellite group, with the microphones on.",
   );
 });
 

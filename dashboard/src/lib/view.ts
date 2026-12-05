@@ -780,7 +780,7 @@ export function alarmSoundName(value: number | undefined): AlarmSoundName {
 export type ActionGestureName = "press" | "doublePress" | "hold";
 
 /** pinna.v1.ButtonAction values, by the names the Action button's selects use. */
-export const BUTTON_ACTION = { nothing: 1, request: 2, playPause: 3, mute: 4, switchMode: 5, prompt: 6 } as const;
+export const BUTTON_ACTION = { nothing: 1, request: 2, playPause: 3, mute: 4, switchMode: 5, prompt: 6, babyMonitor: 7 } as const;
 export type ButtonActionName = keyof typeof BUTTON_ACTION;
 
 const BUTTON_ACTION_LABEL: Record<ButtonActionName, string> = {
@@ -790,6 +790,7 @@ const BUTTON_ACTION_LABEL: Record<ButtonActionName, string> = {
   mute: "Mute microphones",
   switchMode: "Switch mode",
   prompt: "Ask a question",
+  babyMonitor: "Baby monitor",
 };
 
 const BUTTON_ACTION_DEFAULT: Record<ActionGestureName, ButtonActionName> = {
@@ -803,15 +804,15 @@ export function buttonActionName(value: number | undefined, gesture: ActionGestu
   return (Object.keys(BUTTON_ACTION) as ButtonActionName[]).find((k) => BUTTON_ACTION[k] === value) ?? BUTTON_ACTION_DEFAULT[gesture];
 }
 
-/** The choices for a gesture. Switch mode is offered on Hold only. Ask a question is offered in standalone mode, or while it is the current choice. */
+/** The choices for a gesture. Switch mode and Baby monitor are offered on Hold only. Ask a question and Baby monitor are offered in standalone mode, or while they are the current choice. */
 export function buttonActionOptions(
   gesture: ActionGestureName,
   standalone: boolean,
   current: ButtonActionName,
 ): { id: string; label: string }[] {
   return (Object.keys(BUTTON_ACTION) as ButtonActionName[])
-    .filter((k) => k !== "switchMode" || gesture === "hold")
-    .filter((k) => k !== "prompt" || standalone || current === "prompt")
+    .filter((k) => (k !== "switchMode" && k !== "babyMonitor") || gesture === "hold")
+    .filter((k) => (k !== "prompt" && k !== "babyMonitor") || standalone || current === k)
     .map((k) => ({ id: k, label: BUTTON_ACTION_LABEL[k] }));
 }
 
@@ -837,7 +838,9 @@ export function buttonActionHint(gesture: ActionGestureName, action: ButtonActio
       ? "Asks a question only in standalone mode."
       : action === "switchMode"
         ? "Switches between Home Assistant and standalone mode and says the new mode. It doesn't switch while a timer is set, or before standalone mode is set up."
-        : "";
+        : action === "babyMonitor"
+          ? "Turns the baby monitor on and off. It turns on only in standalone mode, in a satellite group, with the microphones on."
+          : "";
   return [gestureText, cost, note].filter(Boolean).join(" ");
 }
 

@@ -1966,7 +1966,7 @@ mod tests {
 
     // -- two-lane mixing ---------------------------------------------------
 
-    use crate::live::LiveCmd;
+    use crate::live::{LiveBuffer, LiveCmd};
     use crate::media::{Item, MediaPhase};
     use std::sync::mpsc::{SyncSender, sync_channel};
 
@@ -2210,7 +2210,7 @@ mod tests {
     fn live_feeder(duck_db: f32, level: i16) -> Feeder {
         let mut f = Feeder::new(duck_db);
         f.gain = 1.0;
-        f.live.apply(LiveCmd::Open);
+        f.live.apply(LiveCmd::Open(LiveBuffer::ROOM));
         feed_live(&mut f, level, 500);
         f
     }
@@ -2281,7 +2281,7 @@ mod tests {
         // Media at 10000 for 1.4 s. A room of silence sounding under it still
         // ducks it: the lane is playing, not its level.
         let (mut f, _tx) = media_feeder(-20.0, 10000, 70);
-        f.live.apply(LiveCmd::Open);
+        f.live.apply(LiveCmd::Open(LiveBuffer::ROOM));
         let l = feed_live(&mut f, 0, 500);
         assert!(
             (f64::from(l[ms(450)]) - 1000.0).abs() < 150.0,

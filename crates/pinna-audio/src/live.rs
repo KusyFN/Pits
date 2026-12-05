@@ -4,8 +4,8 @@
 //! The listener sends 16 kHz mono chunks of about 100 ms. The lane duplicates
 //! them to stereo, resamples them to the speaker's rate on the sender's clock
 //! (see [`crate::rate`]) and queues them in 20 ms chunks. It sounds once
-//! [`LIVE_TARGET_CHUNKS`] are queued, fades out when it runs dry and buffers
-//! again. It stays open between bursts, so the speaker session stays open,
+//! its [`LiveBuffer`]'s target is queued, fades out when it runs dry and
+//! buffers again. It stays open between bursts, so the speaker session stays open,
 //! and it never holds the voice queue. The speaker's feeder mixes it, and the
 //! actor drives it through [`LiveHandle`].
 
@@ -26,9 +26,34 @@ const LIVE_TARGET_CHUNKS: usize = 10;
 /// Placeholder: measured on Wi-Fi before release (ADR 0046).
 const LIVE_MAX_CHUNKS: usize = 18;
 
+/// How much audio the lane queues before it sounds, and how much it keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveBuffer {
+    /// Chunks queued before the lane sounds, and again after it runs dry.
+    pub target_chunks: usize,
+    /// Beyond this many chunks the oldest audio is dropped back to
+    /// `target_chunks`, so a sender that runs ahead can't grow the delay.
+    pub max_chunks: usize,
+}
+
+impl LiveBuffer {
+    /// A room the baby monitor plays (ADR 0046). Placeholder: measured on
+    /// Wi-Fi before release.
+    pub const ROOM: LiveBuffer = LiveBuffer {
+        target_chunks: LIVE_TARGET_CHUNKS,
+        max_chunks: LIVE_MAX_CHUNKS,
+    };
+    /// A call between members: delay matters most in a call, so the buffer is
+    /// shorter. Placeholders: measured on Wi-Fi before release (ADR 0037).
+    pub const CALL: LiveBuffer = LiveBuffer {
+        target_chunks: 3,
+        max_chunks: 10,
+    };
+}
+
 /// What the actor does to the live lane, sent by a [`LiveHandle`].
 pub(crate) enum LiveCmd {
-    Open,
+    Open(LiveBuffer),
     /// 16 kHz mono samples of the room, any length.
     Push(Vec<i16>),
     Reset,
@@ -45,6 +70,8 @@ pub(crate) struct LiveLane {
     read: usize,
     /// The queue has reached its target and has not run dry since.
     playing: bool,
+    /// The buffer of the last open.
+    buffer: LiveBuffer,
     /// Ramps up when the lane starts, down when it runs dry or is reset, so
     /// it never clicks.
     fade: Ramp,
@@ -65,10 +92,11 @@ impl LiveLane {
             chunks: VecDeque::new(),
             read: 0,
             playing: false,
+            buffer: LiveBuffer::ROOM,
             fade: Ramp::new(0.0, FADE),
             gain: 1.0,
             resampler: VarResampler::new(LIVE_RATE, OUT_RATE),
-            rate: RateControl::new(LIVE_TARGET_CHUNKS * CHUNK_FRAMES),
+            rate: RateControl::new(LiveBuffer::ROOM.target_chunks * CHUNK_FRAMES),
             out: Vec::with_capacity(CHUNK_FRAMES * 2),
             last: (0.0, 0.0),
         }
@@ -76,7 +104,10 @@ impl LiveLane {
 
     pub(crate) fn apply(&mut self, cmd: LiveCmd) {
         match cmd {
-            LiveCmd::Open => self.open = true,
+            LiveCmd::Open(buffer) => {
+                self.open = true;
+                self.set_buffer(buffer);
+            }
             LiveCmd::Push(samples) => self.push(&samples),
             LiveCmd::Reset => self.reset(),
             LiveCmd::Close => {
@@ -85,6 +116,18 @@ impl LiveLane {
             }
             LiveCmd::Gain(gain) => self.gain = gain,
         }
+    }
+
+    /// The rate control holds the buffer's target depth, so it is rebuilt for a
+    /// new one. Its integral is what the sender's clock is off by, which the
+    /// buffer doesn't change, so it is kept.
+    fn set_buffer(&mut self, buffer: LiveBuffer) {
+        if buffer.target_chunks != self.buffer.target_chunks {
+            let integral = self.rate.integral;
+            self.rate = RateControl::new(buffer.target_chunks * CHUNK_FRAMES);
+            self.rate.integral = integral;
+        }
+        self.buffer = buffer;
     }
 
     /// Whether the speaker session must stay open for this lane.
@@ -104,8 +147,8 @@ impl LiveLane {
             self.chunks
                 .push_back(std::mem::replace(&mut self.out, rest));
             let mut dropped = false;
-            if self.chunks.len() > LIVE_MAX_CHUNKS {
-                let n = self.chunks.len() - LIVE_TARGET_CHUNKS;
+            if self.chunks.len() > self.buffer.max_chunks {
+                let n = self.chunks.len() - self.buffer.target_chunks;
                 self.chunks.drain(..n);
                 self.read = 0;
                 dropped = true;
@@ -136,7 +179,7 @@ impl LiveLane {
 
     /// The next 48 kHz stereo frame, or `None` while the lane is silent.
     pub(crate) fn pull(&mut self) -> Option<(f32, f32)> {
-        if !self.playing && self.chunks.len() >= LIVE_TARGET_CHUNKS {
+        if !self.playing && self.chunks.len() >= self.buffer.target_chunks {
             self.playing = true;
             self.fade.set(1.0);
         }
@@ -184,7 +227,12 @@ impl LiveHandle {
 
     /// Open the lane for a room. The speaker stays open until [`close`](Self::close).
     pub fn open(&self) {
-        self.send(LiveCmd::Open);
+        self.open_with(LiveBuffer::ROOM);
+    }
+
+    /// Open the lane with a buffer: [`LiveBuffer::CALL`] for a call.
+    pub fn open_with(&self, buffer: LiveBuffer) {
+        self.send(LiveCmd::Open(buffer));
     }
 
     /// Queue 16 kHz mono samples of the room, of any length. Ignored unless
@@ -218,7 +266,7 @@ mod tests {
 
     fn open_lane() -> LiveLane {
         let mut lane = LiveLane::new();
-        lane.apply(LiveCmd::Open);
+        lane.apply(LiveCmd::Open(LiveBuffer::ROOM));
         lane
     }
 
@@ -321,11 +369,58 @@ mod tests {
         assert!(lane.pull().is_some());
     }
 
+    /// 20 ms of the room at 16 kHz: about one chunk.
+    fn push_20ms(lane: &mut LiveLane, level: i16) {
+        lane.apply(LiveCmd::Push(vec![level; 320]));
+    }
+
+    #[test]
+    fn a_call_sounds_after_its_short_target_and_drops_above_its_max() {
+        let mut lane = LiveLane::new();
+        lane.apply(LiveCmd::Open(LiveBuffer::CALL));
+        // Silent until the call's three chunks are queued, then sounding.
+        while lane.chunks.len() < LiveBuffer::CALL.target_chunks {
+            push_20ms(&mut lane, 1000);
+            if lane.chunks.len() < LiveBuffer::CALL.target_chunks {
+                assert!(lane.pull().is_none());
+            }
+        }
+        assert!(lane.pull().is_some());
+        // The backlog is dropped back to the call's target, not the room's.
+        let mut dropped = false;
+        for _ in 0..120 {
+            let before = lane.chunks.len();
+            push_20ms(&mut lane, 1000);
+            assert!(lane.chunks.len() <= LiveBuffer::CALL.max_chunks);
+            if lane.chunks.len() < before {
+                dropped = true;
+                assert!(
+                    (LiveBuffer::CALL.target_chunks..=LiveBuffer::CALL.target_chunks + 2)
+                        .contains(&lane.chunks.len()),
+                    "{}",
+                    lane.chunks.len()
+                );
+            }
+        }
+        assert!(dropped);
+    }
+
+    #[test]
+    fn a_room_opened_with_room_keeps_the_room_buffer() {
+        let mut lane = LiveLane::new();
+        lane.apply(LiveCmd::Open(LiveBuffer::ROOM));
+        // Three chunks is the call's target, not the room's: still silent.
+        while lane.chunks.len() < LiveBuffer::CALL.target_chunks {
+            push_20ms(&mut lane, 1000);
+        }
+        assert!(lane.pull().is_none());
+    }
+
     #[test]
     fn open_holds_the_session_until_close() {
         let mut lane = LiveLane::new();
         assert!(!lane.wants_session());
-        lane.apply(LiveCmd::Open);
+        lane.apply(LiveCmd::Open(LiveBuffer::ROOM));
         assert!(lane.wants_session());
         push_100ms(&mut lane, 1000);
         lane.apply(LiveCmd::Close);

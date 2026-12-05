@@ -213,6 +213,7 @@ pub enum EventKind {
     WakeWord,
     Calibration,
     Microphone,
+    Call,
 }
 
 impl EventKind {
@@ -233,6 +234,7 @@ impl EventKind {
             EventKind::WakeWord => TimelineEventKind::TIMELINE_EVENT_KIND_WAKE_WORD,
             EventKind::Calibration => TimelineEventKind::TIMELINE_EVENT_KIND_CALIBRATION,
             EventKind::Microphone => TimelineEventKind::TIMELINE_EVENT_KIND_MICROPHONE,
+            EventKind::Call => TimelineEventKind::TIMELINE_EVENT_KIND_CALL,
         }
     }
 }

@@ -20,6 +20,7 @@ pub mod media;
 pub mod phrases;
 pub mod tap;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use tokio::sync::{oneshot, watch};
@@ -106,6 +107,9 @@ pub struct Calls {
     serving: watch::Sender<Option<Serving>>,
     /// The satellite group, once main has built it.
     group: OnceLock<Arc<Group>>,
+    /// The Brain's machine runs a call, so an update waits and a baby monitor
+    /// can't start (ADR 0037).
+    busy: AtomicBool,
 }
 
 impl Calls {
@@ -116,7 +120,18 @@ impl Calls {
             tap: tap::CallTap::new(gain_db),
             serving: watch::Sender::new(None),
             group: OnceLock::new(),
+            busy: AtomicBool::new(false),
         }
+    }
+
+    /// Whether a call is ringing, calling or connected here. The Brain keeps
+    /// it in step with its machine.
+    pub fn set_busy(&self, busy: bool) {
+        self.busy.store(busy, Ordering::SeqCst);
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
     }
 
     pub fn set_group(&self, group: Arc<Group>) {

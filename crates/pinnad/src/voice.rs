@@ -173,8 +173,6 @@ pub enum Input {
     Monitor(crate::monitor::play::Note),
     /// A call between members rings, is answered, carries audio or ends
     /// (ADR 0037).
-    // Nothing sends it until PeerService and start_call are wired in.
-    #[allow(dead_code)]
     Call(crate::call::Event),
     /// The dashboard waits for a press of Action (ADR 0029).
     Presence(Presence),
@@ -315,6 +313,8 @@ pub enum ApiCommand {
     },
     /// Remove a custom word; it leaves the active words if it was one.
     RemoveWakeWord(String, ApiReply),
+    /// `DeviceService.HangUp`: ends the call here, if there is one (ADR 0037).
+    HangUp(ApiReply),
 }
 
 impl ApiCommand {
@@ -343,6 +343,7 @@ impl ApiCommand {
             | Self::PlayMedia(_, reply)
             | Self::CancelTimer(_, reply)
             | Self::RemoveWakeWord(_, reply)
+            | Self::HangUp(reply)
             | Self::AskText(_, reply) => {
                 let _ = reply.send(Err(why.into()));
             }
@@ -564,6 +565,8 @@ pub struct Snapshot {
     pub in_group: bool,
     /// Debugging (ADR 0036).
     pub debugging: Option<DebuggingSnapshot>,
+    /// The call with another member, as its machine has it (ADR 0037).
+    pub call: Option<crate::call::machine::View>,
     /// Nothing runs that a reconnect or an enrollment would cut off: see
     /// `Brain::quiet`.
     pub quiet: bool,
@@ -615,6 +618,7 @@ impl Default for Snapshot {
             baby_monitor: Default::default(),
             in_group: false,
             debugging: None,
+            call: None,
             quiet: true,
         }
     }
@@ -890,6 +894,24 @@ pub struct Brain {
     held_announcements: Vec<String>,
     /// Reminders and alarms: waiting, said, and the one ringing (ADR 0047).
     reminders: reminders::State,
+    /// The call with another member (ADR 0037): its rules, the media of the
+    /// call it plays, and the `start_call` waiting for its rings.
+    call: crate::call::machine::Machine,
+    call_media: Option<crate::call::media::Media>,
+    dialing: Option<call::Dialing>,
+    /// The live lane the call plays on, to set its gain back at the end.
+    call_live: Option<pinna_audio::live::LiveHandle>,
+    /// The ring and ringback clips, while they play.
+    call_ring: Option<tokio::task::JoinHandle<()>>,
+    call_ringback: Option<tokio::task::JoinHandle<()>>,
+    /// The call's sentence, by its message: the ring's first clip waits for
+    /// it to be said.
+    call_said: Option<(u64, oneshot::Sender<()>)>,
+    call_said_wait: Option<oneshot::Receiver<()>>,
+    /// When the call's state began, for the log line at its end.
+    call_since: Option<Instant>,
+    /// The Action press that acted on a call, for the press after it.
+    call_pressed: Option<Instant>,
 }
 
 /// Held announcements kept at most. Another one drops the oldest.
@@ -1058,6 +1080,16 @@ impl Brain {
             messages: messages::Messages::default(),
             held_announcements: Vec::new(),
             reminders: reminders::State::default(),
+            call: Default::default(),
+            call_media: None,
+            dialing: None,
+            call_live: None,
+            call_ring: None,
+            call_ringback: None,
+            call_said: None,
+            call_said_wait: None,
+            call_since: None,
+            call_pressed: None,
             opts,
         }
     }
@@ -1136,10 +1168,15 @@ impl Brain {
             // A single press waiting for a second one acts on time, not at
             // the next tick (ADR 0048).
             let action_deadline = self.action_deadline();
+            let call_deadline = self.call.next_deadline();
             tokio::select! {
                 input = inputs.recv() => match input {
                     Some(input) => self.handle(input).await,
-                    None => return,
+                    None => {
+                        // pinnad stops: a call ends with it (ADR 0037).
+                        self.call_hang_up(crate::call::machine::EndReason::Restarting);
+                        return;
+                    }
                 },
                 // The refresh below publishes the rest.
                 Ok(()) = baby_monitor.changed() => {
@@ -1163,6 +1200,12 @@ impl Brain {
                         None => std::future::pending().await,
                     }
                 } => self.action_timeout(Instant::now()).await,
+                _ = async {
+                    match call_deadline {
+                        Some(due) => tokio::time::sleep_until(due.into()).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.call_tick(Instant::now()),
                 Some(()) = async {
                     match &mut updates {
                         Some(rx) => rx.changed().await.ok(),
@@ -1234,7 +1277,9 @@ impl Brain {
                 // for the claim: no level to measure a request against.
                 self.last_wake_level = Some(level).filter(|&dbfs| dbfs > -120.0);
                 self.last_wake = Some((id.clone(), score));
-                if self.wake_armed() && !self.muted() {
+                if self.call.is_busy() {
+                    self.call_wake(&id, level, score);
+                } else if self.wake_armed() && !self.muted() {
                     self.record_wake(WakeRecord::now(true, score, false, phrase.clone()));
                     self.shared
                         .counters
@@ -1348,7 +1393,7 @@ impl Brain {
             Input::RunTool { run, cmd } => self.run_tool(run, cmd).await,
             Input::Message(delivery) => self.take_message(delivery, Instant::now()),
             Input::Monitor(note) => self.baby_monitor_note(note),
-            Input::Call(event) => self.call_event(event).await,
+            Input::Call(event) => self.call_event(event),
             Input::Claim(claim) => {
                 let sink = self.claims.clone().filter(|sink| sink.on());
                 if let Some(sink) = sink
@@ -1583,6 +1628,12 @@ impl Brain {
                 return;
             }
             ApiCommand::RemoveWakeWord(id, reply) => (self.remove_wake_word(&id).await, reply),
+            ApiCommand::HangUp(reply) => {
+                if self.call.is_busy() {
+                    self.call_hang_up(crate::call::machine::EndReason::HungUp);
+                }
+                (Ok(()), reply)
+            }
         };
         self.refresh();
         let _ = reply.send(result.map(|()| self.snapshot()));
@@ -1667,6 +1718,7 @@ impl Brain {
             baby_monitor: self.shared.baby_monitor.snapshot(),
             in_group: self.in_group(),
             debugging: self.debugging,
+            call: self.call.view(),
             quiet: self.quiet(),
             airplay: self.airplay_report.borrow().clone(),
             sendspin: self.sendspin_report.borrow().clone(),
@@ -1839,6 +1891,9 @@ impl Brain {
     async fn set_calls(&mut self, on: bool) {
         tracing::info!("calls: {on}");
         self.settings.calls = Some(on);
+        if !on {
+            self.call_hang_up(crate::call::machine::EndReason::CallsOff);
+        }
         self.send(DeviceEvent::SwitchState {
             object_id: "calls".into(),
             on,
@@ -2145,6 +2200,7 @@ impl Brain {
             || !self.timers.is_empty()
             || self.baby_monitor_busy()
             || self.reminders_hold_update()
+            || self.call.is_busy()
             || self
                 .update_restart_tried
                 .is_some_and(|t| now - t < UPDATE_RESTART_RETRY)
@@ -3063,8 +3119,11 @@ impl Brain {
             // Acts on what the ring shows; only a press that finds nothing
             // runs a gesture's action (ADR 0048).
             ButtonEvent::Press(Button::Action) => {
+                let now = Instant::now();
                 let pending = self.action_gesture.take();
-                if self.enrolling() {
+                if self.call_second_press(now) {
+                    // The second press of a call's press does nothing (ADR 0037).
+                } else if self.enrolling() {
                     tracing::info!("enrollment ended by Action");
                     self.shared.recording.end(
                         pinna_api::RecordingEnd::RECORDING_END_STOPPED,
@@ -3073,6 +3132,7 @@ impl Brain {
                 } else if self.ringing.is_some() {
                     tracing::info!("timer alarm dismissed");
                     self.end_ring(reminders::Ending::Heard);
+                } else if self.call_press(now) {
                 } else if self.calibration.is_some() {
                     self.end_calibration().await;
                 } else if self.phase != Phase::Idle {
@@ -3787,6 +3847,10 @@ impl Brain {
             0
         };
         s.set_voice_gain(pct);
+        // The call's live lane follows the reply volume too (ADR 0037).
+        if let Some(live) = &self.call_live {
+            live.set_gain(self.live_gain());
+        }
     }
 
     /// The Home Assistant media player state from the media lane, the voice
@@ -4359,6 +4423,9 @@ impl Brain {
         }
         let m = self.muted();
         self.shared.muted.store(m, Ordering::SeqCst);
+        if m {
+            self.call_hang_up(crate::call::machine::EndReason::Muted);
+        }
         if m && self.calibration.is_some() {
             self.end_calibration().await;
         }
@@ -4613,6 +4680,7 @@ impl Brain {
                 _ => {}
             }
         }
+        self.call_checks(now);
         self.tick_local(now).await;
         self.tick_timers(now, SystemTime::now(), crate::clock::synced)
             .await;
@@ -4841,6 +4909,7 @@ impl Brain {
         let setup = self.hotspot;
         // The baby monitor (ADR 0046): leds.rs shows it where the idle ring is.
         let baby = self.shared.baby_monitor.snapshot();
+        let call = self.call_led();
         let baby_monitor = match &baby.playing {
             Some(p) if matches!(p.link, crate::monitor::Link::Lost) => {
                 Some(Effect::BabyMonitorLost)
@@ -4859,7 +4928,9 @@ impl Brain {
                 || s.setup != setup
                 || s.light_effect != effect
                 || s.brightness != brightness
-                || s.baby_monitor != baby_monitor;
+                || s.baby_monitor != baby_monitor
+                || s.call != call;
+            s.call = call;
             s.base = base;
             s.light = light;
             s.timer = timer;

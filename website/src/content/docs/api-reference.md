@@ -3880,6 +3880,7 @@ What an event of the timeline is. `TimelineEvent.detail` says more.
 | `TIMELINE_EVENT_KIND_WAKE_WORD` | The wake word setting changed. `detail` is `on`, `off`, or `words:` followed by the phrases of the active words. |
 | `TIMELINE_EVENT_KIND_CALIBRATION` | A calibration started or ended. `detail` is `started` or `ended`. |
 | `TIMELINE_EVENT_KIND_MICROPHONE` | The state of the microphone capture changed. `detail` is `processed stream`, `raw lanes, without echo cancellation`, `starting` or `stopped`. |
+| `TIMELINE_EVENT_KIND_CALL` | A call with another satellite rang, was answered, or ended. `detail` says which: ringing, answered, or ended with why. It carries no audio. |
 
 ### TimelineOutcome
 

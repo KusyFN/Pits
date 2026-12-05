@@ -607,6 +607,9 @@ impl Brain {
             self.queue_missed_after_run(run.person.as_deref());
         }
         self.apply_deferred_mute().await;
+        // The reply has played: a call that `start_call` rang starts its
+        // ringback now, and the run gets no follow-up window (ADR 0037).
+        self.call_reply_done();
         if self.follows_up(&run) {
             self.start_local_run(RunKind::FollowUp, None).await;
         }
@@ -620,6 +623,7 @@ impl Brain {
         run.spoke
             && matches!(run.kind, RunKind::Request | RunKind::FollowUp)
             && self.local.live.borrow().follow_ups
+            && !self.call.is_busy()
             && !self.muted()
             && self.ringing.is_none()
             // A reminder that came due waits for the reply to end (ADR 0047).

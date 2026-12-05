@@ -96,6 +96,16 @@ struct ReminderOutcome {
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct CallOutcome {
+    outcome: &'static str,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct CallEnd {
+    reason: &'static str,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
 struct Failure {
     slot: &'static str,
     reason: &'static str,
@@ -156,6 +166,45 @@ pub struct Counters {
     refused_calendar: Family<NoteRefusal, Counter>,
     refused_reminders: Family<NoteRefusal, Counter>,
     reminders: Family<ReminderOutcome, Counter>,
+    /// Calls between members (ADR 0037).
+    pub calls: CallCounters,
+}
+
+/// Calls between members (ADR 0037): by outcome, by why each ended, by why
+/// a ring was refused here, and the seconds they lasted. No names.
+#[derive(Clone, Debug, Default)]
+pub struct CallCounters {
+    outcomes: Family<CallOutcome, Counter>,
+    ended: Family<CallEnd, Counter>,
+    refused: Family<CallEnd, Counter>,
+    seconds: Counter,
+}
+
+impl CallCounters {
+    /// A call's outcome: `answered` when it connected, `unanswered`, `declined`
+    /// or `failed` (its audio stopped).
+    pub fn outcome(&self, outcome: &'static str) {
+        self.outcomes.get_or_create(&CallOutcome { outcome }).inc();
+    }
+
+    /// A ring this satellite refused, by why: `muted`, `busy`, `calls_off`,
+    /// `mode` or `password`.
+    pub fn refused(&self, reason: &'static str) {
+        self.refused.get_or_create(&CallEnd { reason }).inc();
+    }
+
+    /// A call ended after `secs` seconds, for `reason`. Its outcome follows
+    /// from the reason.
+    pub fn ended(&self, reason: &'static str, secs: u64) {
+        self.ended.get_or_create(&CallEnd { reason }).inc();
+        self.seconds.inc_by(secs);
+        match reason {
+            "unanswered" => self.outcome("unanswered"),
+            "declined" => self.outcome("declined"),
+            "no_audio" => self.outcome("failed"),
+            _ => {}
+        }
+    }
 }
 
 /// Who asked for a tool call.
@@ -294,6 +343,7 @@ impl Default for Counters {
             speaker_margin: Histogram::new(SPEAKER_BUCKETS),
             speaker_run: Histogram::new(SPEAKER_RUN_BUCKETS),
             profiles: Family::default(),
+            calls: CallCounters::default(),
             refused_notes: Family::default(),
             refused_calendar: Family::default(),
             refused_reminders: Family::default(),
@@ -562,6 +612,27 @@ pub fn registry(
         "pinna_recognition_run_seconds",
         "Time a speaker recognition run took, from asking the model until the match",
         counters.speaker_run.clone(),
+    );
+    r.register(
+        "pinna_calls",
+        "Calls between satellites by outcome: answered, unanswered, declined or failed",
+        counters.calls.outcomes.clone(),
+    );
+    r.register(
+        "pinna_calls_refused",
+        "Rings this satellite refused, by reason: muted, busy, calls_off, mode or password",
+        counters.calls.refused.clone(),
+    );
+    r.register(
+        "pinna_calls_ended",
+        "Calls that ended, by reason: hung_up, declined, unanswered, answered_elsewhere, muted, \
+         no_speech, time_limit, no_audio, calls_off, restarting or refused",
+        counters.calls.ended.clone(),
+    );
+    r.register(
+        "pinna_call_seconds",
+        "Seconds that calls between satellites lasted",
+        counters.calls.seconds.clone(),
     );
     r.register(
         "pinna_recognition_profiles",

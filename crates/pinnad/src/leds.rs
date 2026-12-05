@@ -114,6 +114,9 @@ pub struct LedState {
     /// The baby monitor's pattern (ADR 0046): the pilot, Sending or Lost. Shown
     /// only where the idle ring would show; see [`frame_for`].
     pub baby_monitor: Option<Effect>,
+    /// The call with another member (ADR 0037): ringing, calling, or in a
+    /// call. Shown only where the idle ring would show; see [`frame_for`].
+    pub call: Option<Effect>,
 }
 
 impl Default for LedState {
@@ -128,6 +131,7 @@ impl Default for LedState {
             setup: false,
             brightness: 100,
             baby_monitor: None,
+            call: None,
         }
     }
 }
@@ -180,6 +184,19 @@ pub fn frame_for(
             }
             _ => frame = drawn.map(|px| scale(px, k)),
         }
+    }
+    // A call layers like the baby monitor's (ADR 0037). An open microphone
+    // must always show, so In call keeps the baby monitor's sending floor: the
+    // first goal is that a microphone that is open is seen.
+    if let Some(effect) = state.call
+        && idle_ring_shows(state, base_since, now)
+    {
+        let floor = match effect {
+            Effect::InCall => BABY_MONITOR_FLOOR,
+            _ => 0,
+        };
+        let k = f32::from(state.brightness.max(floor)) / 100.0;
+        frame = render(effect, now.saturating_duration_since(base_since)).map(|px| scale(px, k));
     }
     frame
 }

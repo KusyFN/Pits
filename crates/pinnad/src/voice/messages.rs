@@ -289,6 +289,12 @@ impl Brain {
             return;
         }
         if let Some(message) = self.messages.next(now) {
+            // Group messages wait for a call to end; a call's own sentences
+            // play during it (ADR 0037).
+            if self.call.is_busy() && !message.phrase {
+                self.messages.hold(message, true);
+                return;
+            }
             self.play_message(message, now);
         }
     }
@@ -333,6 +339,7 @@ impl Brain {
             self.message_failed(now);
         } else if let Some(message) = self.messages.playing.take() {
             tracing::info!("said the message from {}", message.from);
+            self.call_said_done(message.id);
         }
     }
 
@@ -381,11 +388,11 @@ impl Brain {
     /// A sentence of the baby monitor's listener (ADR 0046). It waits its turn
     /// as a group message does, and is dropped after [`PHRASE_WAIT`]. Skipped
     /// without a checked voice and a speaker.
-    pub(super) fn take_phrase(&mut self, text: String, now: Instant) {
+    pub(super) fn take_phrase(&mut self, text: String, now: Instant) -> Option<u64> {
         let live = self.local.live();
         if !live.slots.tts || live.speech.is_none() || self.speaker.is_none() {
             tracing::info!("a baby monitor sentence skipped: text-to-speech isn't ready");
-            return;
+            return None;
         }
         self.messages.expire(now);
         let id = self.messages.next_id;
@@ -402,6 +409,7 @@ impl Brain {
         };
         self.messages.hold(message, false);
         self.play_held(now);
+        Some(id)
     }
 
     /// After every input and tick: forget what may not wait any more, then

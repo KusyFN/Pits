@@ -2487,6 +2487,9 @@ enum TimelineEventKind {
   // The state of the microphone capture changed. `detail` is `processed
   // stream`, `raw lanes, without echo cancellation`, `starting` or `stopped`.
   TIMELINE_EVENT_KIND_MICROPHONE = 15;
+  // A call with another satellite rang, was answered, or ended. `detail` says
+  // which: ringing, answered, or ended with why. It carries no audio.
+  TIMELINE_EVENT_KIND_CALL = 16;
 }
 
 // Something that happened, or a stage that ran.

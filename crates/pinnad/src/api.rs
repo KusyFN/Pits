@@ -8,7 +8,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::settings::Gesture;
 
@@ -461,6 +461,9 @@ fn render(info: &Info, started: Instant, s: &Snapshot, reminders: Option<&Remind
             })
         }),
         baby_monitor: MessageField::some(crate::monitor::render(&s.baby_monitor)),
+        call: s.call.as_ref().map_or_else(MessageField::none, |v| {
+            MessageField::some(call_view(v, now))
+        }),
         recording: s.recording.map_or_else(MessageField::none, |r| {
             MessageField::some(pinna_api::Recording {
                 seconds_left: r.until.saturating_duration_since(now).as_secs_f32().ceil() as u32,
@@ -1874,6 +1877,12 @@ impl DeviceService for DeviceApi {
         ctx: RequestContext,
         request: ServiceRequest<'_, StartConfirmationRequest>,
     ) -> ServiceResult<StartConfirmationResponse> {
+        // A press meant for the call must not grant a confirmation (ADR 0037).
+        if self.status.borrow().call.is_some() {
+            return Err(ConnectError::failed_precondition(
+                "This satellite is in a call. Hang up first.",
+            ));
+        }
         let purpose = match request.purpose.as_known() {
             Some(pinna_api::ConfirmationPurpose::CONFIRMATION_PURPOSE_RECORDING) => {
                 Purpose::Recording
@@ -2108,9 +2117,35 @@ impl DeviceService for DeviceApi {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, HangUpRequest>,
     ) -> ServiceResult<HangUpResponse> {
-        Err(ConnectError::unimplemented(
-            "Calls between satellites aren't built yet.",
-        ))
+        let snap = self.command(ApiCommand::HangUp).await?;
+        Response::ok(HangUpResponse {
+            status: MessageField::some(self.render(&snap)),
+            ..Default::default()
+        })
+    }
+}
+
+/// A call as the status shows it (ADR 0037): its state, the other member and
+/// when that state began, as wall-clock time.
+fn call_view(v: &crate::call::machine::View, now: Instant) -> pinna_api::Call {
+    use crate::call::machine::Phase;
+    let state = match v.phase {
+        Phase::Ringing => pinna_api::CallState::CALL_STATE_RINGING,
+        Phase::Calling => pinna_api::CallState::CALL_STATE_CALLING,
+        Phase::Connected => pinna_api::CallState::CALL_STATE_CONNECTED,
+    };
+    let wall = SystemTime::now()
+        .checked_sub(now.saturating_duration_since(v.since))
+        .unwrap_or(UNIX_EPOCH);
+    pinna_api::Call {
+        state: state.into(),
+        mac: v.peer.as_ref().map(|p| p.mac.clone()).unwrap_or_default(),
+        name: v.peer.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+        since_unix_ms: wall
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64),
+        everyone: v.everyone,
+        ..Default::default()
     }
 }
 

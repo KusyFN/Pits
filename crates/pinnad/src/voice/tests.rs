@@ -2522,3 +2522,256 @@ async fn an_update_without_a_question_for_prompt_is_refused() {
         ButtonAction::Request
     );
 }
+
+// --- Calls between members (ADR 0037) ------------------------------------------
+
+use crate::call::Event as CallEvent;
+use crate::call::machine::{Member as CallMember, Refusal};
+
+const CALL: [u8; 16] = [7; 16];
+
+fn kitchen() -> CallMember {
+    CallMember {
+        mac: "aa:bb:cc:dd:ee:ff".into(),
+        name: "Kitchen".into(),
+    }
+}
+
+/// Kitchen rings this satellite for call `CALL`; the answer is what the
+/// Brain said.
+async fn ring_from(d: &mut Device, everyone: bool) -> Result<(), Refusal> {
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Ring {
+            from: kitchen(),
+            id: CALL,
+            everyone,
+            reply,
+        }))
+        .await;
+    answer.await.unwrap()
+}
+
+/// Kitchen's answer to this satellite's `PickUp`.
+async fn connected(d: &mut Device) {
+    d.brain
+        .handle(Input::Call(CallEvent::PickUpResult {
+            id: CALL,
+            connected: true,
+        }))
+        .await;
+}
+
+/// A ring from Kitchen that this satellite answered with Action, connected.
+async fn in_a_call(d: &mut Device) {
+    let _live = in_a_group(d);
+    ring_from(d, false).await.unwrap();
+    action(d, ButtonEvent::Press).await;
+    connected(d).await;
+    d.brain.call_pressed = None;
+}
+
+#[tokio::test]
+async fn action_answers_a_ring_and_its_hold_does_nothing_then_it_hangs_up() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    ring_from(&mut d, false).await.unwrap();
+    action(&mut d, ButtonEvent::Press).await;
+    // The answer is a press of its own: its hold does nothing.
+    action(&mut d, ButtonEvent::LongPress).await;
+    action(&mut d, ButtonEvent::Release).await;
+    connected(&mut d).await;
+    assert_eq!(
+        d.brain.snapshot().call.map(|c| c.phase),
+        Some(crate::call::machine::Phase::Connected)
+    );
+    // Later, a press hangs up.
+    d.brain.call_pressed = None;
+    action(&mut d, ButtonEvent::Press).await;
+    assert!(d.brain.snapshot().call.is_none());
+}
+
+#[tokio::test]
+async fn a_second_press_after_a_call_press_does_nothing() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    ring_from(&mut d, false).await.unwrap();
+    action(&mut d, ButtonEvent::Press).await;
+    connected(&mut d).await;
+    // Within the double press window: no hang up, no gesture.
+    action(&mut d, ButtonEvent::Press).await;
+    assert!(d.brain.snapshot().call.is_some());
+    assert!(d.brain.action_gesture.is_none());
+}
+
+#[tokio::test]
+async fn the_wake_word_answers_a_ring_to_one_member_only() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    ring_from(&mut d, false).await.unwrap();
+    d.brain
+        .handle(Input::Wake {
+            id: "alexa_v0.1".into(),
+            score: 0.9,
+            level: -30.0,
+        })
+        .await;
+    connected(&mut d).await;
+    assert_eq!(
+        d.brain.snapshot().call.map(|c| c.phase),
+        Some(crate::call::machine::Phase::Connected)
+    );
+
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    ring_from(&mut d, true).await.unwrap();
+    d.brain
+        .handle(Input::Wake {
+            id: "alexa_v0.1".into(),
+            score: 0.9,
+            level: -30.0,
+        })
+        .await;
+    connected(&mut d).await;
+    assert_eq!(
+        d.brain.snapshot().call.map(|c| c.phase),
+        Some(crate::call::machine::Phase::Ringing)
+    );
+}
+
+#[tokio::test]
+async fn the_wake_word_during_a_call_starts_no_request() {
+    let mut d = Device::new();
+    in_a_call(&mut d).await;
+    d.brain
+        .handle(Input::Wake {
+            id: "alexa_v0.1".into(),
+            score: 0.9,
+            level: -30.0,
+        })
+        .await;
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(d.brain.local.run.is_none());
+    assert!(d.brain.snapshot().call.is_some());
+}
+
+#[tokio::test]
+async fn a_ring_is_refused_while_muted_busy_or_with_calls_off() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    d.brain.sw_muted = true;
+    assert_eq!(ring_from(&mut d, false).await, Err(Refusal::Muted));
+    d.brain.sw_muted = false;
+
+    d.brain.ringing = Some(crate::voice::reminders::Ringing::timer(
+        "tea",
+        Instant::now(),
+    ));
+    assert_eq!(ring_from(&mut d, false).await, Err(Refusal::Busy));
+    d.brain.ringing = None;
+
+    d.brain.settings.calls = Some(false);
+    assert_eq!(ring_from(&mut d, false).await, Err(Refusal::CallsOff));
+    d.brain.settings.calls = None;
+
+    assert_eq!(ring_from(&mut d, false).await, Ok(()));
+    assert!(d.brain.snapshot().call.is_some());
+}
+
+#[tokio::test]
+async fn mute_declines_a_ring_and_ends_a_call() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    ring_from(&mut d, false).await.unwrap();
+    d.brain.sw_muted = true;
+    d.brain.apply_mute().await;
+    assert!(d.brain.snapshot().call.is_none());
+
+    d.brain.sw_muted = false;
+    in_a_call(&mut d).await;
+    d.brain.sw_muted = true;
+    d.brain.apply_mute().await;
+    assert!(d.brain.snapshot().call.is_none());
+}
+
+#[tokio::test]
+async fn calls_off_ends_a_call() {
+    let mut d = Device::new();
+    in_a_call(&mut d).await;
+    d.brain.set_calls(false).await;
+    assert!(d.brain.snapshot().call.is_none());
+}
+
+#[tokio::test]
+async fn the_dashboard_status_follows_ringing_then_connected_then_none() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    assert!(d.brain.snapshot().call.is_none());
+    ring_from(&mut d, false).await.unwrap();
+    assert_eq!(
+        d.brain.snapshot().call.map(|c| c.phase),
+        Some(crate::call::machine::Phase::Ringing)
+    );
+    action(&mut d, ButtonEvent::Press).await;
+    connected(&mut d).await;
+    assert_eq!(
+        d.brain.snapshot().call.map(|c| c.phase),
+        Some(crate::call::machine::Phase::Connected)
+    );
+    d.brain.call_pressed = None;
+    action(&mut d, ButtonEvent::Press).await;
+    assert!(d.brain.snapshot().call.is_none());
+}
+
+#[tokio::test]
+async fn a_dial_to_a_member_answers_with_what_it_said() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    let id = d.brain.dialing.as_ref().unwrap().id;
+    d.brain
+        .handle(Input::Call(CallEvent::RingResult {
+            mac: kitchen().mac,
+            id,
+            result: Err(Refusal::Busy),
+        }))
+        .await;
+    let rung = answer.await.unwrap().unwrap();
+    assert_eq!(rung.len(), 1);
+    assert_eq!(rung[0].0.name, "Kitchen");
+    assert_eq!(rung[0].1, Err(Refusal::Busy));
+    assert!(d.brain.dialing.is_none());
+}
+
+#[tokio::test]
+async fn a_dial_outside_standalone_mode_or_muted_is_refused() {
+    let mut d = Device::new();
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    assert_eq!(answer.await.unwrap().unwrap_err(), Refusal::Mode);
+
+    let _live = in_a_group(&mut d);
+    d.brain.sw_muted = true;
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    assert_eq!(answer.await.unwrap().unwrap_err(), Refusal::Muted);
+}

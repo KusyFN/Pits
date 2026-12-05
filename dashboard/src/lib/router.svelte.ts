@@ -95,6 +95,11 @@ const SUBPAGES: Omit<Page, "section">[] = [
     description: "What the brain and MCP clients may do on the satellite, the radio stations it knows, and MCP.",
   },
   {
+    path: "/assistant/reminders",
+    title: "Reminders",
+    description: "Reminders and alarms the satellite rings in standalone mode, and missed ones.",
+  },
+  {
     path: "/assistant/group",
     title: "Satellite group",
     description: "Satellites that pass messages to each other and act on each other by name.",

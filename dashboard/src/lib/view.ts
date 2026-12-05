@@ -680,6 +680,7 @@ export const PATHS = [
   "/assistant/services",
   "/assistant/conversation",
   "/assistant/tools",
+  "/assistant/reminders",
   "/assistant/group",
   "/assistant/baby-monitor",
   "/network",

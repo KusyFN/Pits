@@ -16,6 +16,7 @@
   import { groupSummary } from "../../lib/group.ts";
   import HomeAssistantWindow from "../../lib/HomeAssistantWindow.svelte";
   import Icon from "../../lib/Icon.svelte";
+  import { reminders } from "../../lib/reminders.svelte.ts";
   import { windows } from "../../lib/windows.svelte.ts";
   import HomeAssistant from "../HomeAssistant.svelte";
 
@@ -26,8 +27,12 @@
   const lines = $derived(slotLines(s?.assistant, assistant.view));
   const brain = $derived(lines.find((l) => l.key === "brain"));
   const offTools = $derived(toolsOff(assistant.view));
+  const reminderCount = $derived(reminders.view?.reminders.length ?? 0);
 
-  onMount(() => void assistant.load());
+  onMount(() => {
+    void assistant.load();
+    void reminders.load();
+  });
 
   // The Satellite group row's state (ADR 0026), read the way its page reads it.
   $effect(() => group.watch());
@@ -198,6 +203,14 @@
       {#if offTools}<span class="pn-row-value">{offTools} off</span>{/if}
       <Icon name="chevron-right" class="pn-icon pn-row-chev" />
     </a>
+    <a class="pn-row" href="#/assistant/reminders">
+      <span class="pn-row-text">
+        <span class="pn-row-label">Reminders</span>
+        <span class="pn-row-hint">Reminders and alarms the satellite rings in standalone mode</span>
+      </span>
+      {#if reminderCount}<span class="pn-row-value">{reminderCount}</span>{/if}
+      <Icon name="chevron-right" class="pn-icon pn-row-chev" />
+    </a>
     <a class="pn-row" href="#/assistant/group">
       <span class="pn-row-text">
         <span class="pn-row-label">Satellite group</span>
@@ -235,6 +248,9 @@
         Home Assistant isn't connected, so nothing answers requests until it connects. The timers that run now are
         cancelled.
       </p>
+    {/if}
+    {#if asking === Mode.HOME_ASSISTANT && reminderCount}
+      <p>{reminderCount === 1 ? "1 reminder won't" : `${reminderCount} reminders won't`} ring in Home Assistant mode. They stay on the satellite.</p>
     {/if}
   </Confirm>
 {/if}

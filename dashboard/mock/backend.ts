@@ -23,6 +23,9 @@ import {
   History,
   ProviderConnectionSchema,
   Reasoning,
+  type Reminder,
+  ReminderSchema,
+  ReminderSource,
   type SatelliteGroupView,
   SlotChoiceSchema,
 } from "../src/gen/pinna/v1/assistant_pb.ts";
@@ -227,6 +230,11 @@ function status(): Status {
         : undefined,
     },
     heldMessages: 0,
+    missedReminders: reminderList.filter((r) => r.missedUnixMs > 0n).length,
+    nextReminder: reminderList
+      .filter((r) => r.missedUnixMs === 0n)
+      .map((r) => ({ id: r.id, atUnixMs: r.nextUnixMs, alarm: r.alarm }))
+      .sort((a, b) => Number(a.atUnixMs - b.atUnixMs))[0],
     sendspin: { state: settings.sendspin ? SendspinState.READY : SendspinState.OFF, name: settings.sendspin ? "Kitchen" : "" },
   });
 }
@@ -819,8 +827,66 @@ const group: SatelliteGroupView = {
   candidates: [],
 };
 
+// Reminders and alarms (ADR 0047): one missed, one for everyone, one for Anna.
+const reminder = (id: string, list: string, at: string, repeat: string, text: string, missed = 0n): Reminder =>
+  create(ReminderSchema, {
+    id,
+    list,
+    at,
+    repeat,
+    text,
+    alarm: text === "",
+    missedUnixMs: missed,
+    nextUnixMs: BigInt(Date.parse(`${at}:00+01:00`)),
+    source: ReminderSource.DASHBOARD,
+    revision: 1n,
+  });
+let reminderList: Reminder[] = [
+  reminder("r1", "everyone", "2026-12-05T06:30", "once", "", BigInt(Date.now() - 2 * HOUR)),
+  reminder("r2", "p1", "2026-12-05T18:00", "once", "Call the plumber."),
+  reminder("r3", "everyone", "2026-12-07T07:00", "weekdays", "Bins go out tonight."),
+];
+let nextReminderId = 4;
+
+function reminderById(id: string, revision?: bigint): Reminder {
+  const found = reminderList.find((r) => r.id === id);
+  if (!found) throw new ConnectError("There is no reminder with that id.", Code.NotFound);
+  if (revision !== undefined && revision !== found.revision) {
+    throw new ConnectError("Someone changed this reminder since you opened it. Reload to see the change.", Code.Aborted);
+  }
+  return found;
+}
+
 const assistant: Partial<ServiceImpl<typeof AssistantService>> = {
   getAssistant: assistantReply,
+  getReminders: () => ({
+    $typeName: "pinna.v1.GetRemindersResponse",
+    // In the order they come due, as the satellite lists them.
+    reminders: [...reminderList].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)),
+    timeZoneSet: true,
+    standalone: settings.mode === Mode.STANDALONE,
+    maxReminders: 30,
+    maxCharacters: 200,
+  }),
+  setReminder: (req) => {
+    const text = req.text.trim();
+    if (chars(text) > 200) throw new ConnectError("A reminder's words can be at most 200 characters.", Code.InvalidArgument);
+    if (!req.id) {
+      const added = reminder(`r${nextReminderId++}`, req.list, req.at, req.repeat || "once", text);
+      reminderList = [...reminderList, added];
+      return { reminder: added };
+    }
+    const found = reminderById(req.id, req.revision);
+    const next = reminder(found.id, req.list, req.at, req.repeat || "once", text);
+    next.revision = found.revision + 1n;
+    reminderList = reminderList.map((r) => (r.id === found.id ? next : r));
+    return { reminder: next };
+  },
+  deleteReminder: (req) => {
+    reminderById(req.id);
+    reminderList = reminderList.filter((r) => r.id !== req.id);
+    return {};
+  },
   setConnection: (req) => {
     const at = assistantView.connections.findIndex((c) => c.id === req.id);
     const next = {

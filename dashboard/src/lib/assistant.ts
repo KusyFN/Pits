@@ -432,7 +432,7 @@ export function toolOn(tools: Record<string, boolean>, t: Pick<DeviceTool, "name
 const TOPICS: readonly { topic: number; title: string }[] = [
   { topic: 1, title: "Volume, ring and microphone" },
   { topic: 2, title: "Music and radio" },
-  { topic: 3, title: "Timers" },
+  { topic: 3, title: "Timers and reminders" },
   { topic: 4, title: "Time, weather and status" },
   { topic: 5, title: "Speech and messages" },
   { topic: 7, title: "Notes" },

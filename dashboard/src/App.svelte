@@ -19,6 +19,7 @@
   import Conversation from "./pages/assistant/Conversation.svelte";
   import BabyMonitorPage from "./pages/assistant/BabyMonitorPage.svelte";
   import SatelliteGroupPage from "./pages/assistant/SatelliteGroupPage.svelte";
+  import Reminders from "./pages/assistant/Reminders.svelte";
   import Services from "./pages/assistant/Services.svelte";
   import Tools from "./pages/assistant/Tools.svelte";
   import LightRing from "./pages/LightRing.svelte";
@@ -253,6 +254,7 @@
         {:else if page.path === "/assistant/services"}<Services />
         {:else if page.path === "/assistant/conversation"}<Conversation />
         {:else if page.path === "/assistant/tools"}<Tools />
+        {:else if page.path === "/assistant/reminders"}<Reminders />
         {:else if page.path === "/assistant/group"}<SatelliteGroupPage />
         {:else if page.path === "/assistant/baby-monitor"}<BabyMonitorPage />
         {:else if page.path === "/network"}<Network />

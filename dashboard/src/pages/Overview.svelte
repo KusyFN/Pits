@@ -14,6 +14,7 @@
   import SignalBars from "../lib/SignalBars.svelte";
   import StatTile from "../lib/StatTile.svelte";
   import NowPlaying from "../lib/NowPlaying.svelte";
+  import OverviewReminders from "../lib/OverviewReminders.svelte";
   import Timers from "../lib/Timers.svelte";
   import { recordedWords, timeLeft } from "../lib/timeline.ts";
   import { toasts } from "../lib/toast.svelte.ts";
@@ -395,6 +396,7 @@
          playing is in view without scrolling. -->
     <div class="stack">
       <Timers />
+      <OverviewReminders />
       <NowPlaying />
     </div>
   </div>

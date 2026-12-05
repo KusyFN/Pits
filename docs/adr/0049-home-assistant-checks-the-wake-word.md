@@ -1,8 +1,10 @@
 # ADR 0049: Home Assistant can check the wake word a second time
 
-Status: proposed (2026-12-05), accepted (2026-12-05). Builds on ADR 0013 (wake words), ADR 0026
-(the group's wake word window) and ADR 0036 (the debugging timeline). Home
-Assistant mode only; standalone mode (ADR 0017) is unchanged.
+Status: proposed (2026-12-05), accepted (2026-12-05), built (2026-12-05),
+tested with unit tests, the conformance suite and the e2e suite. Builds on
+ADR 0013 (wake words), ADR 0026 (the group's wake word window) and ADR 0036
+(the debugging timeline). Home Assistant mode only; standalone mode
+(ADR 0017) is unchanged.
 
 ## Context
 
@@ -78,7 +80,8 @@ Assistant mode only; standalone mode (ADR 0017) is unchanged.
   - pinnad stops sending audio and ends the request without a reply;
   - the ring goes from Listening back to Idle;
   - the timeline (ADR 0036) shows the rejection, with the word and its score;
-  - a counter, `pinna_wake_rejected_total{word}`, counts rejections;
+  - a counter, `pinna_wakes_rejected_total{word}`, counts rejections, next
+    to `pinna_wakes_total`;
   - `last_wake_word` keeps the word that was detected, as now.
 - **The wake sound waits for acceptance.** When the owner has turned the wake
   sound on, it plays when Home Assistant accepts the word, so a false wake

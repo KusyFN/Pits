@@ -53,10 +53,10 @@ push-vm: rust-x86
 rust-x86:
     cargo zigbuild --release --target x86_64-unknown-linux-musl --workspace --bins
 
-# ESPHome native API conformance (aioesphomeapi 46.2.0 against the demo example)
+# ESPHome native API conformance (aioesphomeapi 46.30.0 against the demo example)
 esphome-conformance:
     cargo build -p pinna-esphome --example demo
-    uv run --with aioesphomeapi==46.2.0 --with pytest --with pytest-asyncio pytest crates/pinna-esphome/tests/aio -q
+    uv run --with aioesphomeapi==46.30.0 --with pytest --with pytest-asyncio pytest crates/pinna-esphome/tests/aio -q
 
 # Sendspin interoperability (ADR 0027): a pinnad on free ports, so beside a dev one, against aiosendspin as pinned by Music Assistant 2.10.7 and 2.11.0b9
 sendspin-conformance:
@@ -244,7 +244,7 @@ wakeword-parity:
 # end-to-end: pinnad + real wake word on a WAV fixture, aioesphomeapi playing Home Assistant
 e2e:
     cargo build --release -p pinnad
-    uv run --with aioesphomeapi==46.2.0 --with pytest pytest tests/e2e -q -s
+    uv run --with aioesphomeapi==46.30.0 --with pytest pytest tests/e2e -q -s
 
 # boot the real image under QEMU and check it (needs: just kernel-qemu image)
 vm-test: initramfs

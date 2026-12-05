@@ -4019,6 +4019,7 @@ impl Brain {
             conversation_id: self.conversation_id.clone(),
             wake_word_phrase: wake_phrase,
             use_vad: true,
+            wake_word_audio: None,
         })
         .await;
         if self.wake_sound() {

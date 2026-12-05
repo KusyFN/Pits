@@ -1001,23 +1001,28 @@ impl Actor {
                 conversation_id,
                 wake_word_phrase,
                 use_vad,
+                wake_word_audio,
             } => {
                 let Some(owner) = self.voice_owner else {
                     warn!("voice start dropped: no client subscribed to the voice assistant");
                     return;
                 };
                 self.run_active = true;
-                self.send(
-                    owner,
-                    &proto::VoiceAssistantRequest {
-                        start: true,
-                        conversation_id,
-                        flags: u32::from(use_vad),
-                        wake_word_phrase: wake_word_phrase.unwrap_or_default(),
-                        audio_settings: Some(AUDIO_SETTINGS),
-                        ..Default::default()
-                    },
-                );
+                let mut request = proto::VoiceAssistantRequest {
+                    start: true,
+                    conversation_id,
+                    flags: u32::from(use_vad),
+                    wake_word_phrase: wake_word_phrase.unwrap_or_default(),
+                    audio_settings: Some(AUDIO_SETTINGS),
+                    ..Default::default()
+                };
+                if let Some(w) = wake_word_audio {
+                    request.wake_word_id = w.id;
+                    request.wake_word_audio_bytes = w.bytes;
+                    request.wake_word_probability = w.probability;
+                    request.wake_word_probability_cutoff = w.cutoff;
+                }
+                self.send(owner, &request);
             }
             DeviceEvent::VoiceAudio(data) => {
                 if let (Some(owner), true) = (self.voice_owner, self.run_active) {
@@ -1391,6 +1396,10 @@ impl Actor {
                 {
                     self.voice_owner = Some(id);
                     self.command(HaCommand::VoiceSubscribed(true));
+                    // Flag 8 asks for the wake word audio; only offered when we advertised it.
+                    self.command(HaCommand::WakeWordAudio(
+                        r.flags & 8 != 0 && self.cfg.voice_feature_flags & 128 != 0,
+                    ));
                 }
             }
             proto::VoiceAssistantResponse::ID => {
@@ -1752,6 +1761,7 @@ mod tests {
             conversation_id: "test".into(),
             wake_word_phrase: None,
             use_vad: true,
+            wake_word_audio: None,
         });
         actor.device_event(DeviceEvent::VoiceAudio(Bytes::from_static(b"pcm")));
         actor.device_event(DeviceEvent::VoiceAudioEnd);
@@ -1787,6 +1797,7 @@ mod tests {
             conversation_id: "test".into(),
             wake_word_phrase: Some("Okay Nabu".into()),
             use_vad: true,
+            wake_word_audio: None,
         });
         let (id, bytes) = wire.try_recv().unwrap();
         assert_eq!(id, proto::VoiceAssistantRequest::ID);
@@ -1797,6 +1808,110 @@ mod tests {
         assert_eq!(settings.volume_multiplier, 1.0);
         assert_eq!(settings.noise_suppression_level, 0);
         assert_eq!(settings.auto_gain, 0);
+    }
+
+    #[test]
+    fn a_request_names_the_wake_word_it_follows() {
+        use crate::WakeWordAudio;
+        let cfg = DeviceConfig::new("dot", [0; 6]);
+        let (cmd, _commands) = mpsc::channel(8);
+        let mut actor = Actor::new(cfg, cmd, Default::default(), Default::default());
+        let (out, mut wire) = mpsc::channel(8);
+        actor.clients.insert(
+            1,
+            Client {
+                out,
+                peer: "test".into(),
+                encrypted: false,
+                hello: true,
+                states: false,
+                closing: None,
+            },
+        );
+        actor.voice_owner = Some(1);
+        actor.device_event(DeviceEvent::VoiceStart {
+            conversation_id: "test".into(),
+            wake_word_phrase: Some("Okay Nabu".into()),
+            use_vad: true,
+            wake_word_audio: Some(WakeWordAudio {
+                id: "okay_nabu".into(),
+                bytes: 48_000,
+                probability: 0.9,
+                cutoff: 0.5,
+            }),
+        });
+        let (_, bytes) = wire.try_recv().unwrap();
+        let request = proto::VoiceAssistantRequest::decode(bytes).unwrap();
+        assert_eq!(request.wake_word_id, "okay_nabu");
+        assert_eq!(request.wake_word_audio_bytes, 48_000);
+        assert_eq!(request.wake_word_probability, 0.9);
+        assert_eq!(request.wake_word_probability_cutoff, 0.5);
+        assert_eq!(request.wake_word_audio_bytes2, 0);
+
+        actor.device_event(DeviceEvent::VoiceStart {
+            conversation_id: "test".into(),
+            wake_word_phrase: None,
+            use_vad: true,
+            wake_word_audio: None,
+        });
+        let (_, bytes) = wire.try_recv().unwrap();
+        let request = proto::VoiceAssistantRequest::decode(bytes).unwrap();
+        assert_eq!(request.wake_word_id, "");
+        assert_eq!(request.wake_word_audio_bytes, 0);
+        assert_eq!(request.wake_word_probability, 0.0);
+        assert_eq!(request.wake_word_probability_cutoff, 0.0);
+    }
+
+    #[test]
+    fn home_assistant_checks_the_wake_word_only_when_it_asks_and_we_offered_it() {
+        use crate::types::VOICE_FEATURE_FLAGS;
+        let cfg = DeviceConfig::new("dot", [0; 6]);
+        assert_ne!(VOICE_FEATURE_FLAGS & 128, 0);
+        assert_eq!(
+            device_info_message(&cfg).voice_assistant_feature_flags & 128,
+            128
+        );
+        for (flags, expected) in [(4 | 8, true), (4, false)] {
+            let (cmd, mut commands) = mpsc::channel(8);
+            let mut actor = Actor::new(
+                DeviceConfig::new("dot", [0; 6]),
+                cmd,
+                Default::default(),
+                Default::default(),
+            );
+            let (out, _wire) = mpsc::channel(8);
+            actor.clients.insert(
+                1,
+                Client {
+                    out,
+                    peer: "test".into(),
+                    encrypted: false,
+                    hello: true,
+                    states: false,
+                    closing: None,
+                },
+            );
+            actor.frame(
+                1,
+                Frame {
+                    id: proto::SubscribeVoiceAssistantRequest::ID,
+                    payload: proto::SubscribeVoiceAssistantRequest {
+                        subscribe: true,
+                        flags,
+                    }
+                    .encode_to_vec()
+                    .into(),
+                },
+            );
+            assert!(matches!(
+                commands.try_recv(),
+                Ok(HaCommand::VoiceSubscribed(true))
+            ));
+            assert!(matches!(
+                commands.try_recv(),
+                Ok(HaCommand::WakeWordAudio(on)) if on == expected
+            ));
+        }
     }
 
     #[test]

@@ -50,6 +50,6 @@ pub use types::{
     EventConfig, HaCommand, InvalidKey, LightConfig, LightState, MediaFormat, MediaPlayerCommand,
     MediaPlayerConfig, MediaPlayerStateKind, MediaPurpose, NumberConfig, NumberMode, SelectConfig,
     SwitchConfig, TextSensorConfig, TimeConfig, TimerEventType, UpdateCommand, UpdateConfig,
-    UpdateState, VOICE_FEATURE_FLAGS, VoiceEventType, WakeWordInfo, mdns_txt, media_feature,
-    parse_encryption_key,
+    UpdateState, VOICE_FEATURE_FLAGS, VoiceEventType, WakeWordAudio, WakeWordInfo, mdns_txt,
+    media_feature, parse_encryption_key,
 };

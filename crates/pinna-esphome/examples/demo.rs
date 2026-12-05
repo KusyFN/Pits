@@ -159,6 +159,7 @@ async fn main() -> anyhow::Result<()> {
                             conversation_id: format!("conv-{run}"),
                             wake_word_phrase: Some(phrase.to_owned()),
                             use_vad: true,
+                            wake_word_audio: None,
                         }).await?;
                         out(json!({"sent": "voice_start", "conversation_id": format!("conv-{run}")}));
                     }
@@ -319,6 +320,7 @@ async fn main() -> anyhow::Result<()> {
                     HaCommand::ClientConnected { peer } => out(json!({"command": "client_connected", "peer": peer})),
                     HaCommand::ClientDisconnected => out(json!({"command": "client_disconnected"})),
                     HaCommand::VoiceSubscribed(s) => out(json!({"command": "voice_subscribed", "subscribed": s})),
+                    HaCommand::WakeWordAudio(on) => out(json!({"command": "wake_word_audio", "on": on})),
                     HaCommand::EncryptionKeySet(k) => out(json!({"command": "encryption_key_set", "key": k.to_vec()})),
                 }
             }

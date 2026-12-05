@@ -8,8 +8,9 @@ use crate::frame::NOISE_PROTOCOL;
 
 /// ESPHome version reported to Home Assistant.
 pub const ESPHOME_VERSION: &str = "2026.9.0";
-/// `voice_assistant_feature_flags`: VOICE_ASSISTANT | API_AUDIO | TIMERS | ANNOUNCE | START_CONVERSATION.
-pub const VOICE_FEATURE_FLAGS: u32 = 1 | 4 | 8 | 16 | 32;
+/// `voice_assistant_feature_flags`: VOICE_ASSISTANT | API_AUDIO | TIMERS | ANNOUNCE | START_CONVERSATION
+/// | WAKE_WORD_AUDIO.
+pub const VOICE_FEATURE_FLAGS: u32 = 1 | 4 | 8 | 16 | 32 | 128;
 
 /// A wake word offered to Home Assistant.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +18,17 @@ pub struct WakeWordInfo {
     pub id: String,
     pub wake_word: String,
     pub trained_languages: Vec<String>,
+}
+
+/// The wake word that started a run, for Home Assistant to check again (ADR 0049).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WakeWordAudio {
+    /// The wake word's id, as offered in [`WakeWordInfo`].
+    pub id: String,
+    /// Length of the audio before the detection that is sent first in the stream.
+    pub bytes: u32,
+    pub probability: f32,
+    pub cutoff: f32,
 }
 
 /// The LED ring exposed as an RGB light.
@@ -395,6 +407,7 @@ pub enum DeviceEvent {
         conversation_id: String,
         wake_word_phrase: Option<String>,
         use_vad: bool,
+        wake_word_audio: Option<WakeWordAudio>,
     },
     /// 16 kHz s16le mono; only forwarded between `VoiceStart` and `VoiceAudioEnd`/`VoiceStop`.
     VoiceAudio(Bytes),
@@ -527,6 +540,8 @@ pub enum HaCommand {
         port: u32,
         error: bool,
     },
+    /// Whether Home Assistant checks the wake word (sent after each subscription).
+    WakeWordAudio(bool),
     VoiceEvent {
         event: VoiceEventType,
         data: Vec<(String, String)>,

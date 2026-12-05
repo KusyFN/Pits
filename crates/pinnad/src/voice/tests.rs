@@ -153,6 +153,7 @@ fn start(id: &str, phrase: Option<&str>) -> DeviceEvent {
         conversation_id: id.into(),
         wake_word_phrase: phrase.map(str::to_owned),
         use_vad: true,
+        wake_word_audio: None,
     }
 }
 

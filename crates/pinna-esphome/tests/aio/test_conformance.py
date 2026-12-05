@@ -50,10 +50,11 @@ from aioesphomeapi.model import (
     UpdateInfo,
     UpdateState,
     VoiceAssistantEventType as VE,
+    VoiceAssistantFeature as VF,
     VoiceAssistantTimerEventType as VT,
 )
 
-assert importlib.metadata.version("aioesphomeapi") == "46.2.0", "pinned client required"
+assert importlib.metadata.version("aioesphomeapi") == "46.30.0", "pinned client required"
 
 ROOT = Path(__file__).resolve().parents[4]
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
@@ -167,7 +168,7 @@ async def test_hello_and_device_info(client, demo):
     assert info.project_name == "pinna.satellite"
     assert info.suggested_area == "Lab"
     assert info.webserver_port == 80
-    assert info.voice_assistant_feature_flags == 61
+    assert info.voice_assistant_feature_flags == 189
 
 
 @pytest.mark.asyncio
@@ -741,6 +742,31 @@ async def test_voice_stop_reaches_client(client, demo):
     await demo.wait(demo.cmd("voice_started"), "voice_started")
     demo.send("stop")
     await eventually(lambda: stops, "handle_stop")
+
+
+@pytest.mark.asyncio
+async def test_wake_word_audio_is_offered_and_subscribed(client, demo):
+    info = await client.device_info()
+    assert info.voice_assistant_feature_flags & VF.WAKE_WORD_AUDIO
+
+    async def start(*a):
+        return 0
+
+    async def stop(abort):
+        pass
+
+    async def capture(*a):
+        pass
+
+    unsub = client.subscribe_voice_assistant(
+        handle_start=start,
+        handle_stop=stop,
+        handle_audio=capture,
+        wake_word_audio=True,
+    )
+    await demo.wait(lambda l: l.get("command") == "voice_subscribed" and l["subscribed"], "subscription")
+    await demo.wait(lambda l: l.get("command") == "wake_word_audio" and l["on"], "wake word audio on")
+    unsub()
 
 
 @pytest.mark.asyncio

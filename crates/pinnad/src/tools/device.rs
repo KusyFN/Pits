@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 use super::{Args, Caller, DeviceTools, calendar, message, notes, radio, update};
 use crate::checks::{self, TIMER_NAME_MAX};
+use crate::group::Group;
+use crate::group::model::Member;
 use crate::leds::LightEffect;
 use crate::settings::Mode;
 use crate::voice::{ApiCommand, RingLight, RingLightPatch, SettingsPatch, Snapshot, TimerSnapshot};
@@ -35,6 +37,7 @@ pub(super) enum Op {
     CancelRequest,
     Speak,
     SendMessage,
+    BabyMonitor,
     Status,
     Time,
     Weather,
@@ -214,7 +217,78 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
             let group = tools.kit.group().ok_or(message::NO_ONE)?;
             message::send(group, args.need_text("to")?, args.need_text("text")?).await
         }
+        Op::BabyMonitor => baby_monitor(tools, args).await,
         Op::Status => Ok(status(&tools.status.borrow(), Instant::now()).to_string()),
+    }
+}
+
+/// `baby_monitor` (ADR 0046): play a member's room on this satellite, or stop
+/// the room that plays. Stopping always works.
+async fn baby_monitor(tools: &DeviceTools, args: &Args) -> Result<String, String> {
+    let listener = tools
+        .kit
+        .listener()
+        .ok_or_else(|| "This satellite can't play a baby monitor.".to_owned())?;
+    match args.need_text("action")? {
+        "stop" => Ok(match listener.playing() {
+            Some((_, name)) => {
+                listener.stop().await;
+                format!("Stopped playing {name}'s baby monitor.")
+            }
+            None => "No baby monitor was playing.".to_owned(),
+        }),
+        "listen" => {
+            let group = tools
+                .kit
+                .group()
+                .ok_or_else(|| "This satellite isn't in a group.".to_owned())?;
+            let mode = match args.text("mode") {
+                None | Some("on_noise") => crate::monitor::tap::Mode::OnNoise,
+                Some("always") => crate::monitor::tap::Mode::Always,
+                Some(other) => {
+                    return Err(format!("{other} isn't a mode: use on_noise or always."));
+                }
+            };
+            let member = room(group, args.text("satellite"))?;
+            listener
+                .start(&member.mac, mode)
+                .await
+                .map_err(|refused| refused.sentence().to_owned())?;
+            Ok(format!(
+                "Playing {}'s baby monitor. The satellite says so itself, so don't repeat it.",
+                member.name
+            ))
+        }
+        other => Err(format!("{other} isn't an action: use listen or stop.")),
+    }
+}
+
+/// The member whose room `listen` plays: the one named, or the only other
+/// member whose baby monitor is on (ADR 0046).
+fn room(group: &Group, satellite: Option<&str>) -> Result<Member, String> {
+    let members = group.other_members();
+    if let Some(name) = satellite {
+        return message::named(group, &members, name).map(|(member, _)| member);
+    }
+    let on: Vec<Member> = members
+        .into_iter()
+        .map(|(member, _)| member)
+        .filter(|member| {
+            group
+                .peer(&member.mac)
+                .is_some_and(|peer| peer.baby_monitor)
+        })
+        .collect();
+    match on.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err("No member's baby monitor is on. Hold Action for 2 seconds on the satellite in the room to turn it on.".to_owned()),
+        many => {
+            let names: Vec<&str> = many.iter().map(|member| member.name.as_str()).collect();
+            Err(format!(
+                "More than one member's baby monitor is on: {}. Name the satellite to play.",
+                names.join(", ")
+            ))
+        }
     }
 }
 

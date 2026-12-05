@@ -35,6 +35,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::group::Group;
 use crate::leds::LightEffect;
 use crate::metrics::{Counters, Via};
+use crate::monitor::play::Player;
 use crate::people::People;
 use crate::standalone::{AssistLive, OwnerMcp};
 use crate::updates::Updater;
@@ -92,7 +93,8 @@ pub enum Topic {
     Timers,
     /// The time, the weather and the satellite's status.
     Information,
-    /// Speaking, messages to other satellites, and stopping a request.
+    /// Speaking, messages to other satellites, playing another member's room
+    /// (ADR 0046), and stopping a request.
     Speech,
     /// The assistant mode and updates.
     System,
@@ -738,6 +740,35 @@ static TOOLS: &[Tool] = &[
         op: Op::SendMessage,
     },
     Tool {
+        name: "baby_monitor",
+        topic: Topic::Speech,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "Play another satellite's baby monitor, that is its room, aloud on this satellite, or stop the room that plays. Only a room that someone at the room turned on with the Action button can be played. Use it only when the person asks.",
+        params: &[
+            Param {
+                name: "action",
+                kind: Kind::Choice(&["listen", "stop"]),
+                required: true,
+                about: "listen to a room, or stop the room that plays.",
+            },
+            Param {
+                name: "satellite",
+                kind: Kind::Text,
+                required: false,
+                about: "The satellite whose room to play, by its name. Leave it out when only one other member's baby monitor is on.",
+            },
+            Param {
+                name: "mode",
+                kind: Kind::Choice(&["on_noise", "always"]),
+                required: false,
+                about: "What the room sends: on_noise (the default) sends sounds only when there is noise, always sends everything.",
+            },
+        ],
+        op: Op::BabyMonitor,
+    },
+    Tool {
         name: "speak",
         topic: Topic::Speech,
         reach: Reach::McpOnly,
@@ -927,6 +958,8 @@ pub struct ToolKit {
     /// What the update tools use; without one they answer with an error.
     updater: Option<Arc<Updater>>,
     group: Option<Arc<Group>>,
+    /// The room this satellite plays for another member (ADR 0046).
+    listener: Option<Player>,
     /// The people and their notes, for the note tools.
     people: Option<Arc<People>>,
 }
@@ -939,8 +972,19 @@ impl ToolKit {
             counters,
             updater: None,
             group: None,
+            listener: None,
             people: None,
         }
+    }
+
+    /// The listener, for the `baby_monitor` tool (ADR 0046).
+    pub fn with_listener(mut self, listener: Player) -> Self {
+        self.listener = Some(listener);
+        self
+    }
+
+    pub fn listener(&self) -> Option<&Player> {
+        self.listener.as_ref()
     }
 
     /// The people the note tools keep their notes with (ADR 0042).
@@ -1042,7 +1086,11 @@ impl DeviceTools {
     fn offers(&self, tool: &Tool, grouped: bool) -> bool {
         match (self.surface, tool.remote) {
             (Surface::Run, Remote::Only(_)) => grouped,
-            _ => tool.reach.offers(self.surface) && (tool.name != message::NAME || grouped),
+            // Both need a group with another member (ADR 0026, ADR 0046).
+            _ => {
+                tool.reach.offers(self.surface)
+                    && (![message::NAME, "baby_monitor"].contains(&tool.name) || grouped)
+            }
         }
     }
 
@@ -1685,13 +1733,13 @@ mod tests {
         assert_eq!(listed.len(), TOOLS.len());
         for tool in &listed {
             // A tool that starts off is not in a list until it is turned on.
-            // send_message is the brain's, but offered only in a group with
-            // another member heard; cancel_request is the brain's there too,
-            // for another member only. The calendar tools are offered when
-            // the request sees a calendar.
+            // send_message and baby_monitor are the brain's, but offered only
+            // in a group with another member heard; cancel_request is the
+            // brain's there too, for another member only. The calendar tools
+            // are offered when the request sees a calendar.
             let offered = run_names.iter().any(|n| n == tool.name)
                 || tool.off_by_default
-                || [message::NAME, "cancel_request"].contains(&tool.name)
+                || [message::NAME, "baby_monitor", "cancel_request"].contains(&tool.name)
                 || [calendar::EVENTS, calendar::ADD, calendar::REMOVE].contains(&tool.name);
             assert_eq!(tool.brain, offered, "{}", tool.name);
             assert_eq!(tool.mcp, mcp_names.iter().any(|n| n == tool.name));

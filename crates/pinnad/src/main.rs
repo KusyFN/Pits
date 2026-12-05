@@ -1369,6 +1369,7 @@ async fn main() -> Result<()> {
     let tool_kit = tools::ToolKit::new(shared.counters.clone())
         .with_updater(updater.clone())
         .with_group(group.clone())
+        .with_listener(listener.clone())
         .with_people(people.clone());
     let mcp_server = Arc::new(mcp::McpServer::new(
         assistant.clone(),

@@ -323,7 +323,9 @@ impl Sat {
             service.clone(),
             brain.inputs.clone(),
             status_rx,
-            ToolKit::new(counters.clone()).with_group(group.clone()),
+            ToolKit::new(counters.clone())
+                .with_group(group.clone())
+                .with_listener(listener.clone()),
             "0.4.0",
         ));
         let auth = Auth::new(service.clone(), &mac, brain.inputs.clone());
@@ -640,7 +642,9 @@ fn tools_on(sat: &Sat, surface: Surface) -> DeviceTools {
         Surface::Mcp => Caller::Mcp,
     };
     DeviceTools::new(
-        &ToolKit::new(crate::metrics::Counters::default()).with_group(sat.group.clone()),
+        &ToolKit::new(crate::metrics::Counters::default())
+            .with_group(sat.group.clone())
+            .with_listener(sat.listener.clone()),
         mpsc::channel(64).0,
         sat.status.subscribe(),
         Arc::new(AssistLive::empty()),
@@ -2844,7 +2848,11 @@ async fn the_brain_names_another_member_only_in_a_group_and_mcp_stays_as_it_is()
     let takes_satellite = |specs: &std::collections::BTreeMap<String, pinna_mcp::ToolSpec>| {
         specs
             .values()
-            .filter(|s| s.input_schema["properties"].get("satellite").is_some())
+            // baby_monitor's satellite names the room it plays here, not a
+            // member the call goes to (ADR 0046).
+            .filter(|s| {
+                s.name != "baby_monitor" && s.input_schema["properties"].get("satellite").is_some()
+            })
             .map(|s| s.name.clone())
             .collect::<Vec<_>>()
     };
@@ -2889,7 +2897,7 @@ async fn the_brain_names_another_member_only_in_a_group_and_mcp_stays_as_it_is()
     // limit of 64 holds.
     let mut names: Vec<&String> = in_group.keys().collect();
     names.retain(|n| !plain.contains_key(*n));
-    assert_eq!(names, ["cancel_request", "send_message"]);
+    assert_eq!(names, ["baby_monitor", "cancel_request", "send_message"]);
 
     // /mcp's tools are byte for byte what they were, in or out of a group.
     assert_eq!(mcp().await, alone);
@@ -4476,7 +4484,11 @@ async fn a_room_is_refused_and_saved_nothing_when_it_cannot_play() {
         .start(&hall.mac, Listen::OnNoise)
         .await
         .unwrap_err();
-    assert!(silent.sentence().contains("volume"), "{}", silent.sentence());
+    assert!(
+        silent.sentence().contains("volume"),
+        "{}",
+        silent.sentence()
+    );
     kitchen.status.send_modify(|s| s.volume = 50);
     // A room that is off refuses the stream, which is an error to the caller.
     assert!(
@@ -4559,4 +4571,125 @@ async fn a_room_whose_group_goes_off_is_a_broken_link_that_reconnects() {
         Some(nursery.mac.clone())
     );
     assert!(kitchen.service.group().room.is_some());
+}
+
+/// `sat`'s brain calls `baby_monitor` (ADR 0046).
+async fn play(sat: &Sat, args: Value) -> ToolOutput {
+    tools_on(sat, Surface::Run).call("baby_monitor", args).await
+}
+
+/// Whether `sat`'s brain on `surface` is offered `baby_monitor`.
+async fn offers_baby_monitor(sat: &Sat, surface: Surface) -> bool {
+    tools_on(sat, surface)
+        .specs()
+        .await
+        .iter()
+        .any(|s| s.name == "baby_monitor")
+}
+
+/// The brain is offered `baby_monitor` in a group with another member, and
+/// not over /mcp (ADR 0046).
+#[tokio::test]
+async fn baby_monitor_is_offered_in_a_group_and_not_over_mcp() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery"]).await;
+    let (kitchen, nursery) = (&s[0], &s[1]);
+    assert!(!offers_baby_monitor(kitchen, Surface::Run).await);
+    grouped(&[kitchen, nursery]).await;
+    // A member's mode arrives with its signed exchange.
+    kitchen.exchange(None).await;
+    assert!(offers_baby_monitor(kitchen, Surface::Run).await);
+    assert!(!offers_baby_monitor(kitchen, Surface::Mcp).await);
+}
+
+/// `listen` plays the room it names, and the result says the listener says
+/// so itself. A name no one has is an error (ADR 0046).
+#[tokio::test]
+async fn listen_plays_the_room_it_names() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery"]).await;
+    let (kitchen, nursery) = (&s[0], &s[1]);
+    grouped(&[kitchen, nursery]).await;
+    nursery.monitor.turn_on();
+    kitchen.exchange(None).await;
+    let out = play(
+        kitchen,
+        json!({"action": "listen", "satellite": "nursery", "mode": "always"}),
+    )
+    .await;
+    assert_eq!(
+        out,
+        ToolOutput::ok(
+            "Playing Nursery's baby monitor. The satellite says so itself, so don't repeat it."
+        )
+    );
+    assert_eq!(
+        kitchen.listener.playing().map(|(mac, _)| mac),
+        Some(nursery.mac.clone())
+    );
+    let unknown = play(kitchen, json!({"action": "listen", "satellite": "Attic"})).await;
+    assert!(unknown.is_error, "{}", unknown.text);
+}
+
+/// Without a name, `listen` plays the one other member's room that is on.
+#[tokio::test]
+async fn listen_without_a_name_plays_the_one_room_that_is_on() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery", "Hall"]).await;
+    grouped(&[&s[0], &s[1], &s[2]]).await;
+    let (kitchen, nursery) = (&s[0], &s[1]);
+    nursery.monitor.turn_on();
+    kitchen.exchange(None).await;
+    let out = play(kitchen, json!({"action": "listen"})).await;
+    assert!(!out.is_error, "{}", out.text);
+    assert_eq!(
+        kitchen.listener.playing().map(|(mac, _)| mac),
+        Some(nursery.mac.clone())
+    );
+}
+
+/// Without a name, `listen` refuses with no room on, and names the two that
+/// are on (ADR 0046).
+#[tokio::test]
+async fn listen_without_a_name_refuses_with_none_or_two_on() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery", "Hall"]).await;
+    grouped(&[&s[0], &s[1], &s[2]]).await;
+    let kitchen = &s[0];
+    kitchen.exchange(None).await;
+    let none = play(kitchen, json!({"action": "listen"})).await;
+    assert_eq!(
+        none,
+        ToolOutput::error(
+            "No member's baby monitor is on. Hold Action for 2 seconds on the satellite in the room to turn it on."
+        )
+    );
+    s[1].monitor.turn_on();
+    s[2].monitor.turn_on();
+    kitchen.exchange(None).await;
+    let two = play(kitchen, json!({"action": "listen"})).await;
+    assert!(two.is_error, "{}", two.text);
+    assert!(
+        two.text.contains("Hall") && two.text.contains("Nursery"),
+        "{}",
+        two.text
+    );
+    assert!(kitchen.listener.playing().is_none());
+}
+
+/// `stop` works when nothing plays, and stops the room that does (ADR 0046).
+#[tokio::test]
+async fn stop_works_when_nothing_plays() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery"]).await;
+    grouped(&[&s[0], &s[1]]).await;
+    let (kitchen, nursery) = (&s[0], &s[1]);
+    kitchen.exchange(None).await;
+    assert_eq!(
+        play(kitchen, json!({"action": "stop"})).await,
+        ToolOutput::ok("No baby monitor was playing.")
+    );
+    nursery.monitor.turn_on();
+    kitchen.exchange(None).await;
+    play(kitchen, json!({"action": "listen", "satellite": "Nursery"})).await;
+    assert_eq!(
+        play(kitchen, json!({"action": "stop"})).await,
+        ToolOutput::ok("Stopped playing Nursery's baby monitor.")
+    );
+    assert!(kitchen.listener.playing().is_none());
 }

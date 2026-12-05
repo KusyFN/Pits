@@ -145,6 +145,13 @@ async fn run_process(args: &[OsString], staged: &Path, threshold: f32) -> Result
         .arg(threshold.to_string())
         // No log line may mix into the one line the test prints.
         .env("RUST_LOG", "off")
+        // glibc reserves 64 MiB of address space for each thread that
+        // allocates, so the cap would count the runtime's threads rather
+        // than the model. Measured on an x86_64 glibc host: the check of a
+        // shipped model failed in 8 of 8 runs under 248 MiB and in some
+        // runs under 256 MiB, and passed in 12 of 12 with one arena. musl,
+        // which the satellite runs, ignores the variable.
+        .env("MALLOC_ARENA_MAX", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

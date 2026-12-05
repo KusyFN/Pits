@@ -2,7 +2,7 @@
   import { drawingFor } from "../../../design/devices/index.ts";
   import type { GetUpdatesResponse } from "../gen/pinna/v1/device_pb.ts";
   import { brainLabel, failureText, isStandalone } from "../lib/assistant.ts";
-  import { callFor, callHint, callTitle, hangUpLabel } from "../lib/call.ts";
+  import { callElapsed, callEnd, callHint, callTitle, hangUpLabel } from "../lib/call.ts";
   import Confirm from "../lib/Confirm.svelte";
   import Controls from "../lib/Controls.svelte";
   import Device from "../lib/Device.svelte";
@@ -25,6 +25,7 @@
     band,
     confirmationWarning,
     displayName,
+    CALL_STATE,
     health,
     heldText,
     homeAssistantBlocked,
@@ -51,7 +52,9 @@
   // While no password is set, anyone on the network can control the satellite (ADR 0029).
   const notice = $derived(openNotice(security.state, standalone));
   // A call with another member (ADR 0037): someone at the satellite answers it, and either side hangs it up.
-  const call = $derived(live ? s?.call : undefined);
+  // It stays while the link reconnects, but an ended one, which the satellite clears after 10 s, doesn't.
+  const call = $derived(s?.call && (live || s.call.state !== CALL_STATE.ended) ? s.call : undefined);
+  const callTime = $derived(call && callElapsed(call.state, Number(call.sinceUnixMs), device.now));
   let hangingUp = $state(false);
   async function hangUp() {
     hangingUp = true;
@@ -197,11 +200,21 @@
           {#if callHint(call)}
             <p>{callHint(call)}</p>
           {/if}
+          {#if callEnd(call)}
+            <p>{callEnd(call)}</p>
+          {/if}
         </div>
-        <p>For {callFor(Number(call.sinceUnixMs), device.now)}</p>
-        <div>
-          <button class="pn-btn" disabled={hangingUp || !live} onclick={hangUp}>{hangUpLabel(call.state)}</button>
-        </div>
+        {#if callTime}
+          <p>{callTime}</p>
+        {/if}
+        {#if !live}
+          <p>The satellite isn't reachable, so the call may have ended.</p>
+        {/if}
+        {#if call.state !== CALL_STATE.ended}
+          <div>
+            <button class="pn-btn" disabled={hangingUp || !live} onclick={hangUp}>{hangUpLabel(call.state)}</button>
+          </div>
+        {/if}
       </div>
     </div>
   {/if}

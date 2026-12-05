@@ -37,6 +37,8 @@ import {
   BabyMonitorSensitivity,
   BluetoothState,
   ButtonAction,
+  CallEnd,
+  CallRefusal,
   CallState,
   ConfirmationState,
   DeviceService,
@@ -154,14 +156,38 @@ const baby: { on: boolean; onSince: number; playing?: { mac: string; name: strin
 };
 
 // A call with another member (ADR 0037). `PINNA_MOCK_CALL` starts one in the state it
-// names when `npm run dev:mock` runs: ringing, ringing-all, calling, calling-all or connected. HangUp ends it.
-type MockCall = { state: CallState; mac: string; name: string; everyone: boolean };
+// names when `npm run dev:mock` runs: ringing, ringing-all, calling, calling-all, connected, or
+// ended and refused, which stay to show the card a call leaves. HangUp ends a call, and the ended
+// call stays 10 s, as pinnad keeps it.
+type MockCall = {
+  state: CallState;
+  mac: string;
+  name: string;
+  everyone: boolean;
+  end?: CallEnd;
+  refusal?: CallRefusal;
+};
 const MOCK_CALLS: Record<string, MockCall> = {
   ringing: { state: CallState.RINGING, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: false },
   "ringing-all": { state: CallState.RINGING, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: true },
   calling: { state: CallState.CALLING, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: false },
   "calling-all": { state: CallState.CALLING, mac: "", name: "", everyone: true },
   connected: { state: CallState.CONNECTED, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: false },
+  ended: {
+    state: CallState.ENDED,
+    mac: "02:00:00:5c:17:a3",
+    name: "Living room",
+    everyone: false,
+    end: CallEnd.NO_AUDIO,
+  },
+  refused: {
+    state: CallState.ENDED,
+    mac: "02:00:00:5c:17:a3",
+    name: "Living room",
+    everyone: false,
+    end: CallEnd.REFUSED,
+    refusal: CallRefusal.BUSY,
+  },
 };
 let call: (MockCall & { since: number }) | undefined;
 const mockCall = MOCK_CALLS[process.env.PINNA_MOCK_CALL ?? ""];
@@ -257,6 +283,8 @@ function status(): Status {
       name: call.name,
       sinceUnixMs: BigInt(call.since),
       everyone: call.everyone,
+      end: call.end ?? CallEnd.UNSPECIFIED,
+      refusal: call.refusal ?? CallRefusal.UNSPECIFIED,
     },
     sendspin: { state: settings.sendspin ? SendspinState.READY : SendspinState.OFF, name: settings.sendspin ? "Kitchen" : "" },
   });
@@ -433,7 +461,14 @@ const device: Partial<ServiceImpl<typeof DeviceService>> = {
     return reply();
   },
   hangUp: () => {
-    call = undefined;
+    if (call && call.state !== CallState.ENDED) {
+      const ended = { ...call, state: CallState.ENDED, end: CallEnd.HUNG_UP, since: Date.now() };
+      call = ended;
+      setTimeout(() => {
+        if (call === ended) call = undefined;
+        changed();
+      }, 10_000);
+    }
     changed();
     return reply();
   },

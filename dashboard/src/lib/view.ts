@@ -427,7 +427,7 @@ export const BABY_MODE = { onNoise: 1, always: 2 } as const;
 export const BABY_LINK = { connecting: 1, connected: 2, muted: 3, lost: 4 } as const;
 export const BABY_SENSITIVITY = { low: 1, medium: 2, high: 3 } as const;
 // pinna.v1.CallState values (generated TS enums, which `node --test` cannot load).
-export const CALL_STATE = { ringing: 1, calling: 2, connected: 3 } as const;
+export const CALL_STATE = { ringing: 1, calling: 2, connected: 3, ended: 4 } as const;
 
 // pinna.v1.WifiSecurity and JoinStage values (TS enums node --test can't load).
 const SECURITY_WORDS: Record<number, string> = {

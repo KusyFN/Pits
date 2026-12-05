@@ -289,6 +289,64 @@ pub fn timer_alarm(sound: AlarmSound) -> Pcm {
     }
 }
 
+/// One ring of an incoming call (ADR 0037): two short bursts, as a phone
+/// rings. The caller plays it again after a pause, so it stays soft.
+pub fn call_ring() -> Pcm {
+    render(
+        &[
+            Note { hz: 480.0, ms: 400 },
+            Note { hz: 0.0, ms: 200 },
+            Note { hz: 480.0, ms: 400 },
+            Note { hz: 0.0, ms: 400 },
+        ],
+        0.3,
+    )
+}
+
+/// What the caller hears while the other side rings (ADR 0037): one soft
+/// tone and a pause. It plays again and again, and is quieter than
+/// [`call_ring`], so the two sides don't sound alike.
+pub fn call_ringback() -> Pcm {
+    render(
+        &[Note { hz: 425.0, ms: 800 }, Note { hz: 0.0, ms: 200 }],
+        0.12,
+    )
+}
+
+/// The call connects (ADR 0037): one bright struck note, on both sides. Not
+/// the two rising notes of [`baby_monitor_on`].
+pub fn call_connected() -> Pcm {
+    ring(
+        &[Strike {
+            hz: 987.77,
+            at_ms: 0,
+        }],
+        60.0,
+        250,
+        300,
+        0.35,
+    )
+}
+
+/// The call ends (ADR 0037): three falling notes, on both sides. Not the two
+/// falling notes of [`baby_monitor_off`].
+pub fn call_ended() -> Pcm {
+    render(
+        &[
+            Note {
+                hz: 698.46,
+                ms: 100,
+            },
+            Note {
+                hz: 523.25,
+                ms: 100,
+            },
+            Note { hz: 392.0, ms: 180 },
+        ],
+        0.4,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,6 +417,44 @@ mod tests {
         let soft = wake_chime(WakeTone::Soft);
         let peak = soft.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
         assert!((9500..=9900).contains(&peak), "peak {peak}");
+    }
+
+    #[test]
+    fn call_sounds_have_their_lengths() {
+        let ms = |p: Pcm| p.duration().as_millis();
+        assert!((1000..=1500).contains(&ms(call_ring())), "ring");
+        assert_eq!(ms(call_ringback()), 1000, "ringback is one cycle");
+        assert!(ms(call_connected()) <= 400, "connected");
+        assert!(ms(call_ended()) <= 500, "ended");
+    }
+
+    #[test]
+    fn call_sounds_are_audible_and_below_full_scale() {
+        let peak = |p: &Pcm| p.samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
+        for p in [call_ring(), call_ringback(), call_connected(), call_ended()] {
+            assert!(peak(&p) > 1000, "peak {}", peak(&p));
+            assert!(peak(&p) <= 16384, "peak {}", peak(&p));
+        }
+        assert!(peak(&call_ringback()) < peak(&call_ring()));
+    }
+
+    #[test]
+    fn call_sounds_differ_from_each_other_and_from_the_baby_monitor() {
+        let sounds = [
+            call_ring(),
+            call_ringback(),
+            call_connected(),
+            call_ended(),
+            baby_monitor_on(),
+            baby_monitor_off(),
+            baby_monitor_alarm(),
+            error_tone(),
+        ];
+        for (i, a) in sounds.iter().enumerate() {
+            for b in &sounds[i + 1..] {
+                assert_ne!(a.samples, b.samples);
+            }
+        }
     }
 
     #[test]

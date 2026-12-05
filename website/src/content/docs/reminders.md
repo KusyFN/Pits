@@ -84,6 +84,9 @@ repeating one waits for its next time.
 - **While a timer's alarm rings, or a message or an announcement plays,** it
   waits until that ends. A timer that ends during a reminder rings first,
   and the reminder plays again after it.
+- **During a call,** it plays over the call and the call goes on. The first
+  press of the Action button stops it; the next press hangs up the call. See
+  [Call another satellite](/docs/calls/).
 - **With the microphones off,** it rings anyway. Press the Action button to
   stop it.
 - **Alarms due at the same time ring as one.** Stopping it stops all of them.

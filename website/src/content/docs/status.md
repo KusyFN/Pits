@@ -87,6 +87,10 @@ These parts are covered by tests that run without hardware:
 - A satellite plays another member's room as a
   [baby monitor](/docs/baby-monitor/), and raises the alarm when it loses the
   room, in tests that run several satellites in one process.
+- Members of a satellite group [call each other](/docs/calls/): a call rings,
+  is answered, carries sound both ways and ends from either side, in tests
+  that run several satellites in one process. No call has run between two
+  devices yet.
 - The [setup hotspot](/docs/flash/#connect-to-wi-fi) runs in the x86_64
   virtual machine with simulated Wi-Fi radios: a phone joins it, gets an
   address, is sent to the dashboard and scans for networks there; a join
@@ -170,6 +174,10 @@ On the devices:
   alarm tone and the delay from the room to the listener are first guesses,
   to be measured on a device. It isn't a medical device; see
   [What it can't do](/docs/baby-monitor/#what-it-cant-do).
+- **Calls have an echo problem.** The echo canceller has no suppressor, so the
+  other side can hear its own voice back during a call. Whether two people can
+  talk at once, or the calls must take turns, is measured on the devices before
+  a release. See [Echo](/docs/calls/#echo).
 
 ## Planned
 
@@ -183,6 +191,9 @@ On the devices:
   use. For now, a person has extra instructions and notes only.
 - **Notes shared by a satellite group**: the notes for everyone, known to
   every satellite of a group. For now, each satellite keeps its own.
+- **An echo suppressor for calls**: it lowers what a satellite sends while the
+  other side's voice plays, so the other side doesn't hear its own voice back.
+  See [Echo](/docs/calls/#echo).
 - **A setup hotspot password that only the owner can learn**, instead of one
   that every device shares.
 - **64-bit ARM**: the MT8163, the processor of the Echo (2nd gen) and the Echo

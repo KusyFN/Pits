@@ -156,6 +156,17 @@ own voice. The opening is in the receiving satellite's **Language**, under
 **Conversation**. With no **Language** set, or one that Pinna has no wording
 for, it is in English.
 
+## Call another satellite
+
+A satellite in standalone mode can call another member, such as "call the
+kitchen". The people at both satellites talk until one of them hangs up. The
+callee answers with the Action button, or with the wake word when the call is
+to it alone. See [Call another satellite](/docs/calls/).
+
+To stop a satellite from taking calls, select **Assistant > Satellite group**
+on its dashboard, and under **From the group**, turn off **Calls**. **From the
+group** shows while **Satellite group** is on.
+
 ## Use a satellite as a baby monitor
 
 A satellite in a child's room can be a baby monitor that another member
@@ -197,8 +208,9 @@ Satellites only hear each other's claims on the same network.
   holds it, it refused it and why, or it couldn't be reached.
 - A satellite says a message at once when it is idle or plays only music,
   which gets quieter under it. While it answers a request or listens for a
-  follow-up, plays something else, rings an alarm or runs a calibration, or
-  while its microphones are off, it holds the message. Held messages play by
+  follow-up, plays something else, rings an alarm or runs a calibration, is
+  ringing, calling or in a [call](/docs/calls/), or while its microphones are
+  off, it holds the message. Held messages play by
   themselves, oldest first, once it is idle and its microphones are on.
 - A satellite holds at most 5 messages, each for 12 hours at most. It forgets
   them when it restarts and when its **Satellite group** switch is turned
@@ -315,6 +327,7 @@ To see and change the notes, see
 
 ## What's next
 
+- [Call another satellite](/docs/calls/): talk with another member.
 - [Use a satellite as a baby monitor](/docs/baby-monitor/): play the room of
   another member.
 - [Choose what the brain may do](/docs/standalone/#choose-what-the-brain-may-do):

@@ -170,7 +170,7 @@ off until you turn it on:
 
 Then ask, such as "install the update". The satellite installs the release into
 the other slot, as **Install** on **System > Updates** does, and restarts the next time
-it is Idle, with no timer set, nothing playing and the baby monitor off. If the new version doesn't
+it is Idle, with no timer set, nothing playing, no call and the baby monitor off. If the new version doesn't
 work, the satellite goes back to the previous one on its own. To go back by
 hand, see [Go back to an older version](#go-back-to-an-older-version).
 
@@ -193,7 +193,7 @@ progress.
 
 - Home Assistant has no restart button for the satellite, so after an install
   from Home Assistant the satellite restarts on its own once it is Idle, with
-  no timer set, nothing playing and the baby monitor off. If it is Idle when the install finishes,
+  no timer set, nothing playing, no call and the baby monitor off. If it is Idle when the install finishes,
   it restarts at once. To choose when it restarts, install from the
   dashboard.
 - **Skip** belongs to Home Assistant; the satellite doesn't store it.
@@ -232,8 +232,8 @@ When a check has found a release, the satellite:
    ahead, and the next window otherwise.
 2. Checks again at that minute that the release can still be installed, then
    installs it into the other slot, as **Install** does.
-3. Restarts when it is Idle, with no timer set, nothing playing and the baby
-   monitor off, and only
+3. Restarts when it is Idle, with no timer set, nothing playing, no call and
+   the baby monitor off, and only
    inside the window. If the window ends first, the restart waits for the next
    window. **Restart now** on the dashboard works at any time.
 

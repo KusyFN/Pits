@@ -266,7 +266,8 @@ Select **Assistant**, then **Tools**.
   [setting reminders and alarms](/docs/reminders/) (`set_reminder`,
   `list_reminders`, `cancel_reminder`), and
   [passing messages](/docs/satellite-groups/#pass-messages-between-satellites) to other satellites
-  (`send_message`), and playing another satellite's room as a
+  (`send_message`), [calling another satellite](/docs/calls/) (`start_call`),
+  and playing another satellite's room as a
   [baby monitor](/docs/baby-monitor/) (`baby_monitor`). In a satellite group,
   the brain can also
   [control another satellite](/docs/satellite-groups/#control-another-satellite). Only a person can

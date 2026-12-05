@@ -42,6 +42,9 @@ this table wins:
 | Two blue lights that turn slowly around the ring | The Bluetooth pairing window is open: a phone nearby can pair now. It shows in place of a running timer's arc, a notification, the light and the music. See [Pair a phone](/docs/bluetooth/#pair-a-phone) |
 | Red, three short flashes every 4 seconds | The satellite plays a room as a baby monitor and has lost the link to it. See [When the listener loses the room](/docs/baby-monitor/#when-the-listener-loses-the-room). It shows in place of a running timer's arc, a notification, the light and the music |
 | Blue, the whole ring dim and steady, without pulsing | The [baby monitor](/docs/baby-monitor/) is on, and the room's sound goes to another satellite now. It shows in place of a running timer's arc, a notification, the light and the music |
+| Pink, two pulses, then a rest | Another satellite of the group is calling this one. Press Action to answer, or say the wake word when the call is to this satellite alone. It shows in place of a running timer's arc, a notification and the music. See [Call another satellite](/docs/calls/) |
+| Pink, one segment turning slowly | This satellite is calling, and the other side is ringing. Press Action to hang up |
+| Blue, the whole ring dim and steady, without pulsing | A [call](/docs/calls/) is connected, and this satellite's microphone is open to the other side. Press Action to hang up |
 | An amber arc | A timer is running. The arc shows how much time is left |
 | Yellow, the whole ring slowly getting brighter and dimmer | A notification is waiting. See [Notifications](#notifications) |
 | Coloured lights that move with the music, the same on the left and the right: bass at the front, treble at the back | The media player is playing |
@@ -271,7 +274,7 @@ place of the **Microphone off** button. Pinna reads the switch's position; see
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer, a reminder or an alarm rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, says the missed reminders, if there are any, and otherwise clears the notification. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | What you [chose for a hold](#choose-what-the-action-button-does). Until you choose, it turns the [baby monitor](/docs/baby-monitor/) on or off in standalone mode in a satellite group, and does nothing elsewhere. While the baby monitor is on, a hold turns it off whatever you chose, in either mode. Sends a `long_press` event to Home Assistant after 2 seconds |
+| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer, a reminder or an alarm rings, stops it. While a [call](/docs/calls/) rings, answers it; while the device calls or is in a call, hangs up. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, says the missed reminders, if there are any, and otherwise clears the notification. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | What you [chose for a hold](#choose-what-the-action-button-does). Until you choose, it turns the [baby monitor](/docs/baby-monitor/) on or off in standalone mode in a satellite group, and does nothing elsewhere. While the baby monitor is on, a hold turns it off whatever you chose, in either mode. Sends a `long_press` event to Home Assistant after 2 seconds |
 | Volume up | Raises the volume by 5. While calibration runs, raises the wake word sensitivity to catch the strongest near miss heard in the last 15 seconds instead | Keeps raising the volume |
 | Volume down | Lowers the volume by 5. While calibration runs, lowers the wake word sensitivity to ignore the last wake instead | Keeps lowering the volume |
 | Microphone off | Turns the microphones off or on. The Echo Dot (5th gen) has a switch instead of a press | Nothing |
@@ -318,8 +321,8 @@ Other gestures change when a single press acts:
   button. A hold runs its action after 2 seconds, while you still hold the
   button.
 
-When a press stops, clears or confirms something, its second press and its
-hold run no action. If the wake word, a timer alarm, an announcement or
+When a press stops, clears, confirms or answers something, or hangs up a call,
+its second press and its hold run no action. If the wake word, a timer alarm, an announcement or
 anything else that a press acts on starts while a press waits, the press does
 nothing.
 
@@ -345,7 +348,7 @@ seconds and nothing changes. The ring also stops at once when the confirmation
 is canceled: with **Cancel** in the dashboard that asked, or with **Stop it**
 on **Overview** in any signed-in browser. A new confirmation can start a minute
 after the last one was pressed or ran out, and 10 seconds after one was
-canceled.
+canceled. No confirmation starts while the satellite rings for a [call](/docs/calls/) or is in one.
 
 ### Microphone off
 

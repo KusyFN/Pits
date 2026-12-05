@@ -50,6 +50,7 @@ export const DOCS_NAV: DocGroup[] = [
       { slug: "reminders", title: "Set reminders and alarms" },
       { slug: "satellite-groups", title: "Satellite groups" },
       { slug: "baby-monitor", title: "Use a satellite as a baby monitor" },
+      { slug: "calls", title: "Call another satellite" },
     ],
   },
   {

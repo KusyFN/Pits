@@ -42,6 +42,9 @@ for **Hold** under **Action button** on the room's **Voice & sound** page. See
 Only a person at the room can turn it on. There is no switch for it on the
 dashboard, in Home Assistant or by voice.
 
+While the baby monitor is on, the room takes no [calls](/docs/calls/) from
+other satellites. A satellite that calls it hears that it is busy.
+
 While a hold turns the baby monitor on, a short press of the Action button
 still starts a request, but when you let go of the button, not when you
 press it. A hold starts no request. See
@@ -74,6 +77,8 @@ steady blue while its sound goes to the listener.
 
 - **One room at a time.** Playing another room replaces the first, and the
   listener says so.
+- **Not during a call.** A listener in a [call](/docs/calls/) doesn't play a
+  room. The refusal reads "In a call. Hang up first, then play the room."
 - **Up to 3 listeners** can play one room at the same time.
 - **The volume** of the listener sets how loud the room plays. At volume 0
   the listener refuses to play a room. Replies and the listener's own

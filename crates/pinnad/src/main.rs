@@ -484,7 +484,7 @@ async fn capture_loop(
             if shared.baby_monitor.tap.armed() {
                 shared.baby_monitor.muted_frame();
             }
-            shared.call_tap.muted_frame();
+            shared.calls.tap.muted_frame();
             continue;
         }
         // The baby monitor hears the frame before the AGC (ADR 0046). So does
@@ -493,7 +493,7 @@ async fn capture_loop(
         if shared.baby_monitor.tap.armed() {
             shared.baby_monitor.frame(&frame);
         }
-        shared.call_tap.frame(&frame);
+        shared.calls.tap.frame(&frame);
         let pre_gain = pinna_audio::agc::mean_square(&frame);
         // The recording hears the frame before and after the gain (ADR 0030).
         let before_gain = shared.recording.active().then_some(frame);
@@ -1006,7 +1006,7 @@ async fn main() -> Result<()> {
             board.map_or(0.0, |b| b.mics.monitor_gain_db),
         )),
         // A call takes the same fixed gain as the monitor (ADR 0037).
-        call_tap: Arc::new(call::tap::CallTap::new(
+        calls: Arc::new(call::Calls::new(
             board.map_or(0.0, |b| b.mics.monitor_gain_db),
         )),
         ..Shared::default()
@@ -1239,6 +1239,7 @@ async fn main() -> Result<()> {
     ));
     group.set_baby_monitor(shared.baby_monitor.clone());
     group.watch_baby_monitor();
+    shared.calls.set_group(group.clone());
     // The room this satellite plays for another member (ADR 0046). It is
     // saved with the group, so a restart plays it again.
     let listener = monitor::play::Player::new(

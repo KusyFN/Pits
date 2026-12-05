@@ -2,6 +2,7 @@
 //! over the ESPHome API → TTS playback, plus timers, announcements, mute, the
 //! light entity and volume. Single task, all inputs arrive on one channel.
 
+mod call;
 mod gesture;
 mod local;
 pub(crate) mod messages;
@@ -88,8 +89,9 @@ pub struct Shared {
     pub speaker: Arc<crate::people::Speaker>,
     /// The baby monitor's frames, while it is armed (ADR 0046).
     pub baby_monitor: Arc<crate::monitor::BabyMonitor>,
-    /// The microphone for a call between members, while one runs (ADR 0037).
-    pub call_tap: Arc<crate::call::tap::CallTap>,
+    /// Calls between members (ADR 0037): the microphone's tap, the call it
+    /// is served to, and the calls to another member.
+    pub calls: Arc<crate::call::Calls>,
     /// The room this satellite plays for another member, once the satellite
     /// group is up. Home Assistant's stop button uses it (ADR 0046).
     pub listener: std::sync::OnceLock<crate::monitor::play::Player>,
@@ -169,6 +171,11 @@ pub enum Input {
     /// The listener of a baby monitor says a sentence or sounds the alarm
     /// (ADR 0046).
     Monitor(crate::monitor::play::Note),
+    /// A call between members rings, is answered, carries audio or ends
+    /// (ADR 0037).
+    // Nothing sends it until PeerService and start_call are wired in.
+    #[allow(dead_code)]
+    Call(crate::call::Event),
     /// The dashboard waits for a press of Action (ADR 0029).
     Presence(Presence),
     /// A recording from the microphones started (ADR 0030). The Brain shows
@@ -1341,6 +1348,7 @@ impl Brain {
             Input::RunTool { run, cmd } => self.run_tool(run, cmd).await,
             Input::Message(delivery) => self.take_message(delivery, Instant::now()),
             Input::Monitor(note) => self.baby_monitor_note(note),
+            Input::Call(event) => self.call_event(event).await,
             Input::Claim(claim) => {
                 let sink = self.claims.clone().filter(|sink| sink.on());
                 if let Some(sink) = sink

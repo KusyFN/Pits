@@ -11,6 +11,7 @@ mod auth;
 mod bluetooth;
 mod boot;
 mod calibration;
+mod call;
 mod checks;
 mod clock;
 mod config;
@@ -483,12 +484,16 @@ async fn capture_loop(
             if shared.baby_monitor.tap.armed() {
                 shared.baby_monitor.muted_frame();
             }
+            shared.call_tap.muted_frame();
             continue;
         }
-        // The baby monitor hears the frame before the AGC (ADR 0046).
+        // The baby monitor hears the frame before the AGC (ADR 0046). So does
+        // a call, which takes the frame borrowed and copies it only while
+        // subscribed.
         if shared.baby_monitor.tap.armed() {
             shared.baby_monitor.frame(&frame);
         }
+        shared.call_tap.frame(&frame);
         let pre_gain = pinna_audio::agc::mean_square(&frame);
         // The recording hears the frame before and after the gain (ADR 0030).
         let before_gain = shared.recording.active().then_some(frame);
@@ -998,6 +1003,10 @@ async fn main() -> Result<()> {
     let shared = Arc::new(Shared {
         // A computer has no board, so the monitor's tap takes no gain.
         baby_monitor: Arc::new(monitor::BabyMonitor::new(
+            board.map_or(0.0, |b| b.mics.monitor_gain_db),
+        )),
+        // A call takes the same fixed gain as the monitor (ADR 0037).
+        call_tap: Arc::new(call::tap::CallTap::new(
             board.map_or(0.0, |b| b.mics.monitor_gain_db),
         )),
         ..Shared::default()

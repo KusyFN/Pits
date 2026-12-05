@@ -88,6 +88,8 @@ pub struct Shared {
     pub speaker: Arc<crate::people::Speaker>,
     /// The baby monitor's frames, while it is armed (ADR 0046).
     pub baby_monitor: Arc<crate::monitor::BabyMonitor>,
+    /// The microphone for a call between members, while one runs (ADR 0037).
+    pub call_tap: Arc<crate::call::tap::CallTap>,
     /// The room this satellite plays for another member, once the satellite
     /// group is up. Home Assistant's stop button uses it (ADR 0046).
     pub listener: std::sync::OnceLock<crate::monitor::play::Player>,

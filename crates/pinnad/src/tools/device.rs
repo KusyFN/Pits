@@ -164,7 +164,7 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
                 return Ok(format!("The satellite is already in {label} mode."));
             }
             let snapshot = tools.ask(|r| ApiCommand::SwitchMode(mode, r)).await?;
-            Ok(match (snapshot.mode == mode, tools.caller) {
+            let said = match (snapshot.mode == mode, tools.caller) {
                 (true, _) => format!("Switched to {label} mode."),
                 (false, Caller::Run(_)) => {
                     format!("Switching to {label} once this reply has played.")
@@ -172,6 +172,17 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
                 (false, Caller::Mcp | Caller::Peer) => {
                     format!("Switching to {label} once the satellite is idle.")
                 }
+            };
+            // Reminders ring only in standalone mode (ADR 0047): the switch
+            // says how many go quiet, as the dashboard's does.
+            let kept = match (mode, tools.kit.reminders()) {
+                (Mode::HomeAssistant, Some(store)) => store.all().len(),
+                _ => 0,
+            };
+            Ok(match kept {
+                0 => said,
+                1 => format!("{said} 1 reminder won't ring in Home Assistant mode."),
+                n => format!("{said} {n} reminders won't ring in Home Assistant mode."),
             })
         }
         Op::Updates => update::updates(tools).await,

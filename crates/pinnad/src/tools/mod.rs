@@ -1718,6 +1718,60 @@ mod tests {
         assert!(other.is_error);
     }
 
+    /// The switch to Home Assistant mode says how many reminders won't ring
+    /// there (ADR 0047).
+    #[tokio::test]
+    async fn switching_to_home_assistant_says_how_many_reminders_wont_ring() {
+        use crate::people::notes::{EVERYONE, Source};
+        use crate::reminders::{NewReminder, Reminders, Repeat};
+        let d = Device::start(Mode::Standalone).await;
+        let people = crate::people::People::open(
+            &crate::people::Paths::beside(&d._dir.path().join("settings.toml")),
+            std::path::PathBuf::new(),
+        );
+        let store = Arc::new(Reminders::open(
+            &d._dir.path().join("reminders.toml"),
+            &d._dir.path().join("reminders"),
+            people,
+        ));
+        let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+        for hour in [7, 8] {
+            store
+                .add(
+                    NewReminder {
+                        list: EVERYONE.into(),
+                        at: now.date().tomorrow().unwrap().at(hour, 0, 0, 0),
+                        repeat: Repeat::Once,
+                        text: None,
+                        audio: None,
+                        source: Source::Dashboard,
+                    },
+                    &now,
+                )
+                .unwrap();
+        }
+        let kit =
+            crate::tools::ToolKit::new(crate::metrics::Counters::default()).with_reminders(store);
+        let tools = DeviceTools::new(
+            &kit,
+            d.inputs.clone(),
+            d.status.clone(),
+            live(&[]),
+            Surface::Mcp,
+            Caller::Mcp,
+        );
+
+        let out = tools
+            .call("switch_assistant", json!({"mode": "home_assistant"}))
+            .await;
+        assert_eq!(
+            out,
+            ToolOutput::ok(
+                "Switched to Home Assistant mode. 2 reminders won't ring in Home Assistant mode."
+            )
+        );
+    }
+
     #[tokio::test]
     async fn a_switched_off_switch_assistant_is_refused() {
         let d = Device::start(Mode::Standalone).await;

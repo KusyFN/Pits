@@ -188,14 +188,17 @@
   </section>
 
   {#if call}
-    <div class="pn-notice" role="status">
+    <div class="pn-notice">
       <Icon name="voice" class="pn-icon pn-notice-icon" />
       <div class="pn-notice-body">
-        <p class="pn-notice-title">{callTitle(call)}</p>
+        <!-- The timer stays out of the live region, so a screen reader doesn't read it every second. -->
+        <div class="pn-notice-body" role="status">
+          <p class="pn-notice-title">{callTitle(call)}</p>
+          {#if callHint(call)}
+            <p>{callHint(call)}</p>
+          {/if}
+        </div>
         <p>For {callFor(Number(call.sinceUnixMs), device.now)}</p>
-        {#if callHint(call)}
-          <p>{callHint(call)}</p>
-        {/if}
         <div>
           <button class="pn-btn" disabled={hangingUp || !live} onclick={hangUp}>{hangUpLabel(call.state)}</button>
         </div>

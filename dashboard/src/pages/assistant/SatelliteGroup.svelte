@@ -296,7 +296,7 @@
         checked={s.settings?.calls ?? true}
         disabled={!live}
         busy={device.busy}
-        hint="Other members can call this satellite. Someone here answers with the Action button or the wake word."
+        hint="Other members can call this satellite. Someone here answers with the Action button, or with the wake word for a call to this satellite alone. Off, rings are refused and a call under way ends."
         toggle={(on) => device.updateSettings({ calls: on })}
       />
       <SwitchRow

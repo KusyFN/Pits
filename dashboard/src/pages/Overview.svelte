@@ -193,8 +193,8 @@
       <div class="pn-notice-body">
         <p class="pn-notice-title">{callTitle(call)}</p>
         <p>For {callFor(Number(call.sinceUnixMs), device.now)}</p>
-        {#if callHint(call.state)}
-          <p>{callHint(call.state)}</p>
+        {#if callHint(call)}
+          <p>{callHint(call)}</p>
         {/if}
         <div>
           <button class="pn-btn" disabled={hangingUp || !live} onclick={hangUp}>{hangUpLabel(call.state)}</button>

@@ -18,12 +18,19 @@ test("a call to every member has no name until one answers", () => {
 });
 
 test("only a ring tells how to answer, and it is declined rather than hung up", () => {
-  assert.equal(callHint(ringing), "Press Action or say the wake word on this satellite to answer.");
-  assert.equal(callHint(calling), undefined);
-  assert.equal(callHint(connected), undefined);
+  assert.equal(
+    callHint({ state: ringing, everyone: false }),
+    "Press Action or say the wake word on this satellite to answer.",
+  );
+  assert.equal(callHint({ state: calling, everyone: false }), undefined);
+  assert.equal(callHint({ state: connected, everyone: false }), undefined);
   assert.equal(hangUpLabel(ringing), "Decline");
   assert.equal(hangUpLabel(calling), "Hang up");
   assert.equal(hangUpLabel(connected), "Hang up");
+});
+
+test("a ring to every member is answered with Action only", () => {
+  assert.equal(callHint({ state: ringing, everyone: true }), "Press Action on this satellite to answer.");
 });
 
 test("the length counts up from when the state began", () => {

@@ -2257,6 +2257,7 @@ it. Then both talk at once until one of them ends it.
 | `mac` | `string` | The other member, in lowercase colon form. Empty while this satellite calls every member and none has answered yet. |
 | `name` | `string` | The other member's friendly name. Empty while this satellite calls every member and none has answered yet. |
 | `since_unix_ms` | `uint64` | When the call took its state, in milliseconds since the Unix epoch. |
+| `everyone` | `bool` | The call rings every member, and the first to answer gets it. While it rings here, only the Action button answers it, not the wake word. |
 
 ### Choice
 

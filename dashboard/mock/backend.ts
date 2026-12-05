@@ -154,14 +154,16 @@ const baby: { on: boolean; onSince: number; playing?: { mac: string; name: strin
 };
 
 // A call with another member (ADR 0037). `PINNA_MOCK_CALL` starts one in the state it
-// names when `npm run dev:mock` runs: ringing, calling, calling-all or connected. HangUp ends it.
-const MOCK_CALLS: Record<string, { state: CallState; mac: string; name: string }> = {
-  ringing: { state: CallState.RINGING, mac: "02:00:00:5c:17:a3", name: "Living room" },
-  calling: { state: CallState.CALLING, mac: "02:00:00:5c:17:a3", name: "Living room" },
-  "calling-all": { state: CallState.CALLING, mac: "", name: "" },
-  connected: { state: CallState.CONNECTED, mac: "02:00:00:5c:17:a3", name: "Living room" },
+// names when `npm run dev:mock` runs: ringing, ringing-all, calling, calling-all or connected. HangUp ends it.
+type MockCall = { state: CallState; mac: string; name: string; everyone: boolean };
+const MOCK_CALLS: Record<string, MockCall> = {
+  ringing: { state: CallState.RINGING, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: false },
+  "ringing-all": { state: CallState.RINGING, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: true },
+  calling: { state: CallState.CALLING, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: false },
+  "calling-all": { state: CallState.CALLING, mac: "", name: "", everyone: true },
+  connected: { state: CallState.CONNECTED, mac: "02:00:00:5c:17:a3", name: "Living room", everyone: false },
 };
-let call: { state: CallState; mac: string; name: string; since: number } | undefined;
+let call: (MockCall & { since: number }) | undefined;
 const mockCall = MOCK_CALLS[process.env.PINNA_MOCK_CALL ?? ""];
 if (mockCall) call = { ...mockCall, since: Date.now() - 42_000 };
 
@@ -249,7 +251,13 @@ function status(): Status {
       .filter((r) => r.missedUnixMs === 0n)
       .map((r) => ({ id: r.id, atUnixMs: r.nextUnixMs, alarm: r.alarm }))
       .sort((a, b) => Number(a.atUnixMs - b.atUnixMs))[0],
-    call: call && { state: call.state, mac: call.mac, name: call.name, sinceUnixMs: BigInt(call.since) },
+    call: call && {
+      state: call.state,
+      mac: call.mac,
+      name: call.name,
+      sinceUnixMs: BigInt(call.since),
+      everyone: call.everyone,
+    },
     sendspin: { state: settings.sendspin ? SendspinState.READY : SendspinState.OFF, name: settings.sendspin ? "Kitchen" : "" },
   });
 }

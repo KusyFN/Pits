@@ -17,11 +17,15 @@ export function callTitle(c: { state: number; name: string }): string {
   }
 }
 
-/** How to answer, while the satellite rings: there is no Answer button (ADR 0037). */
-export function callHint(state: number): string | undefined {
-  return state === CALL_STATE.ringing
-    ? "Press Action or say the wake word on this satellite to answer."
-    : undefined;
+/**
+ * How to answer, while the satellite rings: there is no Answer button (ADR 0037). The wake
+ * word doesn't answer a ring to every member.
+ */
+export function callHint(c: { state: number; everyone: boolean }): string | undefined {
+  if (c.state !== CALL_STATE.ringing) return undefined;
+  return c.everyone
+    ? "Press Action on this satellite to answer."
+    : "Press Action or say the wake word on this satellite to answer.";
 }
 
 /** *Decline* while it rings, *Hang up* otherwise. */

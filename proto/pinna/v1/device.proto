@@ -668,6 +668,9 @@ message Call {
   string name = 3;
   // When the call took its state, in milliseconds since the Unix epoch.
   uint64 since_unix_ms = 4;
+  // The call rings every member, and the first to answer gets it. While it
+  // rings here, only the Action button answers it, not the wake word.
+  bool everyone = 5;
 }
 
 // Where a call with another member is.

@@ -1,6 +1,6 @@
 # ADR 0049: Home Assistant can check the wake word a second time
 
-Status: proposed (2026-12-05). Builds on ADR 0013 (wake words), ADR 0026
+Status: proposed (2026-12-05), accepted (2026-12-05). Builds on ADR 0013 (wake words), ADR 0026
 (the group's wake word window) and ADR 0036 (the debugging timeline). Home
 Assistant mode only; standalone mode (ADR 0017) is unchanged.
 
@@ -109,9 +109,9 @@ Assistant mode only; standalone mode (ADR 0017) is unchanged.
   nothing said is lost.
 - pinnad holds 1.5 s of audio per satellite while subscribed: about 48 KB.
 - The e2e suite and the conformance suite need an aioesphomeapi with the new
-  fields (46.30.0, as Home Assistant 2026.12.0 pins). The e2e suite gets a
-  fixture with Okay Nabu and checks acceptance, rejection and the bytes
-  count.
+  fields (46.30.0, as Home Assistant 2026.12.0 pins). The e2e suite checks
+  acceptance, rejection and the bytes count; its Home Assistant accepts any
+  word, so the existing fixture does.
 - If Home Assistant changes the protocol while it is a preview, pinnad
   follows. The feature bit and flag 8 keep old satellites and old Home
   Assistant releases on the old flow.

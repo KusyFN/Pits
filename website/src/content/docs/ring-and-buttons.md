@@ -267,7 +267,7 @@ place of the **Microphone off** button. Pinna reads the switch's position; see
 
 | Button | Press | Hold |
 | --- | --- | --- |
-| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | Nothing, or what you [chose for a hold](#choose-what-the-action-button-does). In standalone mode in a satellite group, a hold of a press that found nothing to act on turns the [baby monitor](/docs/baby-monitor/) on or off instead. While the baby monitor is on, a hold turns it off in any mode. Sends a `long_press` event to Home Assistant after 2 seconds |
+| Action | While the device listens or answers, cancels the request. While it speaks an announcement, stops it. While a timer rings, stops it. While calibration runs, ends it. While a voice is enrolled, ends the enrollment. While the ring shows a notification, clears it. While the ring circles white or blue, confirms a [change at the device](#confirm-a-change-at-the-device) or a recording and does nothing else. Otherwise, starts a request without the wake word, or does what you [chose for a press](#choose-what-the-action-button-does) | What you [chose for a hold](#choose-what-the-action-button-does). Until you choose, it turns the [baby monitor](/docs/baby-monitor/) on or off in standalone mode in a satellite group, and does nothing elsewhere. While the baby monitor is on, a hold turns it off whatever you chose, in either mode. Sends a `long_press` event to Home Assistant after 2 seconds |
 | Volume up | Raises the volume by 5. While calibration runs, raises the wake word sensitivity to catch the strongest near miss heard in the last 15 seconds instead | Keeps raising the volume |
 | Volume down | Lowers the volume by 5. While calibration runs, lowers the wake word sensitivity to ignore the last wake instead | Keeps lowering the volume |
 | Microphone off | Turns the microphones off or on. The Echo Dot (5th gen) has a switch instead of a press | Nothing |
@@ -281,8 +281,10 @@ sensitivity instead and don't send theirs. See
 
 A press of the **Action** button first acts on what the ring shows, as the
 table above says. When the ring shows nothing for it to stop, clear or
-confirm, the press starts a request. A double press and a hold do nothing on
-the satellite. You can give each of the three gestures another action.
+confirm, the press starts a request. A double press does nothing on the
+satellite. A hold turns the [baby monitor](/docs/baby-monitor/) on and off
+in standalone mode in a satellite group, and does nothing elsewhere. You can
+give each of the three gestures another action.
 
 1. Open the dashboard and go to **Voice & sound**.
 2. Under **Action button**, choose an action for **Press**, **Double press**
@@ -302,6 +304,7 @@ typed on the dashboard only.
 | Mute microphones | Turns the microphones off, or on again, like the **Microphones** switch on the dashboard. It can't turn them on while the **Microphone off** button or the microphone switch has them off: the ring flashes red |
 | Switch mode | **Hold** only. Switches between Home Assistant mode and [standalone mode](/docs/standalone/), then says the new mode. While a timer is set, it doesn't switch, because the switch would delete the timer: the ring flashes red. It also flashes red when standalone mode isn't set up |
 | Ask a question | In [standalone mode](/docs/standalone/), asks the question you typed and speaks the reply, without listening first. The brain answers it as it answers a spoken request, with the same tools. The dashboard offers it only in standalone mode. In Home Assistant mode, it does nothing |
+| Baby monitor | **Hold** only. Turns the [baby monitor](/docs/baby-monitor/) on, or off while it is on. It turns on only in standalone mode, in a satellite group, with the microphones on: otherwise the ring flashes red. This is what a hold does in standalone mode in a satellite group until you change it. The dashboard offers it only in standalone mode |
 
 Other gestures change when a single press acts:
 

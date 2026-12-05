@@ -34,12 +34,17 @@ the ring.
 Turn the microphones on first: while they are off, a hold flashes the ring
 red and doesn't turn the baby monitor on.
 
+A hold turns the baby monitor on until you give the hold another action. If
+you did, choose **Baby monitor** for **Hold** under **Action button** on the
+room's **Voice & sound** page. See
+[Choose what the Action button does](/docs/ring-and-buttons/#choose-what-the-action-button-does).
+
 Only a person at the room can turn it on. There is no switch for it on the
 dashboard, in Home Assistant or by voice.
 
-On a satellite in standalone mode in a group, a short press of the Action
-button still starts a request, but when you let go of the button, not when
-you press it. A hold starts no request. See
+While a hold turns the baby monitor on, a short press of the Action button
+still starts a request, but when you let go of the button, not when you
+press it. A hold starts no request. See
 [Buttons](/docs/ring-and-buttons/#buttons).
 
 ## Play the room
@@ -120,7 +125,8 @@ when they are. That isn't an alarm, and the baby monitor stays on.
 Any of these turn it off:
 
 - Hold the Action button on the room for 2 seconds again. A falling two-note
-  tone says that it is off. This works with the microphones off too.
+  tone says that it is off. This works with the microphones off too, and
+  whatever action the hold has.
 - On the room's dashboard, select **Assistant**, then **Baby monitor**, then
   **Turn off**.
 - On another member's dashboard, under **Other members** on the same page,

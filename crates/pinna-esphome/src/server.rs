@@ -103,6 +103,16 @@ fn set_key_value(key: &[u8]) -> Option<[u8; 32]> {
     (key != [0; 32]).then_some(key)
 }
 const API_VERSION: (u32, u32) = (1, 14);
+/// The audio settings sent with every request: ESPHome's defaults, so Home
+/// Assistant leaves the microphone audio as it is. Home Assistant 2026.12
+/// applies these settings (core #190096). A request without them reads as a
+/// volume multiplier of 0.0, and Home Assistant multiplies the microphone
+/// audio by it: speech-to-text gets silence.
+const AUDIO_SETTINGS: proto::VoiceAssistantAudioSettings = proto::VoiceAssistantAudioSettings {
+    noise_suppression_level: 0,
+    auto_gain: 0,
+    volume_multiplier: 1.0,
+};
 /// Close a connection that stayed silent this long (after hello).
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Probe a connection that stayed silent this long.
@@ -1004,7 +1014,7 @@ impl Actor {
                         conversation_id,
                         flags: u32::from(use_vad),
                         wake_word_phrase: wake_word_phrase.unwrap_or_default(),
-                        ..Default::default()
+                        audio_settings: Some(AUDIO_SETTINGS),
                     },
                 );
             }
@@ -1749,6 +1759,42 @@ mod tests {
             device_info_message(&actor.cfg).voice_assistant_feature_flags,
             VOICE_FEATURE_FLAGS
         );
+    }
+
+    /// Home Assistant 2026.12 multiplies the microphone audio by the request's
+    /// volume multiplier, and a missing one reads as 0.0.
+    #[test]
+    fn a_request_keeps_home_assistant_from_changing_the_audio() {
+        let cfg = DeviceConfig::new("dot", [0; 6]);
+        let (cmd, _commands) = mpsc::channel(8);
+        let mut actor = Actor::new(cfg, cmd, Default::default(), Default::default());
+        let (out, mut wire) = mpsc::channel(8);
+        actor.clients.insert(
+            1,
+            Client {
+                out,
+                peer: "test".into(),
+                encrypted: false,
+                hello: true,
+                states: false,
+                closing: None,
+            },
+        );
+        actor.voice_owner = Some(1);
+        actor.device_event(DeviceEvent::VoiceStart {
+            conversation_id: "test".into(),
+            wake_word_phrase: Some("Okay Nabu".into()),
+            use_vad: true,
+        });
+        let (id, bytes) = wire.try_recv().unwrap();
+        assert_eq!(id, proto::VoiceAssistantRequest::ID);
+        let settings = proto::VoiceAssistantRequest::decode(bytes)
+            .unwrap()
+            .audio_settings
+            .expect("audio settings in the request");
+        assert_eq!(settings.volume_multiplier, 1.0);
+        assert_eq!(settings.noise_suppression_level, 0);
+        assert_eq!(settings.auto_gain, 0);
     }
 
     #[test]

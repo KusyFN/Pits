@@ -40,6 +40,9 @@ impl Brain {
         self.continue_conversation = false;
         self.stale_run = false;
         self.settings.mode = new;
+        if new == Mode::Standalone {
+            self.shared.mic.set_wake_audio(false);
+        }
         crate::timeline::event(
             crate::timeline::EventKind::Mode,
             match new {

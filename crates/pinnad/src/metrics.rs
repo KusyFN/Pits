@@ -128,6 +128,8 @@ struct ToolUse {
 #[derive(Clone, Debug)]
 pub struct Counters {
     pub wakes: Family<Word, Counter>,
+    /// Wake words Home Assistant rejected on its second check (ADR 0049).
+    pub wakes_rejected: Family<Word, Counter>,
     pub near_misses: Counter,
     pub runs: Counter,
     /// The wake word claims of the satellite group (ADR 0026).
@@ -250,6 +252,7 @@ impl Default for Counters {
     fn default() -> Self {
         Self {
             wakes: Family::default(),
+            wakes_rejected: Family::default(),
             near_misses: Counter::default(),
             runs: Counter::default(),
             claims_sent: Counter::default(),
@@ -421,6 +424,11 @@ pub fn registry(
         "pinna_wakes",
         "Wake word detections, by word",
         counters.wakes.clone(),
+    );
+    r.register(
+        "pinna_wakes_rejected",
+        "Wake words Home Assistant rejected on its second check, by word",
+        counters.wakes_rejected.clone(),
     );
     r.register(
         "pinna_wake_near_misses",

@@ -9,6 +9,8 @@ mod mode;
 #[cfg(test)]
 mod tests;
 mod timers;
+#[cfg(test)]
+mod wake_audio_tests;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -19,7 +21,7 @@ use pinna_audio::beamview::{self, BeamViewReader};
 use pinna_audio::{MediaPhase, MediaState, STREAM_URL, Speaker, tone};
 use pinna_esphome::{
     DeviceEvent, EsphomeHandle, HaCommand, MediaPlayerCommand, MediaPlayerStateKind,
-    TimerEventType, VoiceEventType,
+    TimerEventType, VoiceEventType, WakeWordAudio,
 };
 use pinna_hal::anim::Effect;
 use pinna_hal::buttons::{Button, ButtonEvent};
@@ -722,6 +724,12 @@ pub struct Brain {
     /// The level of the last wake word heard, before the gain: the talker's
     /// level that a request it starts is measured against (ADR 0017).
     last_wake_level: Option<f32>,
+    /// The id and score of the last wake word heard, which Home Assistant checks (ADR 0049).
+    last_wake: Option<(String, f32)>,
+    /// Home Assistant is checking the wake word of the current run (ADR 0049).
+    verdict_pending: bool,
+    /// The wake chime of a checked run, which plays once Home Assistant accepts the word.
+    deferred_chime: bool,
     run_ended: bool,
     /// A run was stopped before Home Assistant ended it. Home Assistant still
     /// ends a cancelled run with RUN_END, often after the next run started;
@@ -954,6 +962,9 @@ impl Brain {
             conversation_id: String::new(),
             continue_conversation: false,
             last_wake_level: None,
+            last_wake: None,
+            verdict_pending: false,
+            deferred_chime: false,
             run_ended: false,
             stale_run: false,
             tts_started: false,
@@ -1204,6 +1215,7 @@ impl Brain {
                 // A word without frames still held comes as -120 dBFS, silence
                 // for the claim: no level to measure a request against.
                 self.last_wake_level = Some(level).filter(|&dbfs| dbfs > -120.0);
+                self.last_wake = Some((id.clone(), score));
                 if self.wake_armed() && !self.muted() {
                     self.record_wake(WakeRecord::now(true, score, false, phrase.clone()));
                     self.shared
@@ -2226,6 +2238,14 @@ impl Brain {
             HaCommand::VoiceSubscribed(on) => {
                 tracing::info!("voice assistant subscription: {on}");
                 self.voice_subscribed = on;
+                if !on {
+                    self.shared.mic.set_wake_audio(false);
+                }
+            }
+            HaCommand::WakeWordAudio(on) => {
+                let on = on && self.mode() == Mode::HomeAssistant;
+                tracing::info!("Home Assistant checks the wake word: {on}");
+                self.shared.mic.set_wake_audio(on);
             }
             HaCommand::VoiceStarted { port, error } => {
                 if let Phase::Starting(_) = self.phase {
@@ -2550,6 +2570,42 @@ impl Brain {
                 if self.phase != Phase::Speaking && !self.reply_pending() {
                     self.finish_run().await;
                 }
+            }
+            VoiceEventType::WakeWordEnd => {
+                let chime = std::mem::take(&mut self.deferred_chime);
+                let checked = std::mem::take(&mut self.verdict_pending);
+                if checked && chime {
+                    self.play_pcm(
+                        tone::wake_chime(self.settings.wake_sound_tone().tone()),
+                        PlaybackKind::Cue,
+                    );
+                }
+            }
+            VoiceEventType::WakeWordRejected => {
+                self.verdict_pending = false;
+                self.deferred_chime = false;
+                let (id, score) = self.last_wake.clone().unwrap_or_default();
+                let phrase = self.opts.wake_words.phrase(&id).to_owned();
+                tracing::info!(
+                    "wake word {phrase:?} rejected by Home Assistant (score {score:.2})"
+                );
+                self.shared
+                    .counters
+                    .wakes_rejected
+                    .get_or_create(&crate::metrics::Word { word: id })
+                    .inc();
+                crate::timeline::with(|t| {
+                    let mut event = crate::timeline::Event::new(
+                        crate::timeline::EventKind::Wake,
+                        &format!("{phrase} rejected by Home Assistant"),
+                    );
+                    event.score = score;
+                    t.push(event);
+                });
+                // Home Assistant ends the request itself: no error cue, and the
+                // RUN_END that follows is the stopped run's.
+                self.abort_run(false).await;
+                self.stale_run = true;
             }
             VoiceEventType::Error => {
                 self.shared.counters.error(&get("code").unwrap_or_default());
@@ -3993,6 +4049,29 @@ impl Brain {
         }
         self.clear_speaker().await;
         self.shared.counters.runs.inc();
+        // Home Assistant checks the wake word with the audio from before it, when
+        // the detection is fresh enough to send (ADR 0049).
+        let wake_word_audio = match &self.last_wake {
+            Some((id, score)) if wake_phrase.is_some() && self.shared.mic.wake_audio() => self
+                .shared
+                .mic
+                .take_wake_audio()
+                .map(|bytes| WakeWordAudio {
+                    id: id.clone(),
+                    bytes,
+                    probability: *score,
+                    cutoff: self.settings.wake_threshold(),
+                }),
+            _ => None,
+        };
+        if let Some(audio) = &wake_word_audio {
+            tracing::info!(
+                "Home Assistant checks the wake word with {} ms of audio",
+                audio.bytes / 32
+            );
+        }
+        self.verdict_pending = wake_word_audio.is_some();
+        self.deferred_chime = self.wake_sound();
         // A continued conversation keeps the level of the wake word that
         // started it; a run without a wake word has none.
         if wake_phrase.is_some() {
@@ -4019,9 +4098,13 @@ impl Brain {
             conversation_id: self.conversation_id.clone(),
             wake_word_phrase: wake_phrase,
             use_vad: true,
-            wake_word_audio: None,
+            wake_word_audio,
         })
         .await;
+        // A checked word waits for Home Assistant's verdict before its chime.
+        if self.verdict_pending {
+            return;
+        }
         if self.wake_sound() {
             self.play_pcm(
                 tone::wake_chime(self.settings.wake_sound_tone().tone()),
@@ -4102,6 +4185,9 @@ impl Brain {
         let was_local = self.local.run.is_some();
         self.cancel_local();
         self.stop_streaming();
+        self.shared.mic.release_keep();
+        self.verdict_pending = false;
+        self.deferred_chime = false;
         if self.phase != Phase::Idle {
             self.event("voice_assistant", "stopped").await;
         }
@@ -4195,6 +4281,9 @@ impl Brain {
 
     async fn fail(&mut self) {
         self.stop_streaming();
+        self.shared.mic.release_keep();
+        self.verdict_pending = false;
+        self.deferred_chime = false;
         self.phase = Phase::Idle;
         self.continue_conversation = false;
         self.error_feedback("Home Assistant didn't start the request.");

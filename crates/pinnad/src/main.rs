@@ -615,6 +615,8 @@ async fn capture_loop(
                     }
                 });
                 if shared.wake_enabled.load(Ordering::Relaxed) && !detections.is_empty() {
+                    // Home Assistant may check the word with the audio from before it (ADR 0049).
+                    router.mark_wake(&shared.mic);
                     // The time the detector decided, taken here because
                     // journald stamps a line only when it arrives.
                     let at = jiff::Timestamp::now();

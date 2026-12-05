@@ -14,6 +14,23 @@ use crate::people::tap::Tap;
 
 pub const MIC_QUEUE: usize = 64;
 const PREROLL_FRAMES: usize = 10;
+/// Home Assistant checks the wake word with the audio from this many frames
+/// (1.5 s) before the detection, as ESPHome keeps it (ADR 0049).
+const WAKE_AUDIO_FRAMES: usize = 75;
+/// Frames after the detection that the request may wait before it streams
+/// (1 s). Home Assistant accepts a word after 2 s, and an older detection is
+/// no longer sent for checking.
+const WAKE_AUDIO_HEADROOM: usize = 50;
+
+/// The pre-roll of the last detection, while Home Assistant may still take it
+/// (ADR 0049). `bytes` is the audio before the detection that Home Assistant
+/// cuts off the front; `since` counts the frames pushed after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WakeMark {
+    frames: usize,
+    bytes: usize,
+    since: usize,
+}
 
 /// The Brain's microphone route. Opening or replacing it changes the generation,
 /// so the capture loop starts each route with the current pre-roll.
@@ -29,6 +46,13 @@ pub struct MicTap {
     /// The pre-roll keeps every frame while a wake word's window runs, so the
     /// request starts with the audio from the wake word on (ADR 0026).
     hold: AtomicBool,
+    /// Home Assistant checks the wake word (ADR 0049), so the pre-roll is longer.
+    wake_audio: AtomicBool,
+    /// The pre-roll of the last detection, while Home Assistant may take it.
+    mark: Mutex<Option<WakeMark>>,
+    /// The Brain announced the wake audio: the pre-roll stays whole until the
+    /// stream starts.
+    keep: AtomicBool,
     /// The capture gain on the frames routed now, which the endpointers take
     /// out again to compare levels before the gain (ADR 0017).
     gain: MicGain,
@@ -77,6 +101,45 @@ impl MicTap {
     /// against: set when a request starts, kept for its follow-ups.
     pub fn set_talker_level(&self, dbfs: Option<f32>) {
         *self.talker.lock().unwrap() = dbfs;
+    }
+
+    /// Home Assistant checks the wake word, so each detection keeps its
+    /// audio from before (ADR 0049).
+    pub fn set_wake_audio(&self, on: bool) {
+        self.wake_audio.store(on, Ordering::SeqCst);
+    }
+
+    pub fn wake_audio(&self) -> bool {
+        self.wake_audio.load(Ordering::SeqCst)
+    }
+
+    /// The pre-roll of the last detection goes to Home Assistant, and it stays
+    /// whole until the stream starts. Returns its length in bytes, or None
+    /// when the detection is too old to send.
+    pub fn take_wake_audio(&self) -> Option<u32> {
+        let mark = (*self.mark.lock().unwrap())?;
+        if mark.since > WAKE_AUDIO_HEADROOM {
+            return None;
+        }
+        self.keep.store(true, Ordering::SeqCst);
+        Some(mark.bytes as u32)
+    }
+
+    /// The request that took the wake audio ends before it streams.
+    pub fn release_keep(&self) {
+        self.keep.store(false, Ordering::SeqCst);
+    }
+
+    fn keeping(&self) -> bool {
+        self.keep.load(Ordering::SeqCst)
+    }
+
+    /// The mark a stream start sends with, if the Brain kept its audio. The
+    /// keep ends either way, and so does the mark.
+    fn take_mark(&self) -> Option<WakeMark> {
+        let kept = self.keep.swap(false, Ordering::SeqCst);
+        let mark = self.mark.lock().unwrap().take();
+        if kept { mark } else { None }
     }
 
     pub fn talker_level(&self) -> Option<f32> {
@@ -129,7 +192,8 @@ pub struct Routed {
     pub reset_detector: bool,
 }
 
-/// Post-gain microphone routing and the shared 200 ms pre-roll.
+/// Post-gain microphone routing and the shared pre-roll: 200 ms, or 1.5 s
+/// when Home Assistant checks the wake word (ADR 0049).
 #[derive(Default)]
 pub struct MicRouter {
     preroll: VecDeque<Bytes>,
@@ -194,6 +258,16 @@ impl MicRouter {
                 );
                 self.shadow_report = ShadowReport::default();
                 tap.reset_shadow();
+                // The Brain's kept audio, or the whole pre-roll of a held window, or
+                // the usual 200 ms.
+                let want = match tap.take_mark() {
+                    Some(mark) => mark.frames + mark.since,
+                    None if tap.holding() => usize::MAX,
+                    None => PREROLL_FRAMES,
+                };
+                while self.preroll.len() > want {
+                    self.preroll.pop_front();
+                }
                 let preroll: Vec<_> = self.preroll.drain(..).collect();
                 for frame in preroll {
                     self.feed_shadow(&frame, tap);
@@ -209,6 +283,12 @@ impl MicRouter {
                 if let Some(tap) = &mut self.speaker {
                     tap.start();
                 }
+                // Only the longer wake word pre-roll is trimmed; a held window keeps all.
+                if tap.wake_audio() {
+                    while self.preroll.len() > PREROLL_FRAMES {
+                        self.preroll.pop_front();
+                    }
+                }
                 let preroll: Vec<_> = self.preroll.drain(..).collect();
                 for frame in preroll {
                     self.feed_speaker(&frame);
@@ -218,12 +298,18 @@ impl MicRouter {
             self.feed_speaker(&frame);
             self.send_local(frame);
         } else {
-            if !tap.holding() {
-                while self.preroll.len() >= PREROLL_FRAMES {
+            if !tap.holding() && !tap.keeping() {
+                let cap = if tap.wake_audio() {
+                    WAKE_AUDIO_FRAMES + WAKE_AUDIO_HEADROOM
+                } else {
+                    PREROLL_FRAMES
+                };
+                while self.preroll.len() >= cap {
                     self.preroll.pop_front();
                 }
             }
             self.preroll.push_back(frame);
+            self.age_mark(tap);
             routed.detect_wake = true;
         }
 
@@ -254,6 +340,37 @@ impl MicRouter {
     fn feed_speaker(&mut self, frame: &Bytes) {
         if let Some(tap) = &mut self.speaker {
             tap.frame(frame);
+        }
+    }
+
+    /// The detection just routed: its pre-roll, up to 1.5 s, is kept for Home
+    /// Assistant's check. Nothing is marked while a request keeps the audio of
+    /// an earlier detection.
+    pub fn mark_wake(&mut self, tap: &MicTap) {
+        if !tap.wake_audio() || tap.keeping() {
+            return;
+        }
+        while self.preroll.len() > WAKE_AUDIO_FRAMES {
+            self.preroll.pop_front();
+        }
+        let bytes = self.preroll.iter().map(Bytes::len).sum();
+        *tap.mark.lock().unwrap() = Some(WakeMark {
+            frames: self.preroll.len(),
+            bytes,
+            since: 0,
+        });
+    }
+
+    /// Count an idle frame against the mark. A mark that is too old is dropped,
+    /// unless the Brain has taken it.
+    fn age_mark(&self, tap: &MicTap) {
+        let keep = tap.keeping();
+        let mut mark = tap.mark.lock().unwrap();
+        if let Some(m) = mark.as_mut() {
+            m.since += 1;
+            if m.since > WAKE_AUDIO_HEADROOM && !keep {
+                *mark = None;
+            }
         }
     }
 
@@ -390,6 +507,100 @@ mod tests {
         assert!(routed.end_home_assistant);
         assert!(routed.detect_wake);
         assert!(routed.reset_detector);
+    }
+
+    #[test]
+    fn without_wake_audio_the_preroll_stays_at_200_ms() {
+        let tap = MicTap::default();
+        let mut router = MicRouter::default();
+        for i in 0..100 {
+            router.route(frame(i), false, &tap, None);
+        }
+        router.route(frame(100), false, &tap, None);
+        router.mark_wake(&tap);
+        assert_eq!(tap.take_wake_audio(), None);
+
+        let routed = router.route(frame(200), true, &tap, None);
+        assert_eq!(routed.home_assistant.len(), PREROLL_FRAMES + 1);
+    }
+
+    /// Frames 0..=200 are idle, 200 being the detection; 201..=205 follow it,
+    /// then the stream starts with 250.
+    fn wake_router(tap: &MicTap) -> MicRouter {
+        tap.set_wake_audio(true);
+        let mut router = MicRouter::default();
+        for i in 0..200 {
+            router.route(frame(i), false, tap, None);
+        }
+        let routed = router.route(frame(200), false, tap, None);
+        assert!(routed.detect_wake);
+        router.mark_wake(tap);
+        for i in 201..206 {
+            router.route(frame(i), false, tap, None);
+        }
+        router
+    }
+
+    #[test]
+    fn wake_audio_is_1_5_s_before_the_detection_and_comes_first() {
+        let tap = MicTap::default();
+        let mut router = wake_router(&tap);
+
+        assert_eq!(tap.take_wake_audio(), Some(WAKE_AUDIO_FRAMES as u32));
+        let heard = router.route(frame(250), true, &tap, None).home_assistant;
+        // 75 frames before the detection (the detection included), 5 after it.
+        assert_eq!(heard.len(), WAKE_AUDIO_FRAMES + 5 + 1);
+        assert_eq!(heard[0], frame(126));
+        assert_eq!(heard[74], frame(200));
+        assert_eq!(heard[79], frame(205));
+        assert_eq!(heard[80], frame(250));
+    }
+
+    #[test]
+    fn a_stale_wake_mark_is_not_sent() {
+        let tap = MicTap::default();
+        let mut router = wake_router(&tap);
+        for _ in 0..=WAKE_AUDIO_HEADROOM {
+            router.route(frame(206), false, &tap, None);
+        }
+
+        assert_eq!(tap.take_wake_audio(), None);
+        let heard = router.route(frame(250), true, &tap, None).home_assistant;
+        assert_eq!(heard.len(), PREROLL_FRAMES + 1);
+    }
+
+    #[test]
+    fn a_run_that_does_not_take_the_wake_audio_gets_200_ms() {
+        let tap = MicTap::default();
+        let mut router = wake_router(&tap);
+
+        let heard = router.route(frame(250), true, &tap, None).home_assistant;
+        assert_eq!(heard.len(), PREROLL_FRAMES + 1);
+        assert_eq!(*heard.last().unwrap(), frame(250));
+    }
+
+    #[test]
+    fn a_wake_audio_run_that_ends_before_streaming_gets_200_ms() {
+        let tap = MicTap::default();
+        let mut router = wake_router(&tap);
+        assert_eq!(tap.take_wake_audio(), Some(WAKE_AUDIO_FRAMES as u32));
+        tap.release_keep();
+
+        let heard = router.route(frame(250), true, &tap, None).home_assistant;
+        assert_eq!(heard.len(), PREROLL_FRAMES + 1);
+    }
+
+    #[test]
+    fn a_held_window_keeps_everything_with_wake_audio_on() {
+        let tap = MicTap::default();
+        tap.set_wake_audio(true);
+        tap.set_hold(true);
+        let mut router = MicRouter::default();
+        for i in 0..200 {
+            router.route(frame(i), false, &tap, None);
+        }
+        let heard = router.route(frame(250), true, &tap, None).home_assistant;
+        assert_eq!(heard.len(), 201);
     }
 
     /// One endpointer frame: 160 samples of 16-bit PCM, as the capture loop

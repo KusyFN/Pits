@@ -38,6 +38,7 @@ from aioesphomeapi import (
     APIClient,
     MediaPlayerState,
     VoiceAssistantEventType,
+    VoiceAssistantFeature,
     VoiceAssistantTimerEventType,
 )
 from aioesphomeapi.model import Event
@@ -124,7 +125,7 @@ async def run_flow(port: int):
         except Exception:
             await asyncio.sleep(0.1)
     info = await client.device_info()
-    assert info.voice_assistant_feature_flags == 61
+    assert info.voice_assistant_feature_flags == 189
 
     starts: list[tuple[str, str]] = []
     audio_bytes = 0
@@ -572,6 +573,87 @@ def test_late_end_of_a_stopped_run_leaves_the_next_one(pinnad, during):
     ], events
     # A reply that sounds is reported finished; Home Assistant waits for it.
     assert announced == ([True] if during == "speaking" else []), announced
+
+
+async def checked_flow(port: int):
+    """Home Assistant checks the wake word: it rejects the first and accepts the second."""
+    client = APIClient("127.0.0.1", port, None)
+    for _ in range(50):
+        try:
+            await client.connect(login=True)
+            break
+        except Exception:
+            await asyncio.sleep(0.1)
+    info = await client.device_info()
+    assert info.voice_assistant_feature_flags & VoiceAssistantFeature.WAKE_WORD_AUDIO
+
+    starts: list[tuple[str, str, object]] = []
+    audio_bytes = 0
+    stops: list[bool] = []
+    got_audio = asyncio.Event()
+    second_start = asyncio.Event()
+
+    async def handle_start(conversation_id, flags, audio_settings, wake_word_phrase, wake_word_audio):
+        starts.append((conversation_id, wake_word_phrase, wake_word_audio))
+        if len(starts) == 2:
+            second_start.set()
+        return 0  # API audio
+
+    async def handle_stop(abort):
+        stops.append(abort)
+
+    async def handle_audio(data: bytes, data2: bytes = b""):
+        nonlocal audio_bytes
+        audio_bytes += len(data)
+        if audio_bytes >= 640 * 25:  # 0.5 s of audio
+            got_audio.set()
+
+    unsub = client.subscribe_voice_assistant(
+        handle_start=handle_start,
+        handle_stop=handle_stop,
+        handle_audio=handle_audio,
+        wake_word_audio=True,
+    )
+
+    await asyncio.wait_for(got_audio.wait(), timeout=15)
+    assert starts and starts[0][1] == "Alexa", starts
+    # The wake word is detected at ~1.6 s, so the full 1.5 s before it is there.
+    wake = starts[0][2]
+    assert wake is not None and wake.wake_word_id == "alexa_v0.1", wake
+    assert wake.audio_bytes == 75 * 640, wake
+    assert wake.probability >= wake.probability_cutoff, wake
+
+    E = VoiceAssistantEventType
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_WAKE_WORD_REJECTED, {})
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_RUN_END, {})
+    # The device ends its audio, and answers nothing: no VoiceStop (abort).
+    await asyncio.sleep(0.5)
+    heard = audio_bytes
+    await asyncio.sleep(0.5)
+    assert audio_bytes == heard, "audio still streamed after the rejection"
+    assert True not in stops, stops
+
+    # The fixture's second "Alexa" (~8.7 s) is checked and accepted.
+    await asyncio.wait_for(second_start.wait(), timeout=15)
+    assert starts[1][1] == "Alexa" and starts[1][2] is not None
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_WAKE_WORD_END, {})
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_RUN_START, {})
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_STT_VAD_END, {})
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_INTENT_END, {"conversation_id": "c2"})
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_TTS_END, {"url": "http://127.0.0.1:9/none.wav"})
+    client.send_voice_assistant_event(E.VOICE_ASSISTANT_RUN_END, {})
+
+    unsub()
+    await client.disconnect()
+    return starts, audio_bytes
+
+
+def test_home_assistant_rejects_a_wake_word_and_accepts_the_next(pinnad):
+    port, proc, _ = pinnad
+    starts, audio = asyncio.run(checked_flow(port))
+    assert proc.poll() is None, "pinnad exited"
+    assert len(starts) == 2
+    assert audio >= 640 * 25
 
 
 ALL_WORDS ={"alexa_v0.1", "hey_jarvis_v0.1", "hey_mycroft_v0.1", "hey_rhasspy_v0.1", "okay_nabu"}

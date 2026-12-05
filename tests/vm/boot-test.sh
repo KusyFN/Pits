@@ -98,7 +98,7 @@ async def main(port, key):
     kinds = sorted(type(e).__name__ for e in ents)
     print(f"     device {info.name} ({info.friendly_name}) mac={info.mac_address} "
           f"esphome={info.esphome_version} voice_flags={info.voice_assistant_feature_flags} entities={kinds}")
-    assert info.voice_assistant_feature_flags == 61
+    assert info.voice_assistant_feature_flags == 189
     assert {"LightInfo", "SwitchInfo"} <= set(kinds)
     await c.disconnect()
 

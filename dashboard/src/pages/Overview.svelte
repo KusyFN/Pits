@@ -2,6 +2,7 @@
   import { drawingFor } from "../../../design/devices/index.ts";
   import type { GetUpdatesResponse } from "../gen/pinna/v1/device_pb.ts";
   import { brainLabel, failureText, isStandalone } from "../lib/assistant.ts";
+  import { callFor, callHint, callTitle, hangUpLabel } from "../lib/call.ts";
   import Confirm from "../lib/Confirm.svelte";
   import Controls from "../lib/Controls.svelte";
   import Device from "../lib/Device.svelte";
@@ -49,6 +50,18 @@
   const standalone = $derived(isStandalone(s));
   // While no password is set, anyone on the network can control the satellite (ADR 0029).
   const notice = $derived(openNotice(security.state, standalone));
+  // A call with another member (ADR 0037): someone at the satellite answers it, and either side hangs it up.
+  const call = $derived(live ? s?.call : undefined);
+  let hangingUp = $state(false);
+  async function hangUp() {
+    hangingUp = true;
+    try {
+      await client.hangUp({});
+    } catch (e) {
+      toasts.show(errorSentence(e), "danger");
+    }
+    hangingUp = false;
+  }
   // A confirmation another browser started waits for a press of Action (ADR 0029): the
   // owner who didn't start it can stop it. Asked often enough to notice while it waits.
   const WATCH_MS = 5_000;
@@ -173,6 +186,22 @@
       </div>
     </div>
   </section>
+
+  {#if call}
+    <div class="pn-notice" role="status">
+      <Icon name="voice" class="pn-icon pn-notice-icon" />
+      <div class="pn-notice-body">
+        <p class="pn-notice-title">{callTitle(call)}</p>
+        <p>For {callFor(Number(call.sinceUnixMs), device.now)}</p>
+        {#if callHint(call.state)}
+          <p>{callHint(call.state)}</p>
+        {/if}
+        <div>
+          <button class="pn-btn" disabled={hangingUp || !live} onclick={hangUp}>{hangUpLabel(call.state)}</button>
+        </div>
+      </div>
+    </div>
+  {/if}
 
   {#if waiting && waitingLeft > 0}
     <div class="pn-notice" data-tone="caution" role="alert">

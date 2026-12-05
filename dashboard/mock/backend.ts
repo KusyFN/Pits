@@ -37,6 +37,7 @@ import {
   BabyMonitorSensitivity,
   BluetoothState,
   ButtonAction,
+  CallState,
   ConfirmationState,
   DeviceService,
   InstallUpdates,
@@ -152,6 +153,18 @@ const baby: { on: boolean; onSince: number; playing?: { mac: string; name: strin
   onSince: Date.now() - 20 * MINUTE,
 };
 
+// A call with another member (ADR 0037). `PINNA_MOCK_CALL` starts one in the state it
+// names when `npm run dev:mock` runs: ringing, calling, calling-all or connected. HangUp ends it.
+const MOCK_CALLS: Record<string, { state: CallState; mac: string; name: string }> = {
+  ringing: { state: CallState.RINGING, mac: "02:00:00:5c:17:a3", name: "Living room" },
+  calling: { state: CallState.CALLING, mac: "02:00:00:5c:17:a3", name: "Living room" },
+  "calling-all": { state: CallState.CALLING, mac: "", name: "" },
+  connected: { state: CallState.CONNECTED, mac: "02:00:00:5c:17:a3", name: "Living room" },
+};
+let call: { state: CallState; mac: string; name: string; since: number } | undefined;
+const mockCall = MOCK_CALLS[process.env.PINNA_MOCK_CALL ?? ""];
+if (mockCall) call = { ...mockCall, since: Date.now() - 42_000 };
+
 const state = {
   volume: 40,
   softwareMuted: false,
@@ -236,6 +249,7 @@ function status(): Status {
       .filter((r) => r.missedUnixMs === 0n)
       .map((r) => ({ id: r.id, atUnixMs: r.nextUnixMs, alarm: r.alarm }))
       .sort((a, b) => Number(a.atUnixMs - b.atUnixMs))[0],
+    call: call && { state: call.state, mac: call.mac, name: call.name, sinceUnixMs: BigInt(call.since) },
     sendspin: { state: settings.sendspin ? SendspinState.READY : SendspinState.OFF, name: settings.sendspin ? "Kitchen" : "" },
   });
 }
@@ -407,6 +421,11 @@ const device: Partial<ServiceImpl<typeof DeviceService>> = {
   stopConversation: reply,
   clearNotification: () => {
     state.notification = false;
+    changed();
+    return reply();
+  },
+  hangUp: () => {
+    call = undefined;
     changed();
     return reply();
   },

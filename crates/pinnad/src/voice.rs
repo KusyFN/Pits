@@ -2995,8 +2995,8 @@ impl Brain {
 
     /// Whether holding Action turns the baby monitor on or off here: in
     /// standalone mode and in a group (ADR 0046), or while it is on, so it can
-    /// always be turned off where it was turned on. In Home Assistant mode the
-    /// long press stays Home Assistant's alone.
+    /// always be turned off where it was turned on. Otherwise, in Home
+    /// Assistant mode, the long press stays Home Assistant's alone.
     fn hold_toggles_baby_monitor(&self) -> bool {
         let in_group = self.local.group_record().is_some_and(|id| !id.is_empty());
         (self.mode() == Mode::Standalone && in_group) || self.shared.baby_monitor.is_on()

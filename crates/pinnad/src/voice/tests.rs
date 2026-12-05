@@ -670,6 +670,51 @@ async fn a_hold_of_action_turns_the_baby_monitor_on_and_off_without_a_request() 
     }
 }
 
+/// Muted with the baby monitor on, a hold of Action still turns it off at the
+/// room and plays the off tone; no error shows (ADR 0046).
+#[tokio::test]
+async fn a_hold_of_action_turns_the_baby_monitor_off_while_muted() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let monitor = d.brain.shared.baby_monitor.clone();
+    monitor.turn_on();
+    d.brain.sw_muted = true;
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    d.brain
+        .handle(Input::Button(ButtonEvent::LongPress(Button::Action)))
+        .await;
+    assert!(!monitor.is_on());
+    assert!(matches!(&d.brain.playback, Some((_, PlaybackKind::Cue, _))));
+    d.brain
+        .handle(Input::Button(ButtonEvent::Release(Button::Action)))
+        .await;
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert_eq!(overlay(&d), None);
+}
+
+/// Muted with the baby monitor on, a tap of Action gives the muted error and
+/// starts no run (ADR 0046).
+#[tokio::test]
+async fn a_tap_of_action_while_muted_gives_the_error_and_starts_nothing() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let monitor = d.brain.shared.baby_monitor.clone();
+    monitor.turn_on();
+    d.brain.sw_muted = true;
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    d.brain
+        .handle(Input::Button(ButtonEvent::Release(Button::Action)))
+        .await;
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(d.brain.local.run.is_none());
+    assert_eq!(overlay(&d), Some(Effect::Error));
+    assert!(monitor.is_on());
+}
+
 /// The alarm sounds beside a reply: the reply keeps its playback and its
 /// phase, and its own end still ends it (ADR 0046).
 #[tokio::test]

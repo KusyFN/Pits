@@ -3,9 +3,13 @@ import { test } from "node:test";
 
 import {
   BABY_LINK,
+  BABY_MODE,
   babyMonitorSummary,
+  modeText,
   onText,
+  playedByText,
   playingText,
+  roomTitle,
   roomsOn,
   sensitivityName,
 } from "./baby.ts";
@@ -124,4 +128,18 @@ test("the Assistant row says what the baby monitor needs first", () => {
       hint: "Playing Nursery",
     },
   );
+});
+
+test("the Overview's card names when the room went on and who plays it", () => {
+  assert.equal(roomTitle(BigInt(at(19, 42)), now), "Baby monitor on since 19:42");
+  assert.equal(playedByText([]), "No other member plays this room.");
+  assert.equal(playedByText(["Kitchen"]), "Played by Kitchen");
+  assert.equal(playedByText(["Kitchen", "Bedroom"]), "Played by Kitchen, Bedroom");
+});
+
+test("the Overview's card says what the mode plays", () => {
+  assert.equal(modeText(BABY_MODE.onNoise), "On noise: the room plays only while it is loud.");
+  assert.equal(modeText(BABY_MODE.always), "Always: the room plays all the time.");
+  // A mode the dashboard doesn't know reads as the default.
+  assert.equal(modeText(0), "On noise: the room plays only while it is loud.");
 });

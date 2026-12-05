@@ -12,6 +12,7 @@
     BABY_SENSITIVITY,
     type BabySensitivityName,
     onText,
+    playedByText,
     playingText,
     roomsOn,
     sensitivityName,
@@ -102,7 +103,7 @@
         <span class="pn-row-label">{onText(own ?? { on: false, onSinceUnixMs: 0 }, now)}</span>
         {#if own?.on}
           <span class="pn-row-hint">
-            {own.playedBy.length ? `Played by ${own.playedBy.join(", ")}` : "No other member plays this room."}
+            {playedByText(own.playedBy)}
           </span>
         {:else if ready}
           <span class="pn-row-hint">Hold Action for 2 seconds to turn it on.</span>

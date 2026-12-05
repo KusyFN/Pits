@@ -2,7 +2,7 @@
 // satellite plays, which members' rooms can be played, and the Assistant row.
 // From Status and AssistantService's group view; no Svelte and no runtime
 // imports, so `node --test` runs it.
-import { BABY_LINK, BABY_SENSITIVITY, when } from "./view.ts";
+import { BABY_LINK, BABY_MODE, BABY_SENSITIVITY, when } from "./view.ts";
 
 // The values live in view.ts, which ringEffect needs them in; re-exported here
 // so the page imports everything about the baby monitor from one place.
@@ -51,6 +51,25 @@ export function playingText(
       // Connecting, and before the first answer.
       return `Connecting to ${name}`;
   }
+}
+
+/** The Overview's title while this satellite's baby monitor is on: "Baby monitor on since 19:42". */
+export function roomTitle(onSinceUnixMs: bigint | number, now: Date): string {
+  return `Baby monitor on since ${when(Number(onSinceUnixMs), now)}`;
+}
+
+/** Who plays this satellite's room. */
+export function playedByText(playedBy: readonly string[]): string {
+  return playedBy.length
+    ? `Played by ${playedBy.join(", ")}`
+    : "No other member plays this room.";
+}
+
+/** What the room a satellite plays sends, by its mode, for the Overview. */
+export function modeText(mode: number): string {
+  return mode === BABY_MODE.always
+    ? "Always: the room plays all the time."
+    : "On noise: the room plays only while it is loud.";
 }
 
 /** The other members whose baby monitor is on: the rooms a satellite can play. */

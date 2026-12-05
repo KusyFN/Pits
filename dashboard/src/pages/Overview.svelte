@@ -2,6 +2,8 @@
   import { drawingFor } from "../../../design/devices/index.ts";
   import type { GetUpdatesResponse } from "../gen/pinna/v1/device_pb.ts";
   import { brainLabel, failureText, isStandalone } from "../lib/assistant.ts";
+  import { babyMonitor as baby } from "../lib/baby.svelte.ts";
+  import { BABY_LINK, modeText, playedByText, playingText, roomTitle } from "../lib/baby.ts";
   import { callElapsed, callEnd, callHint, callTitle, hangUpLabel } from "../lib/call.ts";
   import Confirm from "../lib/Confirm.svelte";
   import Controls from "../lib/Controls.svelte";
@@ -65,6 +67,14 @@
     }
     hangingUp = false;
   }
+  // The baby monitor (ADR 0046) leaves the phase Idle, so the cards say that this
+  // satellite's room is on, or that it plays a member's room, and stop it here.
+  const babyOn = $derived(s?.babyMonitor?.on ? s.babyMonitor : undefined);
+  const babyPlaying = $derived(s?.babyMonitor?.playing);
+  const babyLost = $derived(babyPlaying?.link === BABY_LINK.lost);
+  const babyRefused = (key: string) => (baby.refused?.key === key ? baby.refused.sentence : null);
+  // A refusal is about this visit.
+  $effect(() => () => baby.forget());
   // A confirmation another browser started waits for a press of Action (ADR 0029): the
   // owner who didn't start it can stop it. Asked often enough to notice while it waits.
   const WATCH_MS = 5_000;
@@ -215,6 +225,54 @@
             <button class="pn-btn" disabled={hangingUp || !live} onclick={hangUp}>{hangUpLabel(call.state)}</button>
           </div>
         {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if babyPlaying}
+    <div class="pn-notice" data-tone={babyLost ? "caution" : undefined}>
+      <Icon name={babyLost ? "alert" : "voice"} class="pn-icon pn-notice-icon" />
+      <div class="pn-notice-body">
+        <div class="pn-notice-body" role="status">
+          <p class="pn-notice-title">{playingText(babyPlaying, new Date(device.now))}</p>
+          {#if babyLost}
+            <p>This satellite sounds an alarm every 2 minutes until the room answers.</p>
+          {:else}
+            <p>{modeText(babyPlaying.mode)}</p>
+          {/if}
+        </div>
+        {#if babyRefused("stop")}
+          <p class="pn-field-error" role="alert"><Icon name="alert" />{babyRefused("stop")}</p>
+        {/if}
+        <div>
+          <button
+            class="pn-btn"
+            disabled={!live || !!baby.running}
+            onclick={() => baby.stop(babyPlaying.name || babyPlaying.mac)}>Stop</button
+          >
+        </div>
+      </div>
+    </div>
+  {/if}
+
+  {#if babyOn}
+    <div class="pn-notice">
+      <Icon name="mic" class="pn-icon pn-notice-icon" />
+      <div class="pn-notice-body">
+        <div class="pn-notice-body" role="status">
+          <p class="pn-notice-title">{roomTitle(babyOn.onSinceUnixMs, new Date(device.now))}</p>
+          <p>{playedByText(babyOn.playedBy)}</p>
+        </div>
+        {#if babyRefused("off")}
+          <p class="pn-field-error" role="alert"><Icon name="alert" />{babyRefused("off")}</p>
+        {/if}
+        <div>
+          <button
+            class="pn-btn"
+            disabled={!live || !!baby.running}
+            onclick={() => baby.turnOff("", displayName(s))}>Turn off</button
+          >
+        </div>
       </div>
     </div>
   {/if}

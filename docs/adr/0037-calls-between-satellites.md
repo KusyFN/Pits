@@ -8,7 +8,8 @@ ADR 0026 (the satellite group), which left the intercom out. Amends ADR 0017
 ADR 0026 (four calls in `PeerService`; a message is held during a call),
 ADR 0029 (a member without a password can't call; no confirmation during a
 call), ADR 0041 (a call has no audio keys of its own) and ADR 0020
-(metrics).
+(metrics). Built (2026-12-05), but the echo suppressor, which waits for its
+measurement.
 
 ## Context
 
@@ -72,7 +73,10 @@ call), ADR 0041 (a call has no audio keys of its own) and ADR 0020
   someone there answers, with the Action button or by saying the wake word
   while it rings. Nothing answers by itself, and neither the dashboard,
   `StartConversation` nor Home Assistant can answer. Both rings show the
-  call, in the Listening colour, for as long as the microphone is open. The
+  call, in the Listening colour, dimmed and held still, for as long as the
+  microphone is open, with the baby monitor's floor of brightness. As there
+  (ADR 0046), a request, an alarm, a reply and the volume keep their own
+  patterns while they show. The
   audio goes only to the other member, over the group's mutual TLS. No
   service hears it, and neither side records it. This keeps the first goal:
   each satellite's audio leaves it only after someone there started it on
@@ -115,7 +119,9 @@ call), ADR 0041 (a call has no audio keys of its own) and ADR 0020
   would answer a member ringing next door. The first member to answer gets
   the call; the caller hangs up on the others ("Answered elsewhere"). It is
   a ring group, not a conference.
-- **The request ends without the follow-up window** (ADR 0017). Once the
+- **The request ends without the follow-up window** while the call is
+  under way (ADR 0017): a call every member refused leaves the window open,
+  so the person can ask for something else. Once the
   reply has played, the caller plays the ringback tone. A callee that answers
   during the reply is connected, but the caller's microphone opens, and its
   connect tone plays, only once the reply has ended.
@@ -142,16 +148,24 @@ call), ADR 0041 (a call has no audio keys of its own) and ADR 0020
 
 ### The callee refuses
 
-The `Ring`'s answer names the reason, and the caller's brain says it:
+The `Ring`'s answer names the reason, and the caller's brain says it. The
+reasons are checked in this order, so the first that holds is the one said:
 
+- it has a dashboard password and the caller has none (as for `Call`,
+  `Deliver` and `Monitor`, ADR 0029);
+- it is in Home Assistant mode;
 - *Calls* is off there;
 - it is muted;
 - it is busy: calling, ringing, in a call, running a request (the follow-up
   window included), ringing an alarm, being calibrated (ADR 0013), recording
   (ADR 0030), waiting for a confirmation (ADR 0029), with its baby monitor
-  on, or playing a room (ADR 0046);
-- it has a dashboard password and the caller has none (as for `Call`,
-  `Deliver` and `Monitor`, ADR 0029).
+  on, or playing a room (ADR 0046).
+
+A member that can't be reached, or doesn't answer the `Ring` within the
+group's call deadline, counts as out of reach. The caller is held to the same
+busy list, but for the request that asks for the call: `start_call` is
+refused while this satellite records, is calibrated, waits for a
+confirmation, rings an alarm, has its baby monitor on or plays a room.
 
 Two members that call each other at the same moment refuse each other's
 `Ring` as busy. Both brains say so, and either person can try again.
@@ -168,7 +182,7 @@ Two members that call each other at the same moment refuse each other's
 
   A press that acts on the call is no gesture, so its hold and its second
   press do nothing: a hold can't turn the baby monitor on during a call.
-- **Declining** is muting, *Hang up* on the dashboard, or letting it ring
+- **Declining** is muting, *Decline* on the dashboard, or letting it ring
   out. A ring lasts 30 s.
 - **The wake word** answers while the satellite rings for a call to it alone.
   While it calls or is in a call, a detection is logged and does nothing,
@@ -209,24 +223,29 @@ like the others, over the group's mutual TLS (ADR 0041):
 - **`PickUp`**, callee to caller, when someone there answers: the call id.
   The answer is *connected*, or *gone* if the caller hung up or someone else
   answered first. The callee opens its microphone only on *connected*.
-- **`HangUp`**, either way: the call id and the reason (hung up, declined,
-  unanswered, answered elsewhere, muted, timed out, removed). A hang-up for a
-  call that has ended is answered and ignored.
+- **`HangUp`**, either way: the call id and the reason: hung up, declined,
+  unanswered, answered elsewhere, muted, no speech (a limit of silence),
+  time limit, no audio, *Calls* off (also when this satellite leaves
+  standalone mode or the group, or the other member was removed), or
+  restarting. A hang-up for a call that has ended is answered and ignored.
 - **`CallAudio`, answered by a stream**, as `Monitor` is: each side, once
   connected, calls the other with the call id and 16 random bytes, the
   stream's nonce, and the other streams its microphone back.
   - Each streamed message is a signed envelope (the purpose
     `CallAudio/answer`) with that nonce and a sequence number that rises by
     one each message: `audio`, `gap` (how many chunks were dropped) or
-    `ended` (why). The receiver drops a message with another nonce or a
-    number that doesn't rise, as the listener does (ADR 0046).
+    `ended`, once the call is no longer served. The receiver drops a message
+    with another nonce or a number it has seen, and reconnects after a
+    number that skips ahead, as the listener does (ADR 0046). It stops
+    reading at `ended`; the `HangUp` call carries why the call ended.
   - A member accepts `CallAudio` only from the member it is connected with,
     by that member's pinned key, and only for that call.
   - So a call's audio needs no keys of its own. A removed member is refused
     by the others' TLS (ADR 0041) and can't get a call's audio by keeping the
     group key (amends ADR 0041).
 
-A `Ring` with a call id the callee already knows is ignored.
+A `Ring` with a call id the callee is ringing for already is ignored: the
+answer is *ringing* again.
 
 ### Audio
 

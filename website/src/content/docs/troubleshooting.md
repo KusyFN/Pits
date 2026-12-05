@@ -244,6 +244,22 @@ words** shows why under **Add**, and the satellite keeps nothing:
    TV or the radio instead.
 3. If the entry says **Every setting wakes on this**, move the device away
    from the sound, or turn off the wake word while it plays.
+4. In Home Assistant mode with Home Assistant 2026.12 or later, if the word
+   is Okay Nabu, Hey Jarvis or Hey Mycroft, let Home Assistant
+   [check the wake word](/docs/home-assistant/#let-home-assistant-check-the-wake-word)
+   a second time.
+
+## Home Assistant doesn't understand any request
+
+With Home Assistant 2026.12, every request in Home Assistant mode ends after
+about 15 seconds with "Sorry, I couldn't understand that". Home Assistant
+2026.12 expects audio settings with each request, and Pinna 0.10.0-beta.1
+and earlier don't send them. Without them, Home Assistant turns the
+microphone audio to silence.
+
+[Update](/docs/update/) Pinna to a release that sends the settings: its
+release notes say so. Turning off **Next-generation voice** in Home Assistant
+doesn't help. Until you can update Pinna, stay on Home Assistant 2026.11.
 
 ## The reply starts late or pauses
 

@@ -114,6 +114,48 @@ While Home Assistant is connected, it chooses the wake words, on the device
 page under **Configuration**. See
 [Choose the wake words](/docs/wake-words/#in-home-assistant).
 
+## Let Home Assistant check the wake word
+
+Home Assistant 2026.12 can check each wake word a second time, with a larger
+model on your Home Assistant server, so the satellite answers fewer wake words
+that nobody said. It is a preview in Home Assistant and may change.
+
+1. In Home Assistant, open **Settings > System > Labs** and turn on
+   **Next-generation voice**. On Home Assistant OS, Home Assistant installs
+   the Voice Support app. With Home Assistant in a container, you run the app
+   yourself: see [Voice support](https://www.home-assistant.io/integrations/voice_support/).
+2. On the device page, set **Wake word**, and **Wake word 2** if you use it,
+   to Okay Nabu, Hey Jarvis or Hey Mycroft: see
+   [Choose the wake words](#choose-the-wake-words). Home Assistant checks
+   only these three. While any other word is active, it checks none, and a
+   new satellite listens for Alexa.
+3. To confirm that the check is on, open **System > Logs** on the
+   [dashboard](/docs/dashboard/) and search for `checks the wake word`. When
+   Home Assistant connects, the satellite logs
+   `Home Assistant checks the wake word: true`.
+
+While Home Assistant checks the wake word:
+
+- The satellite sends the 1.5 seconds of audio before the wake word with the
+  request.
+- When Home Assistant doesn't confirm the word, the request ends without a
+  reply and the satellite returns to Idle. The log says
+  `wake word "Okay Nabu" rejected by Home Assistant`, and the
+  [timeline](/docs/troubleshooting/#follow-a-request-on-the-timeline) shows
+  the word and its score.
+- The wake sound (**Voice & sound > Wake sound** on the dashboard), if it's
+  on, plays once Home Assistant confirms the word, so a rejected word makes
+  no sound.
+- Home Assistant takes up to 2 seconds to decide. You can speak right after
+  the wake word: the satellite keeps sending what you say meanwhile.
+- If the satellite starts the request more than 1 second after it heard the
+  wake word, Home Assistant doesn't check that word, and the wake sound plays
+  at once.
+
+With **Next-generation voice** on, the Voice Support app, rather than Home
+Assistant's own speech detection, decides when you have stopped speaking, for
+every request.
+
 ## See who spoke
 
 Once you [enroll people](/docs/people/) on the dashboard, the **Last speaker**

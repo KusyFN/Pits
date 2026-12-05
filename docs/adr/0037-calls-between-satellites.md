@@ -196,9 +196,14 @@ Two members that call each other at the same moment refuse each other's
 - **The baby monitor waits**: playing a room is refused during a call, with
   "In a call", on the dashboard and by voice.
 - **The dashboard** shows the call on the Overview: "Call from Kitchen",
-  "Calling Kitchen" or "In a call with Kitchen", how long, and a *Hang up*
-  button. It has no *Answer* button: answering opens this satellite's
-  microphone, so someone at the satellite does it.
+  "Calling Kitchen" or "In a call with Kitchen", how long it has rung or
+  been connected, and a *Hang up* button. It has no *Answer* button:
+  answering opens this satellite's microphone, so someone at the satellite
+  does it. For 10 seconds after a call ends, the status keeps it, ended,
+  with why: the end reason, and for a call every member refused, the
+  refusal of a single member. So a card doesn't vanish without a word. While
+  the dashboard reconnects, the card stays, its button off, and says it may
+  be out of date.
 - **A call ends** when either side hangs up, at the limits above, when either
   side's settings make it refuse a call (muted, *Calls* off, Home Assistant
   mode, *Satellite group* off), when the other member is removed from the

@@ -3498,7 +3498,7 @@ Where a call with another member is.
 | Value | Description |
 | --- | --- |
 | `CALL_STATE_UNSPECIFIED` | Not set |
-| `CALL_STATE_RINGING` | Another member calls this satellite. It rings for 30 seconds until someone here presses Action or says the wake word. |
+| `CALL_STATE_RINGING` | Another member calls this satellite. It rings for 30 seconds until someone here presses Action, or says the wake word for a call to this satellite alone. |
 | `CALL_STATE_CALLING` | This satellite calls another member, which rings. |
 | `CALL_STATE_CONNECTED` | In the call: both satellites send their microphones to each other. |
 

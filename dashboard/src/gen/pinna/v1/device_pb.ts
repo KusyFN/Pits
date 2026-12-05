@@ -5746,7 +5746,8 @@ export enum CallState {
 
   /**
    * Another member calls this satellite. It rings for 30 seconds until
-   * someone here presses Action or says the wake word.
+   * someone here presses Action, or says the wake word for a call to this
+   * satellite alone.
    *
    * @generated from enum value: CALL_STATE_RINGING = 1;
    */

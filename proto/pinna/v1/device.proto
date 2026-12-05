@@ -677,7 +677,8 @@ message Call {
 enum CallState {
   CALL_STATE_UNSPECIFIED = 0;
   // Another member calls this satellite. It rings for 30 seconds until
-  // someone here presses Action or says the wake word.
+  // someone here presses Action, or says the wake word for a call to this
+  // satellite alone.
   CALL_STATE_RINGING = 1;
   // This satellite calls another member, which rings.
   CALL_STATE_CALLING = 2;

@@ -1,6 +1,7 @@
 # ADR 0047: Reminders
 
-Status: proposed (2026-12-05), revised after a product review the same day.
+Status: proposed (2026-12-05), revised after a product review the same day;
+built (2026-12-05), tested with unit tests and `just e2e`, not yet on a device.
 Amends ADR 0017 (standalone mode: the tools, the alarm, when an update
 restarts the satellite). Touches ADR 0038 (whose reminder a request sees),
 ADR 0042 (the guard the reminder tools share) and ADR 0044 (the calendar read
@@ -92,8 +93,8 @@ a reminder's time may follow).
     System first." Without it, the brain's clock is UTC: "at six" would ring
     at six UTC, and every reminder would move once the zone is set. A zone of
     UTC that the owner chose counts as set;
-  - a time that has passed, a date that doesn't exist (`2026-02-30`), or a
-    time more than 366 days ahead;
+  - a one-off time that has passed, a date that doesn't exist
+    (`2026-02-30`), or a time more than 366 days ahead;
   - a `repeat` with an empty list of days;
   - empty words, or more than 200 characters;
   - a full satellite (below).
@@ -123,7 +124,8 @@ a reminder's time may follow).
 - **The order rule follows the calendar writes' rule** (ADR 0044), with the
   results pinnad writes itself added: `set_reminder` and `cancel_reminder`
   refuse once the brain has seen another tool's result, except those of
-  `calendar_events`, `time` and `list_reminders`. So "remind me an hour
+  `calendar_events` and `time`, and of the note and reminder tools, whose
+  results hold only people's words. So "remind me an hour
   before the dentist" works: the brain reads the calendar, then sets the
   reminder at a time it found, with the person's words.
 - **The risk this takes:** an invitation from a stranger can sit in a calendar
@@ -156,14 +158,18 @@ a reminder's time may follow).
     calibration runs, or a person enrolls: it waits until that ends.
   - Two reminders due together play one after the other. Alarms due together
     ring as one, and stopping it stops all of them.
+  - A timer that finishes while a reminder or an alarm rings takes over. The
+    reminder isn't counted as rung; it rings again from its first round once
+    the timer's alarm is stopped.
 - **With the microphones muted, it rings anyway.** Muting means "don't
   listen", not "don't remind me", and an alarm clock has to ring at night.
   The Action button stops it; the wake word can't hear.
 - **A reminder plays three times**, 20 seconds apart: the alarm sound once,
   then its words. **An alarm** rings for 5 minutes, as a timer's does.
 - **Stopping it counts as heard:** the wake word (which starts no request, as
-  for a timer's alarm), the Action button, Stop on the dashboard, or
-  `cancel_request`. A one-off reminder is then removed; a repeating one waits
+  for a timer's alarm), the Action button, Stop on the dashboard,
+  `cancel_request` (from this satellite or another member of the group), or
+  a switch of mode. A one-off reminder is then removed; a repeating one waits
   for its next time.
 - **A missing recording** (a damaged file) plays the alarm sound alone, and
   the reminder counts as missed, so its words show on the dashboard.
@@ -177,8 +183,11 @@ a reminder's time may follow).
   - when a request that ran as its person ends, for a person's reminder;
   - when anyone's request ends, for a reminder for everyone;
   - at a press of the Action button, every missed reminder. The press acts on
-    what the ring shows: the missed reminders come before Home Assistant's
-    notification, which a second press clears.
+    what the ring shows (ADR 0048): a missed reminder being spoken stops, as
+    an announcement does, and the missed reminders come before Home
+    Assistant's notification, which a second press clears. Like the
+    notification, they don't take the press while the microphones are off.
+    Only a press that finds none of these runs the Press gesture's action.
 - **Spoken, it is done.** It plays once, the same sound and words, with no
   repeats.
 - **A missed reminder is kept for 24 hours** after its time, then removed,
@@ -201,6 +210,8 @@ a reminder's time may follow).
     due longer ago is missed (above);
   - an alarm due less than an hour ago rings now: a late wake-up after a power
     cut is better than none. An older one is missed, listed on the dashboard;
+  - one due more than 24 hours ago is removed, or, if it repeats, moved on
+    without being missed: it would be removed as missed at once;
   - a repeating one then waits for its next time.
 - **A clock correction or a change of time zone** takes effect at once:
   pinnad checks the due times against the wall clock, not against a timer
@@ -214,10 +225,13 @@ a reminder's time may follow).
   conversation and the timers, and it has everything the device does. They
   are kept, and the dashboard lists them as waiting for standalone mode.
   Switching back handles what came due meanwhile as if the clock had just
-  synced. The switch to Home Assistant mode says how many reminders won't
-  ring.
+  synced. The switch to Home Assistant mode, on the dashboard or by voice,
+  says how many reminders won't ring.
 - **Removing a person removes their reminders.** A factory reset removes all
   of them, with the rest of `/var/lib/pinna` (ADR 0010).
+- **A repeating reminder's first time may have passed** when it is set:
+  "every weekday at seven", said at eight, starts tomorrow. The read-back
+  names the next time.
 - **Each reminder has a short id** (`r1`, `r2`, ..., never reused) for the
   brain and the dashboard.
 
@@ -262,7 +276,8 @@ a reminder's time may follow).
   removed, by its id, never its words.
 - Refusals are counted by reason (`pinna_reminders_refused_total{reason}`:
   `order`, `words`, `too_long`, `no_time_zone`, `bad_time`, `full`,
-  `not_recorded`, `unknown_reminder`).
+  `not_recorded`, `unknown_reminder`, and `no_list` when the request's person
+  was removed while it ran).
 - `pinna_reminders_total{outcome}` counts each time that comes due as
   `heard`, `missed`, `spoken_late` or `expired`, so the 24 hours and the
   three rounds can be checked against real use.

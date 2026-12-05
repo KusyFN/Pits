@@ -671,6 +671,11 @@ message Call {
   // The call rings every member, and the first to answer gets it. While it
   // rings here, only the Action button answers it, not the wake word.
   bool everyone = 5;
+  // Why the call ended. Set only while the state is ended.
+  CallEnd end = 6;
+  // Why the member refused the call, when this satellite called a single
+  // member and the end is refused.
+  CallRefusal refusal = 7;
 }
 
 // Where a call with another member is.
@@ -684,6 +689,55 @@ enum CallState {
   CALL_STATE_CALLING = 2;
   // In the call: both satellites send their microphones to each other.
   CALL_STATE_CONNECTED = 3;
+  // The call ended. The status keeps it for 10 seconds after its end, so the
+  // dashboard can say why.
+  CALL_STATE_ENDED = 4;
+}
+
+// Why a call ended.
+enum CallEnd {
+  CALL_END_UNSPECIFIED = 0;
+  // Someone hung up, on either side.
+  CALL_END_HUNG_UP = 1;
+  // The member that rang declined the call.
+  CALL_END_DECLINED = 2;
+  // Nobody answered within 30 seconds.
+  CALL_END_UNANSWERED = 3;
+  // Another member answered the ring to every member first.
+  CALL_END_ANSWERED_ELSEWHERE = 4;
+  // A satellite in the call turned its microphones off.
+  CALL_END_MUTED = 5;
+  // Nobody spoke on one side: for 30 seconds, or within 5 seconds of an
+  // answer by the wake word.
+  CALL_END_NO_SPEECH = 6;
+  // The call reached its limit of 10 minutes.
+  CALL_END_TIME_LIMIT = 7;
+  // No sound arrived from the other satellite for 5 seconds.
+  CALL_END_NO_AUDIO = 8;
+  // A satellite in the call turned Calls off, left standalone mode or its
+  // satellite group, or was removed from the group.
+  CALL_END_CALLS_OFF = 9;
+  // Every member this satellite called refused the call.
+  CALL_END_REFUSED = 10;
+}
+
+// Why a member refused a call.
+enum CallRefusal {
+  CALL_REFUSAL_UNSPECIFIED = 0;
+  // The member has Calls turned off.
+  CALL_REFUSAL_CALLS_OFF = 1;
+  // The member's microphones are off.
+  CALL_REFUSAL_MUTED = 2;
+  // The member is busy: in a call, running a request, ringing an alarm, or
+  // with its baby monitor on.
+  CALL_REFUSAL_BUSY = 3;
+  // The member is in Home Assistant mode.
+  CALL_REFUSAL_MODE = 4;
+  // The member has a dashboard password, and this satellite has none.
+  CALL_REFUSAL_PASSWORD = 5;
+  // The member can't be reached, its satellite group is off, or it has no
+  // brain.
+  CALL_REFUSAL_UNAVAILABLE = 6;
 }
 
 // Debugging as it runs: the seconds left of each part.

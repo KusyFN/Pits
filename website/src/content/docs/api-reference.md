@@ -2258,6 +2258,8 @@ it. Then both talk at once until one of them ends it.
 | `name` | `string` | The other member's friendly name. Empty while this satellite calls every member and none has answered yet. |
 | `since_unix_ms` | `uint64` | When the call took its state, in milliseconds since the Unix epoch. |
 | `everyone` | `bool` | The call rings every member, and the first to answer gets it. While it rings here, only the Action button answers it, not the wake word. |
+| `end` | [`CallEnd`](#callend) | Why the call ended. Set only while the state is ended. |
+| `refusal` | [`CallRefusal`](#callrefusal) | Why the member refused the call, when this satellite called a single member and the end is refused. |
 
 ### Choice
 
@@ -3491,6 +3493,38 @@ What a calibration event was.
 | `CALIBRATION_EVENT_KIND_NO_SETTING_HELPS` | A press that no setting can fix, so the sensitivity didn't change. For +, it is a near miss below what 100 catches, or one that reached the threshold and was rejected for another reason. For −, it is a wake that every setting accepts. |
 | `CALIBRATION_EVENT_KIND_WOULD_UNDO` | A press that the satellite refused, because the change would undo a press the other way: the real wake and the false one score about the same here. |
 
+### CallEnd
+
+Why a call ended.
+
+| Value | Description |
+| --- | --- |
+| `CALL_END_UNSPECIFIED` | Not set |
+| `CALL_END_HUNG_UP` | Someone hung up, on either side. |
+| `CALL_END_DECLINED` | The member that rang declined the call. |
+| `CALL_END_UNANSWERED` | Nobody answered within 30 seconds. |
+| `CALL_END_ANSWERED_ELSEWHERE` | Another member answered the ring to every member first. |
+| `CALL_END_MUTED` | A satellite in the call turned its microphones off. |
+| `CALL_END_NO_SPEECH` | Nobody spoke on one side: for 30 seconds, or within 5 seconds of an answer by the wake word. |
+| `CALL_END_TIME_LIMIT` | The call reached its limit of 10 minutes. |
+| `CALL_END_NO_AUDIO` | No sound arrived from the other satellite for 5 seconds. |
+| `CALL_END_CALLS_OFF` | A satellite in the call turned Calls off, left standalone mode or its satellite group, or was removed from the group. |
+| `CALL_END_REFUSED` | Every member this satellite called refused the call. |
+
+### CallRefusal
+
+Why a member refused a call.
+
+| Value | Description |
+| --- | --- |
+| `CALL_REFUSAL_UNSPECIFIED` | Not set |
+| `CALL_REFUSAL_CALLS_OFF` | The member has Calls turned off. |
+| `CALL_REFUSAL_MUTED` | The member's microphones are off. |
+| `CALL_REFUSAL_BUSY` | The member is busy: in a call, running a request, ringing an alarm, or with its baby monitor on. |
+| `CALL_REFUSAL_MODE` | The member is in Home Assistant mode. |
+| `CALL_REFUSAL_PASSWORD` | The member has a dashboard password, and this satellite has none. |
+| `CALL_REFUSAL_UNAVAILABLE` | The member can't be reached, its satellite group is off, or it has no brain. |
+
 ### CallState
 
 Where a call with another member is.
@@ -3501,6 +3535,7 @@ Where a call with another member is.
 | `CALL_STATE_RINGING` | Another member calls this satellite. It rings for 30 seconds until someone here presses Action, or says the wake word for a call to this satellite alone. |
 | `CALL_STATE_CALLING` | This satellite calls another member, which rings. |
 | `CALL_STATE_CONNECTED` | In the call: both satellites send their microphones to each other. |
+| `CALL_STATE_ENDED` | The call ended. The status keeps it for 10 seconds after its end, so the dashboard can say why. |
 
 ### ChoiceKind
 

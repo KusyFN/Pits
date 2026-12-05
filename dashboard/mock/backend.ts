@@ -142,6 +142,7 @@ const settings: Settings = {
   actionDoublePress: create(ActionGestureSchema, { action: ButtonAction.NOTHING }),
   actionHold: create(ActionGestureSchema, { action: ButtonAction.NOTHING }),
   babyMonitorSensitivity: BabyMonitorSensitivity.MEDIUM,
+  calls: true,
 };
 
 // The baby monitor (ADR 0046): this satellite's is on, and this satellite plays

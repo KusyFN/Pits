@@ -1129,6 +1129,38 @@ impl PeerService for AfterJoin {
     ) -> ServiceResult<PeerEnvelope> {
         self.inner.monitor_off(ctx, request).await
     }
+
+    async fn ring(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        self.inner.ring(ctx, request).await
+    }
+
+    async fn pick_up(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        self.inner.pick_up(ctx, request).await
+    }
+
+    async fn hang_up(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        self.inner.hang_up(ctx, request).await
+    }
+
+    async fn call_audio(
+        &self,
+        ctx: RequestContext,
+        request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<ServiceStream<PeerEnvelope>> {
+        self.inner.call_audio(ctx, request).await
+    }
 }
 
 /// What a search lists for `sat` when `then` runs once it took a group, before

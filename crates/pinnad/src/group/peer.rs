@@ -903,7 +903,42 @@ impl PeerService for PeerApi {
         };
         Response::ok(self.answer(&joined, Rpc::MonitorOff, &answer))
     }
+
+    async fn ring(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+    }
+
+    async fn pick_up(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+    }
+
+    async fn hang_up(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<PeerEnvelope> {
+        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+    }
+
+    async fn call_audio(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, PeerEnvelope>,
+    ) -> ServiceResult<ServiceStream<PeerEnvelope>> {
+        Err(ConnectError::unimplemented(CALLS_NOT_BUILT))
+    }
 }
+
+/// The calls between members are in the API before their handlers (ADR 0037).
+const CALLS_NOT_BUILT: &str = "Calls between satellites aren't built yet.";
 
 /// One stream that plays this satellite's room to a member (ADR 0046).
 struct Play {

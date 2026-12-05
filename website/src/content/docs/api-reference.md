@@ -216,6 +216,7 @@ Request:
 | `action_double_press` | [`ActionGesture`](#actiongesture) | Changes what a double press of the Action button does, under the rules of `action_press`. With an action other than `BUTTON_ACTION_NOTHING`, a single press waits 0.4 seconds for a second one before it acts. |
 | `action_hold` | [`ActionGesture`](#actiongesture) | Changes what holding the Action button does, under the rules of `action_press`, but `BUTTON_ACTION_SWITCH_MODE` and `BUTTON_ACTION_BABY_MONITOR` are allowed. With an action other than `BUTTON_ACTION_NOTHING`, a single press acts when the button is released. |
 | `baby_monitor_sensitivity` | optional [`BabyMonitorSensitivity`](#babymonitorsensitivity) | How loud a sound must be before the baby monitor sends it. `BABY_MONITOR_SENSITIVITY_UNSPECIFIED` fails with `invalid_argument`. |
+| `calls` | optional `bool` | False refuses calls from the other members of the satellite group, and ends a call that runs. |
 
 Returns one field, `status`: [`Status`](#status).
 
@@ -979,6 +980,18 @@ seconds left in `group_join_left_s`.
 The request is empty.
 
 Returns one field, `security`: [`Security`](#security).
+
+### HangUp
+
+Ends the call with another member of the satellite group: it
+hangs up a call, stops calling, or declines a ring. Nothing answers a
+call from here: answering opens this satellite's microphone, so someone
+at the satellite does it, with the Action button or the wake word. Does
+nothing when there is no call.
+
+The request is empty.
+
+Returns one field, `status`: [`Status`](#status).
 
 ## AssistantService
 
@@ -1914,6 +1927,128 @@ Response:
 | `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
 | `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
 
+### Ring
+
+Rings the receiver for a call from the sender. Body `PeerRing`,
+answer `PeerRingResult`, sent at once: ringing, or refused with the
+reason. A ringing receiver says who calls and rings for 30 seconds, until
+someone there answers with the Action button or, unless the sender rings
+every member, the wake word. A ring with a call id the receiver already
+knows is answered as ringing and changes nothing. A receiver with a
+dashboard password refuses a sender without one.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### PickUp
+
+Tells the sender's caller that someone answered. Body
+`PeerPickUp`, answer `PeerPickUpResult`: connected, or gone when the call
+ended or another member answered first. The receiver of a call opens its
+microphone only once it is connected.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### HangUp
+
+Ends a call, a ring or a call that rings. Body `PeerHangUp`,
+answer `PeerHello`. A hang-up for a call that has ended, or that the
+receiver doesn't know, succeeds and changes nothing.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+### CallAudio
+
+Sends the receiver's microphone to the sender during their call. Body `PeerCallAudioRequest`. The answer is a stream of
+envelopes, each signed as "CallAudio/answer" with a `PeerCallAudioMessage`
+body that carries the request's nonce and a sequence number. The
+receiver accepts only from the member it is connected with, for that
+call. It sends 20 milliseconds of audio at a time, and nothing from
+before the call was answered. A sender that falls behind loses the
+oldest audio, and a `gap` says how much. The stream ends with `ended`
+when the call ends.
+
+A signed call or answer.
+
+A signed call or answer.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
+Streams messages with these fields:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `group_id` | `string` | The group's id: 32 lowercase hex digits. It tells groups apart and grants nothing. |
+| `sender_mac` | `string` | The sender's MAC, in lowercase colon form. |
+| `body` | `bytes` | The inner message, protobuf-encoded. The tag covers these exact bytes, so a JSON caller's re-encoding can't break it. |
+| `tag` | `bytes` | HMAC-SHA256 under the group's key over "pinna-group-v1", the purpose, the group id, the sender's MAC and the body, joined by zero bytes. The purpose is the method's name and "call" or "answer", as in "GetGroup/call", so an answer can't be sent back as a call, nor one call's body as another's. |
+
 ## Messages
 
 ### Acknowledgment
@@ -2109,6 +2244,19 @@ One press of a button, or a wake, during a calibration.
 | `score` | optional `float` | The score of the wake or near miss that the press referred to. It is unset when the press referred to none. |
 | `from` | `uint32` | The sensitivity before the event, 0 to 100. It equals `to` for an event that changed nothing. |
 | `to` | `uint32` | The sensitivity after the event, 0 to 100. It equals `from` for an event that changed nothing. |
+
+### Call
+
+A call with another member of the satellite group. Someone asks
+a satellite by voice to call a member, and someone at that member answers
+it. Then both talk at once until one of them ends it.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `state` | [`CallState`](#callstate) | Where the call is. |
+| `mac` | `string` | The other member, in lowercase colon form. Empty while this satellite calls every member and none has answered yet. |
+| `name` | `string` | The other member's friendly name. Empty while this satellite calls every member and none has answered yet. |
+| `since_unix_ms` | `uint64` | When the call took its state, in milliseconds since the Unix epoch. |
 
 ### Choice
 
@@ -2393,6 +2541,29 @@ with a model.
 | `satellite` | `string` | The name of the satellite the note was saved on, for a note for everyone while `GetNotesResponse.shared_in_group` is true. Empty otherwise. |
 | `saved_elsewhere` | `bool` | Another satellite of the group saved this note for everyone, while `GetNotesResponse.shared_in_group` is true. Changing it replaces it on every satellite with a note saved on this one. |
 
+### PeerCallAudioMessage
+
+One message of the stream that carries a member's microphone in a call.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `nonce` | `bytes` | The request's nonce. The member that plays the audio drops a message with another. |
+| `seq` | `uint64` | 0 for the first message, then one more for each message. The member that plays the audio drops a message whose number doesn't rise, and ends the call when a number skips. |
+| `audio` | `bytes`, one of `event` | 20 milliseconds of the microphone: 16 kHz mono PCM, signed 16-bit little-endian samples. |
+| `gap` | `uint32`, one of `event` | How many 20-millisecond chunks the receiver dropped because the member fell behind. The audio after it is the newest. |
+| `ended` | [`PeerCallEndReason`](#peercallendreason), one of `event` | The last message, with the reason. |
+
+### PeerCallAudioRequest
+
+A request for the receiver's microphone during a call.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `call_id` | `bytes` | The call. |
+| `nonce` | `bytes` | 16 random bytes, new for each request. Every message of the answer carries them. |
+
 ### PeerDelivery
 
 What the receiver did with a message.
@@ -2402,6 +2573,16 @@ What the receiver did with a message.
 | `sender` | [`PeerSender`](#peersender) | The sender's facts. |
 | `outcome` | [`PeerDelivery.Outcome`](#peerdeliveryoutcome) | What the receiver did with the message. |
 | `reason` | `string` | One sentence for the brain to say when refused, such as that the receiver's Group messages switch is off. Empty otherwise. |
+
+### PeerHangUp
+
+The sender ends a call.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `call_id` | `bytes` | The call that ends. |
+| `reason` | [`PeerCallEndReason`](#peercallendreason) | Why it ends. |
 
 ### PeerHello
 
@@ -2533,6 +2714,45 @@ the notes only when its digest differs.
 | --- | --- | --- |
 | `sender` | [`PeerSender`](#peersender) | The sender's facts. |
 | `digest` | `bytes` | SHA-256 of the sender's notes for everyone and removals: the note's satellite, its number and its revision, in key order, then the removals. The text isn't covered; it changes only with the revision. |
+
+### PeerPickUp
+
+Someone at the sender answered the receiver's call.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `call_id` | `bytes` | The call that was answered. |
+
+### PeerPickUpResult
+
+What the caller did with an answer.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `connected` | `bool` | The call is connected. False when it ended, or another member answered first: the member that answered closes its microphone again. |
+
+### PeerRing
+
+A call for the receiver to ring.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `call_id` | `bytes` | 16 random bytes, new for each call. Every later message of the call names it. |
+| `everyone` | `bool` | The sender rings every other member, and the first to answer gets the call. Only the Action button answers such a ring, not the wake word: the caller saying the wake word would answer a member ringing next door. |
+| `sample_rate` | `uint32` | The audio's sample rate: 16000. |
+
+### PeerRingResult
+
+What the receiver did with a ring.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `sender` | [`PeerSender`](#peersender) | The sender's facts. |
+| `ringing` | `bool` | It rings, or it refused. |
+| `refusal` | [`PeerCallRefusal`](#peercallrefusal) | Why it refused. Unspecified while it rings. |
 
 ### PeerSender
 
@@ -2859,6 +3079,7 @@ Runtime settings, persisted on the satellite and shared with Home Assistant.
 | `action_double_press` | [`ActionGesture`](#actiongesture) | What two presses of the Action button within 0.4 seconds do. It is `BUTTON_ACTION_NOTHING` until it is set. |
 | `action_hold` | [`ActionGesture`](#actiongesture) | What holding the Action button for 2 seconds does. Until it is set, it is `BUTTON_ACTION_BABY_MONITOR` on a satellite in standalone mode in a satellite group, and `BUTTON_ACTION_NOTHING` elsewhere. |
 | `baby_monitor_sensitivity` | [`BabyMonitorSensitivity`](#babymonitorsensitivity) | How loud a sound must be before the baby monitor sends it. It is `BABY_MONITOR_SENSITIVITY_MEDIUM` until it is set. |
+| `calls` | `bool` | The satellite takes calls from the other members of its satellite group: Home Assistant's "Calls" switch. It is on by default, and does nothing in Home Assistant mode or outside a group. |
 
 ### Slot
 
@@ -2946,6 +3167,7 @@ The state of the satellite.
 | `baby_monitor` | [`BabyMonitor`](#babymonitor) | The baby monitor: this satellite's, and the room this satellite plays. The phase doesn't change for either. |
 | `missed_reminders` | `uint32` | The missed reminders with words, which wait for someone to talk to the satellite or press Action. Missed alarms are not counted. 0 when none, and in Home Assistant mode, where reminders don't ring. |
 | `next_reminder` | [`NextReminder`](#nextreminder) | The reminder or alarm that comes due next in the satellite's time zone. Unset when none is set, and in Home Assistant mode. |
+| `call` | [`Call`](#call) | The call with another member of the satellite group. It is unset when there is none. The phase doesn't change during a call. |
 
 ### TimelineBatch
 
@@ -3268,6 +3490,17 @@ What a calibration event was.
 | `CALIBRATION_EVENT_KIND_NO_SETTING_HELPS` | A press that no setting can fix, so the sensitivity didn't change. For +, it is a near miss below what 100 catches, or one that reached the threshold and was rejected for another reason. For −, it is a wake that every setting accepts. |
 | `CALIBRATION_EVENT_KIND_WOULD_UNDO` | A press that the satellite refused, because the change would undo a press the other way: the real wake and the false one score about the same here. |
 
+### CallState
+
+Where a call with another member is.
+
+| Value | Description |
+| --- | --- |
+| `CALL_STATE_UNSPECIFIED` | Not set |
+| `CALL_STATE_RINGING` | Another member calls this satellite. It rings for 30 seconds until someone here presses Action or says the wake word. |
+| `CALL_STATE_CALLING` | This satellite calls another member, which rings. |
+| `CALL_STATE_CONNECTED` | In the call: both satellites send their microphones to each other. |
+
 ### ChoiceKind
 
 What a `ListChoices` request asks for.
@@ -3455,6 +3688,38 @@ How a note was last saved.
 | `NOTE_SOURCE_UNSPECIFIED` | Not set. |
 | `NOTE_SOURCE_VOICE` | Someone asked the satellite to remember it. |
 | `NOTE_SOURCE_DASHBOARD` | Someone added or changed it on the dashboard. |
+
+### PeerCallEndReason
+
+Why a call ended.
+
+| Value | Description |
+| --- | --- |
+| `PEER_CALL_END_REASON_UNSPECIFIED` | Not set |
+| `PEER_CALL_END_REASON_HUNG_UP` | Someone hung up, with the Action button or on the dashboard. |
+| `PEER_CALL_END_REASON_DECLINED` | The member that rang declined the call. |
+| `PEER_CALL_END_REASON_UNANSWERED` | Nobody answered within 30 seconds. |
+| `PEER_CALL_END_REASON_ANSWERED_ELSEWHERE` | The caller rang every member, and another one answered first. |
+| `PEER_CALL_END_REASON_MUTED` | The sender's microphones were turned off. |
+| `PEER_CALL_END_REASON_NO_SPEECH` | One side carried no speech for 30 seconds, or nobody spoke within 5 seconds of answering by the wake word. |
+| `PEER_CALL_END_REASON_TIME_LIMIT` | The call reached 10 minutes. |
+| `PEER_CALL_END_REASON_NO_AUDIO` | No audio arrived for 5 seconds. |
+| `PEER_CALL_END_REASON_CALLS_OFF` | The sender's Calls switch was turned off, it left standalone mode or the satellite group, or it removed the receiver from the group. |
+| `PEER_CALL_END_REASON_RESTARTING` | pinnad stops on the sender: it restarts, or the satellite does. |
+
+### PeerCallRefusal
+
+Why a member refused a ring.
+
+| Value | Description |
+| --- | --- |
+| `PEER_CALL_REFUSAL_UNSPECIFIED` | Not set |
+| `PEER_CALL_REFUSAL_CALLS_OFF` | Its Calls switch is off. |
+| `PEER_CALL_REFUSAL_MUTED` | Its microphones are off. |
+| `PEER_CALL_REFUSAL_BUSY` | It is busy: in a call, calling, ringing, running a request, ringing an alarm, being calibrated, recording, waiting for a confirmation, or with its baby monitor on or playing a room. |
+| `PEER_CALL_REFUSAL_MODE` | It is in Home Assistant mode. |
+| `PEER_CALL_REFUSAL_PASSWORD` | It has a dashboard password and the sender has none. |
+| `PEER_CALL_REFUSAL_UNAVAILABLE` | It has no working speaker or microphone. |
 
 ### PeerDelivery.Outcome
 

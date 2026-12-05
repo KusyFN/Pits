@@ -56,6 +56,7 @@ const settings = (over: Partial<Settings> = {}): Settings => ({
   wakeSoundTone: 1,
   timerAlarmSound: 1,
   babyMonitorSensitivity: 2,
+  calls: true,
   ...over,
 });
 import {

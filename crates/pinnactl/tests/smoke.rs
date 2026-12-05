@@ -486,6 +486,14 @@ impl DeviceService for Fake {
     ) -> ServiceResult<AllowGroupJoinResponse> {
         Err(ConnectError::unimplemented("fake"))
     }
+
+    async fn hang_up(
+        &self,
+        _: RequestContext,
+        _: ServiceRequest<'_, HangUpRequest>,
+    ) -> ServiceResult<HangUpResponse> {
+        Err(ConnectError::unimplemented("fake"))
+    }
 }
 
 async fn pinnactl(addr: std::net::SocketAddr, args: &[&str]) -> (bool, String, String) {

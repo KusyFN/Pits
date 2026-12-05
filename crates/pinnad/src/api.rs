@@ -19,8 +19,8 @@ use connectrpc::{ServiceResult, ServiceStream};
 use futures::{Stream, StreamExt};
 use pinna_api::{AddWakeWordRequest, AddWakeWordResponse};
 use pinna_api::{
-    AllowGroupJoinRequest, AllowGroupJoinResponse, OpenHomeAssistantWindowRequest,
-    OpenHomeAssistantWindowResponse,
+    AllowGroupJoinRequest, AllowGroupJoinResponse, HangUpRequest, HangUpResponse,
+    OpenHomeAssistantWindowRequest, OpenHomeAssistantWindowResponse,
 };
 use pinna_api::{
     Calibration, CalibrationEvent, CalibrationEventKind, ClearNotificationRequest,
@@ -2099,6 +2099,16 @@ impl DeviceService for DeviceApi {
             security: MessageField::some(auth.security(signed_in(&ctx))),
             ..Default::default()
         })
+    }
+
+    async fn hang_up(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, HangUpRequest>,
+    ) -> ServiceResult<HangUpResponse> {
+        Err(ConnectError::unimplemented(
+            "Calls between satellites aren't built yet.",
+        ))
     }
 }
 

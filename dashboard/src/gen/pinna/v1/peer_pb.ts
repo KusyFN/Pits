@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file pinna/v1/peer.proto.
  */
 export const file_pinna_v1_peer: GenFile = /*@__PURE__*/
-  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCKlAQoKUGVlclNlbmRlchIQCgh3ZWJfcG9ydBgBIAEoDRIcCgRtb2RlGAIgASgOMg4ucGlubmEudjEuTW9kZRIUCgxoYXNfcGFzc3dvcmQYAyABKAgSEQoJcGVlcl9wb3J0GAQgASgNEhMKC2Fuc3dlcl9vbmNlGAUgASgIEhMKC3NoYXJlX25vdGVzGAYgASgIEhQKDGJhYnlfbW9uaXRvchgHIAEoCCIxCglQZWVySGVsbG8SJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlciJbCgpQZWVyTWVtYmVyEgsKA21hYxgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAQSDwoHcmVtb3ZlZBgEIAEoCBIQCghrZXlfaGFzaBgFIAEoDCJdCg5QZWVyTWVtYmVyTGlzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEiUKB21lbWJlcnMYAiADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyIkEKC1BlZXJNZXNzYWdlEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdGV4dBgCIAEoCSLUAQoMUGVlckRlbGl2ZXJ5EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISLwoHb3V0Y29tZRgCIAEoDjIeLnBpbm5hLnYxLlBlZXJEZWxpdmVyeS5PdXRjb21lEg4KBnJlYXNvbhgDIAEoCSJdCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABISCg5PVVRDT01FX1BMQVlFRBABEhAKDE9VVENPTUVfSEVMRBACEhMKD09VVENPTUVfUkVGVVNFRBADIloKDFBlZXJUb29sQ2FsbBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRvb2wYAiABKAkSFgoOYXJndW1lbnRzX2pzb24YAyABKAkiVgoOUGVlclRvb2xSZXN1bHQSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0ZXh0GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIIkcKD1BlZXJOb3Rlc0RpZ2VzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEg4KBmRpZ2VzdBgCIAEoDCKBAQoJUGVlck5vdGVzEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISIQoFbm90ZXMYAiADKAsyEi5waW5uYS52MS5QZWVyTm90ZRIrCgdyZW1vdmVkGAMgAygLMhoucGlubmEudjEuUGVlck5vdGVSZW1vdmFscyKDAQoIUGVlck5vdGUSDgoGb3JpZ2luGAEgASgJEgoKAmlkGAIgASgEEhAKCHJldmlzaW9uGAMgASgEEgwKBHRleHQYBCABKAkSFQoNc2F2ZWRfdW5peF9tcxgFIAEoBBIkCgZzb3VyY2UYBiABKA4yFC5waW5uYS52MS5Ob3RlU291cmNlIi8KEFBlZXJOb3RlUmVtb3ZhbHMSDgoGb3JpZ2luGAEgASgJEgsKA2lkcxgCIAMoBCJyChJQZWVyTW9uaXRvclJlcXVlc3QSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchInCgRtb2RlGAIgASgOMhkucGlubmEudjEuQmFieU1vbml0b3JNb2RlEg0KBW5vbmNlGAMgASgMIpACChJQZWVyTW9uaXRvck1lc3NhZ2USJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchINCgVub25jZRgCIAEoDBILCgNzZXEYAyABKAQSLwoHc3RhcnRlZBgEIAEoCzIcLnBpbm5hLnYxLlBlZXJNb25pdG9yU3RhcnRlZEgAEjMKCWhlYXJ0YmVhdBgFIAEoCzIeLnBpbm5hLnYxLlBlZXJNb25pdG9ySGVhcnRiZWF0SAASDwoFYXVkaW8YBiABKAxIABINCgNnYXAYByABKA1IABIpCgVlbmRlZBgIIAEoCzIYLnBpbm5hLnYxLlBlZXJNb25pdG9yRW5kSABCBwoFZXZlbnQiKQoSUGVlck1vbml0b3JTdGFydGVkEhMKC3NhbXBsZV9yYXRlGAEgASgNIjkKFFBlZXJNb25pdG9ySGVhcnRiZWF0Eg0KBW11dGVkGAEgASgIEhIKCmNhcHR1cmVfb2sYAiABKAgiQAoOUGVlck1vbml0b3JFbmQSLgoGcmVhc29uGAEgASgOMh4ucGlubmEudjEuUGVlck1vbml0b3JFbmRSZWFzb24ifQoPUGVlckpvaW5SZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEgsKA2tleRgCIAEoDBIlCgdtZW1iZXJzGAMgAygLMhQucGlubmEudjEuUGVlck1lbWJlchISCgpzZW5kZXJfbWFjGAQgASgJEhAKCHdlYl9wb3J0GAUgASgNIjgKEFBlZXJKb2luUmVzcG9uc2USJAoGbWVtYmVyGAEgASgLMhQucGlubmEudjEuUGVlck1lbWJlcir9AQoUUGVlck1vbml0b3JFbmRSZWFzb24SJwojUEVFUl9NT05JVE9SX0VORF9SRUFTT05fVU5TUEVDSUZJRUQQABImCiJQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9UVVJORURfT0ZGEAESJgoiUEVFUl9NT05JVE9SX0VORF9SRUFTT05fUkVTVEFSVElORxACEiMKH1BFRVJfTU9OSVRPUl9FTkRfUkVBU09OX1JFTU9WRUQQAxIlCiFQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9HUk9VUF9PRkYQBBIgChxQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9NT0RFEAUyqgQKC1BlZXJTZXJ2aWNlEj0KBEpvaW4SGS5waW5uYS52MS5QZWVySm9pblJlcXVlc3QaGi5waW5uYS52MS5QZWVySm9pblJlc3BvbnNlEjoKCEdldEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCEdldE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjkKB0RlbGl2ZXISFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSNgoEQ2FsbBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI7CgdNb25pdG9yEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlMAESPAoKTW9uaXRvck9mZhIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZWIGcHJvdG8z", [file_pinna_v1_device, file_pinna_v1_people]);
+  fileDesc("ChNwaW5uYS92MS9wZWVyLnByb3RvEghwaW5uYS52MSJPCgxQZWVyRW52ZWxvcGUSEAoIZ3JvdXBfaWQYASABKAkSEgoKc2VuZGVyX21hYxgCIAEoCRIMCgRib2R5GAMgASgMEgsKA3RhZxgEIAEoDCKlAQoKUGVlclNlbmRlchIQCgh3ZWJfcG9ydBgBIAEoDRIcCgRtb2RlGAIgASgOMg4ucGlubmEudjEuTW9kZRIUCgxoYXNfcGFzc3dvcmQYAyABKAgSEQoJcGVlcl9wb3J0GAQgASgNEhMKC2Fuc3dlcl9vbmNlGAUgASgIEhMKC3NoYXJlX25vdGVzGAYgASgIEhQKDGJhYnlfbW9uaXRvchgHIAEoCCIxCglQZWVySGVsbG8SJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlciJbCgpQZWVyTWVtYmVyEgsKA21hYxgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB3ZlcnNpb24YAyABKAQSDwoHcmVtb3ZlZBgEIAEoCBIQCghrZXlfaGFzaBgFIAEoDCJdCg5QZWVyTWVtYmVyTGlzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEiUKB21lbWJlcnMYAiADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyIkEKC1BlZXJNZXNzYWdlEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDAoEdGV4dBgCIAEoCSLUAQoMUGVlckRlbGl2ZXJ5EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISLwoHb3V0Y29tZRgCIAEoDjIeLnBpbm5hLnYxLlBlZXJEZWxpdmVyeS5PdXRjb21lEg4KBnJlYXNvbhgDIAEoCSJdCgdPdXRjb21lEhcKE09VVENPTUVfVU5TUEVDSUZJRUQQABISCg5PVVRDT01FX1BMQVlFRBABEhAKDE9VVENPTUVfSEVMRBACEhMKD09VVENPTUVfUkVGVVNFRBADIloKDFBlZXJUb29sQ2FsbBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEgwKBHRvb2wYAiABKAkSFgoOYXJndW1lbnRzX2pzb24YAyABKAkiVgoOUGVlclRvb2xSZXN1bHQSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIMCgR0ZXh0GAIgASgJEhAKCGlzX2Vycm9yGAMgASgIIkcKD1BlZXJOb3Rlc0RpZ2VzdBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEg4KBmRpZ2VzdBgCIAEoDCKBAQoJUGVlck5vdGVzEiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISIQoFbm90ZXMYAiADKAsyEi5waW5uYS52MS5QZWVyTm90ZRIrCgdyZW1vdmVkGAMgAygLMhoucGlubmEudjEuUGVlck5vdGVSZW1vdmFscyKDAQoIUGVlck5vdGUSDgoGb3JpZ2luGAEgASgJEgoKAmlkGAIgASgEEhAKCHJldmlzaW9uGAMgASgEEgwKBHRleHQYBCABKAkSFQoNc2F2ZWRfdW5peF9tcxgFIAEoBBIkCgZzb3VyY2UYBiABKA4yFC5waW5uYS52MS5Ob3RlU291cmNlIi8KEFBlZXJOb3RlUmVtb3ZhbHMSDgoGb3JpZ2luGAEgASgJEgsKA2lkcxgCIAMoBCJyChJQZWVyTW9uaXRvclJlcXVlc3QSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchInCgRtb2RlGAIgASgOMhkucGlubmEudjEuQmFieU1vbml0b3JNb2RlEg0KBW5vbmNlGAMgASgMIpACChJQZWVyTW9uaXRvck1lc3NhZ2USJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchINCgVub25jZRgCIAEoDBILCgNzZXEYAyABKAQSLwoHc3RhcnRlZBgEIAEoCzIcLnBpbm5hLnYxLlBlZXJNb25pdG9yU3RhcnRlZEgAEjMKCWhlYXJ0YmVhdBgFIAEoCzIeLnBpbm5hLnYxLlBlZXJNb25pdG9ySGVhcnRiZWF0SAASDwoFYXVkaW8YBiABKAxIABINCgNnYXAYByABKA1IABIpCgVlbmRlZBgIIAEoCzIYLnBpbm5hLnYxLlBlZXJNb25pdG9yRW5kSABCBwoFZXZlbnQiKQoSUGVlck1vbml0b3JTdGFydGVkEhMKC3NhbXBsZV9yYXRlGAEgASgNIjkKFFBlZXJNb25pdG9ySGVhcnRiZWF0Eg0KBW11dGVkGAEgASgIEhIKCmNhcHR1cmVfb2sYAiABKAgiQAoOUGVlck1vbml0b3JFbmQSLgoGcmVhc29uGAEgASgOMh4ucGlubmEudjEuUGVlck1vbml0b3JFbmRSZWFzb24iaAoIUGVlclJpbmcSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIPCgdjYWxsX2lkGAIgASgMEhAKCGV2ZXJ5b25lGAMgASgIEhMKC3NhbXBsZV9yYXRlGAQgASgNInMKDlBlZXJSaW5nUmVzdWx0EiQKBnNlbmRlchgBIAEoCzIULnBpbm5hLnYxLlBlZXJTZW5kZXISDwoHcmluZ2luZxgCIAEoCBIqCgdyZWZ1c2FsGAMgASgOMhkucGlubmEudjEuUGVlckNhbGxSZWZ1c2FsIkMKClBlZXJQaWNrVXASJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIPCgdjYWxsX2lkGAIgASgMIksKEFBlZXJQaWNrVXBSZXN1bHQSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIRCgljb25uZWN0ZWQYAiABKAgicAoKUGVlckhhbmdVcBIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEg8KB2NhbGxfaWQYAiABKAwSKwoGcmVhc29uGAMgASgOMhsucGlubmEudjEuUGVlckNhbGxFbmRSZWFzb24iXAoUUGVlckNhbGxBdWRpb1JlcXVlc3QSJAoGc2VuZGVyGAEgASgLMhQucGlubmEudjEuUGVlclNlbmRlchIPCgdjYWxsX2lkGAIgASgMEg0KBW5vbmNlGAMgASgMIq8BChRQZWVyQ2FsbEF1ZGlvTWVzc2FnZRIkCgZzZW5kZXIYASABKAsyFC5waW5uYS52MS5QZWVyU2VuZGVyEg0KBW5vbmNlGAIgASgMEgsKA3NlcRgDIAEoBBIPCgVhdWRpbxgEIAEoDEgAEg0KA2dhcBgFIAEoDUgAEiwKBWVuZGVkGAYgASgOMhsucGlubmEudjEuUGVlckNhbGxFbmRSZWFzb25IAEIHCgVldmVudCJ9Cg9QZWVySm9pblJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSCwoDa2V5GAIgASgMEiUKB21lbWJlcnMYAyADKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyEhIKCnNlbmRlcl9tYWMYBCABKAkSEAoId2ViX3BvcnQYBSABKA0iOAoQUGVlckpvaW5SZXNwb25zZRIkCgZtZW1iZXIYASABKAsyFC5waW5uYS52MS5QZWVyTWVtYmVyKv0BChRQZWVyTW9uaXRvckVuZFJlYXNvbhInCiNQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9VTlNQRUNJRklFRBAAEiYKIlBFRVJfTU9OSVRPUl9FTkRfUkVBU09OX1RVUk5FRF9PRkYQARImCiJQRUVSX01PTklUT1JfRU5EX1JFQVNPTl9SRVNUQVJUSU5HEAISIwofUEVFUl9NT05JVE9SX0VORF9SRUFTT05fUkVNT1ZFRBADEiUKIVBFRVJfTU9OSVRPUl9FTkRfUkVBU09OX0dST1VQX09GRhAEEiAKHFBFRVJfTU9OSVRPUl9FTkRfUkVBU09OX01PREUQBSrtAQoPUGVlckNhbGxSZWZ1c2FsEiEKHVBFRVJfQ0FMTF9SRUZVU0FMX1VOU1BFQ0lGSUVEEAASHwobUEVFUl9DQUxMX1JFRlVTQUxfQ0FMTFNfT0ZGEAESGwoXUEVFUl9DQUxMX1JFRlVTQUxfTVVURUQQAhIaChZQRUVSX0NBTExfUkVGVVNBTF9CVVNZEAMSGgoWUEVFUl9DQUxMX1JFRlVTQUxfTU9ERRAEEh4KGlBFRVJfQ0FMTF9SRUZVU0FMX1BBU1NXT1JEEAUSIQodUEVFUl9DQUxMX1JFRlVTQUxfVU5BVkFJTEFCTEUQBiqlAwoRUGVlckNhbGxFbmRSZWFzb24SJAogUEVFUl9DQUxMX0VORF9SRUFTT05fVU5TUEVDSUZJRUQQABIgChxQRUVSX0NBTExfRU5EX1JFQVNPTl9IVU5HX1VQEAESIQodUEVFUl9DQUxMX0VORF9SRUFTT05fREVDTElORUQQAhIjCh9QRUVSX0NBTExfRU5EX1JFQVNPTl9VTkFOU1dFUkVEEAMSKwonUEVFUl9DQUxMX0VORF9SRUFTT05fQU5TV0VSRURfRUxTRVdIRVJFEAQSHgoaUEVFUl9DQUxMX0VORF9SRUFTT05fTVVURUQQBRIiCh5QRUVSX0NBTExfRU5EX1JFQVNPTl9OT19TUEVFQ0gQBhIjCh9QRUVSX0NBTExfRU5EX1JFQVNPTl9USU1FX0xJTUlUEAcSIQodUEVFUl9DQUxMX0VORF9SRUFTT05fTk9fQVVESU8QCBIiCh5QRUVSX0NBTExfRU5EX1JFQVNPTl9DQUxMU19PRkYQCRIjCh9QRUVSX0NBTExfRU5EX1JFQVNPTl9SRVNUQVJUSU5HEAoylQYKC1BlZXJTZXJ2aWNlEj0KBEpvaW4SGS5waW5uYS52MS5QZWVySm9pblJlcXVlc3QaGi5waW5uYS52MS5QZWVySm9pblJlc3BvbnNlEjoKCEdldEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dEdyb3VwEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCEdldE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjoKCFB1dE5vdGVzEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjkKB0RlbGl2ZXISFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSNgoEQ2FsbBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI7CgdNb25pdG9yEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlMAESPAoKTW9uaXRvck9mZhIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI2CgRSaW5nEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlEjgKBlBpY2tVcBIWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRoWLnBpbm5hLnYxLlBlZXJFbnZlbG9wZRI4CgZIYW5nVXASFi5waW5uYS52MS5QZWVyRW52ZWxvcGUaFi5waW5uYS52MS5QZWVyRW52ZWxvcGUSPQoJQ2FsbEF1ZGlvEhYucGlubmEudjEuUGVlckVudmVsb3BlGhYucGlubmEudjEuUGVlckVudmVsb3BlMAFiBnByb3RvMw", [file_pinna_v1_device, file_pinna_v1_people]);
 
 /**
  * A signed call or answer.
@@ -763,6 +763,285 @@ export const PeerMonitorEndSchema: GenMessage<PeerMonitorEnd> = /*@__PURE__*/
   messageDesc(file_pinna_v1_peer, 17);
 
 /**
+ * A call for the receiver to ring (ADR 0037).
+ *
+ * @generated from message pinna.v1.PeerRing
+ */
+export type PeerRing = Message<"pinna.v1.PeerRing"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * 16 random bytes, new for each call. Every later message of the call
+   * names it.
+   *
+   * @generated from field: bytes call_id = 2;
+   */
+  callId: Uint8Array;
+
+  /**
+   * The sender rings every other member, and the first to answer gets the
+   * call. Only the Action button answers such a ring, not the wake word: the
+   * caller saying the wake word would answer a member ringing next door.
+   *
+   * @generated from field: bool everyone = 3;
+   */
+  everyone: boolean;
+
+  /**
+   * The audio's sample rate: 16000.
+   *
+   * @generated from field: uint32 sample_rate = 4;
+   */
+  sampleRate: number;
+};
+
+/**
+ * Describes the message pinna.v1.PeerRing.
+ * Use `create(PeerRingSchema)` to create a new message.
+ */
+export const PeerRingSchema: GenMessage<PeerRing> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 18);
+
+/**
+ * What the receiver did with a ring.
+ *
+ * @generated from message pinna.v1.PeerRingResult
+ */
+export type PeerRingResult = Message<"pinna.v1.PeerRingResult"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * It rings, or it refused.
+   *
+   * @generated from field: bool ringing = 2;
+   */
+  ringing: boolean;
+
+  /**
+   * Why it refused. Unspecified while it rings.
+   *
+   * @generated from field: pinna.v1.PeerCallRefusal refusal = 3;
+   */
+  refusal: PeerCallRefusal;
+};
+
+/**
+ * Describes the message pinna.v1.PeerRingResult.
+ * Use `create(PeerRingResultSchema)` to create a new message.
+ */
+export const PeerRingResultSchema: GenMessage<PeerRingResult> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 19);
+
+/**
+ * Someone at the sender answered the receiver's call.
+ *
+ * @generated from message pinna.v1.PeerPickUp
+ */
+export type PeerPickUp = Message<"pinna.v1.PeerPickUp"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The call that was answered.
+   *
+   * @generated from field: bytes call_id = 2;
+   */
+  callId: Uint8Array;
+};
+
+/**
+ * Describes the message pinna.v1.PeerPickUp.
+ * Use `create(PeerPickUpSchema)` to create a new message.
+ */
+export const PeerPickUpSchema: GenMessage<PeerPickUp> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 20);
+
+/**
+ * What the caller did with an answer.
+ *
+ * @generated from message pinna.v1.PeerPickUpResult
+ */
+export type PeerPickUpResult = Message<"pinna.v1.PeerPickUpResult"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The call is connected. False when it ended, or another member answered
+   * first: the member that answered closes its microphone again.
+   *
+   * @generated from field: bool connected = 2;
+   */
+  connected: boolean;
+};
+
+/**
+ * Describes the message pinna.v1.PeerPickUpResult.
+ * Use `create(PeerPickUpResultSchema)` to create a new message.
+ */
+export const PeerPickUpResultSchema: GenMessage<PeerPickUpResult> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 21);
+
+/**
+ * The sender ends a call.
+ *
+ * @generated from message pinna.v1.PeerHangUp
+ */
+export type PeerHangUp = Message<"pinna.v1.PeerHangUp"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The call that ends.
+   *
+   * @generated from field: bytes call_id = 2;
+   */
+  callId: Uint8Array;
+
+  /**
+   * Why it ends.
+   *
+   * @generated from field: pinna.v1.PeerCallEndReason reason = 3;
+   */
+  reason: PeerCallEndReason;
+};
+
+/**
+ * Describes the message pinna.v1.PeerHangUp.
+ * Use `create(PeerHangUpSchema)` to create a new message.
+ */
+export const PeerHangUpSchema: GenMessage<PeerHangUp> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 22);
+
+/**
+ * A request for the receiver's microphone during a call.
+ *
+ * @generated from message pinna.v1.PeerCallAudioRequest
+ */
+export type PeerCallAudioRequest = Message<"pinna.v1.PeerCallAudioRequest"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The call.
+   *
+   * @generated from field: bytes call_id = 2;
+   */
+  callId: Uint8Array;
+
+  /**
+   * 16 random bytes, new for each request. Every message of the answer
+   * carries them.
+   *
+   * @generated from field: bytes nonce = 3;
+   */
+  nonce: Uint8Array;
+};
+
+/**
+ * Describes the message pinna.v1.PeerCallAudioRequest.
+ * Use `create(PeerCallAudioRequestSchema)` to create a new message.
+ */
+export const PeerCallAudioRequestSchema: GenMessage<PeerCallAudioRequest> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 23);
+
+/**
+ * One message of the stream that carries a member's microphone in a call.
+ *
+ * @generated from message pinna.v1.PeerCallAudioMessage
+ */
+export type PeerCallAudioMessage = Message<"pinna.v1.PeerCallAudioMessage"> & {
+  /**
+   * The sender's facts.
+   *
+   * @generated from field: pinna.v1.PeerSender sender = 1;
+   */
+  sender?: PeerSender | undefined;
+
+  /**
+   * The request's nonce. The member that plays the audio drops a message with
+   * another.
+   *
+   * @generated from field: bytes nonce = 2;
+   */
+  nonce: Uint8Array;
+
+  /**
+   * 0 for the first message, then one more for each message. The member that
+   * plays the audio drops a message whose number doesn't rise, and ends the
+   * call when a number skips.
+   *
+   * @generated from field: uint64 seq = 3;
+   */
+  seq: bigint;
+
+  /**
+   * What the message carries.
+   *
+   * @generated from oneof pinna.v1.PeerCallAudioMessage.event
+   */
+  event: {
+    /**
+     * 20 milliseconds of the microphone: 16 kHz mono PCM, signed 16-bit
+     * little-endian samples.
+     *
+     * @generated from field: bytes audio = 4;
+     */
+    value: Uint8Array;
+    case: "audio";
+  } | {
+    /**
+     * How many 20-millisecond chunks the receiver dropped because the member
+     * fell behind. The audio after it is the newest.
+     *
+     * @generated from field: uint32 gap = 5;
+     */
+    value: number;
+    case: "gap";
+  } | {
+    /**
+     * The last message, with the reason.
+     *
+     * @generated from field: pinna.v1.PeerCallEndReason ended = 6;
+     */
+    value: PeerCallEndReason;
+    case: "ended";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message pinna.v1.PeerCallAudioMessage.
+ * Use `create(PeerCallAudioMessageSchema)` to create a new message.
+ */
+export const PeerCallAudioMessageSchema: GenMessage<PeerCallAudioMessage> = /*@__PURE__*/
+  messageDesc(file_pinna_v1_peer, 24);
+
+/**
  * @generated from message pinna.v1.PeerJoinRequest
  */
 export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
@@ -809,7 +1088,7 @@ export type PeerJoinRequest = Message<"pinna.v1.PeerJoinRequest"> & {
  * Use `create(PeerJoinRequestSchema)` to create a new message.
  */
 export const PeerJoinRequestSchema: GenMessage<PeerJoinRequest> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_peer, 18);
+  messageDesc(file_pinna_v1_peer, 25);
 
 /**
  * @generated from message pinna.v1.PeerJoinResponse
@@ -828,7 +1107,7 @@ export type PeerJoinResponse = Message<"pinna.v1.PeerJoinResponse"> & {
  * Use `create(PeerJoinResponseSchema)` to create a new message.
  */
 export const PeerJoinResponseSchema: GenMessage<PeerJoinResponse> = /*@__PURE__*/
-  messageDesc(file_pinna_v1_peer, 19);
+  messageDesc(file_pinna_v1_peer, 26);
 
 /**
  * Why a stream that plays a room ended.
@@ -882,6 +1161,158 @@ export enum PeerMonitorEndReason {
  */
 export const PeerMonitorEndReasonSchema: GenEnum<PeerMonitorEndReason> = /*@__PURE__*/
   enumDesc(file_pinna_v1_peer, 0);
+
+/**
+ * Why a member refused a ring.
+ *
+ * @generated from enum pinna.v1.PeerCallRefusal
+ */
+export enum PeerCallRefusal {
+  /**
+   * @generated from enum value: PEER_CALL_REFUSAL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Its Calls switch is off.
+   *
+   * @generated from enum value: PEER_CALL_REFUSAL_CALLS_OFF = 1;
+   */
+  CALLS_OFF = 1,
+
+  /**
+   * Its microphones are off.
+   *
+   * @generated from enum value: PEER_CALL_REFUSAL_MUTED = 2;
+   */
+  MUTED = 2,
+
+  /**
+   * It is busy: in a call, calling, ringing, running a request, ringing an
+   * alarm, being calibrated, recording, waiting for a confirmation, or with
+   * its baby monitor on or playing a room.
+   *
+   * @generated from enum value: PEER_CALL_REFUSAL_BUSY = 3;
+   */
+  BUSY = 3,
+
+  /**
+   * It is in Home Assistant mode.
+   *
+   * @generated from enum value: PEER_CALL_REFUSAL_MODE = 4;
+   */
+  MODE = 4,
+
+  /**
+   * It has a dashboard password and the sender has none.
+   *
+   * @generated from enum value: PEER_CALL_REFUSAL_PASSWORD = 5;
+   */
+  PASSWORD = 5,
+
+  /**
+   * It has no working speaker or microphone.
+   *
+   * @generated from enum value: PEER_CALL_REFUSAL_UNAVAILABLE = 6;
+   */
+  UNAVAILABLE = 6,
+}
+
+/**
+ * Describes the enum pinna.v1.PeerCallRefusal.
+ */
+export const PeerCallRefusalSchema: GenEnum<PeerCallRefusal> = /*@__PURE__*/
+  enumDesc(file_pinna_v1_peer, 1);
+
+/**
+ * Why a call ended.
+ *
+ * @generated from enum pinna.v1.PeerCallEndReason
+ */
+export enum PeerCallEndReason {
+  /**
+   * @generated from enum value: PEER_CALL_END_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Someone hung up, with the Action button or on the dashboard.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_HUNG_UP = 1;
+   */
+  HUNG_UP = 1,
+
+  /**
+   * The member that rang declined the call.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_DECLINED = 2;
+   */
+  DECLINED = 2,
+
+  /**
+   * Nobody answered within 30 seconds.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_UNANSWERED = 3;
+   */
+  UNANSWERED = 3,
+
+  /**
+   * The caller rang every member, and another one answered first.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_ANSWERED_ELSEWHERE = 4;
+   */
+  ANSWERED_ELSEWHERE = 4,
+
+  /**
+   * The sender's microphones were turned off.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_MUTED = 5;
+   */
+  MUTED = 5,
+
+  /**
+   * One side carried no speech for 30 seconds, or nobody spoke within 5
+   * seconds of answering by the wake word.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_NO_SPEECH = 6;
+   */
+  NO_SPEECH = 6,
+
+  /**
+   * The call reached 10 minutes.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_TIME_LIMIT = 7;
+   */
+  TIME_LIMIT = 7,
+
+  /**
+   * No audio arrived for 5 seconds.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_NO_AUDIO = 8;
+   */
+  NO_AUDIO = 8,
+
+  /**
+   * The sender's Calls switch was turned off, it left standalone mode or the
+   * satellite group, or it removed the receiver from the group.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_CALLS_OFF = 9;
+   */
+  CALLS_OFF = 9,
+
+  /**
+   * pinnad stops on the sender: it restarts, or the satellite does.
+   *
+   * @generated from enum value: PEER_CALL_END_REASON_RESTARTING = 10;
+   */
+  RESTARTING = 10,
+}
+
+/**
+ * Describes the enum pinna.v1.PeerCallEndReason.
+ */
+export const PeerCallEndReasonSchema: GenEnum<PeerCallEndReason> = /*@__PURE__*/
+  enumDesc(file_pinna_v1_peer, 2);
 
 /**
  * The calls the satellites of a group (ADR 0026) make to each other. Only
@@ -1060,6 +1491,65 @@ export const PeerService: GenService<{
    */
   monitorOff: {
     methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Rings the receiver for a call from the sender (ADR 0037). Body `PeerRing`,
+   * answer `PeerRingResult`, sent at once: ringing, or refused with the
+   * reason. A ringing receiver says who calls and rings for 30 seconds, until
+   * someone there answers with the Action button or, unless the sender rings
+   * every member, the wake word. A ring with a call id the receiver already
+   * knows is answered as ringing and changes nothing. A receiver with a
+   * dashboard password refuses a sender without one.
+   *
+   * @generated from rpc pinna.v1.PeerService.Ring
+   */
+  ring: {
+    methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Tells the sender's caller that someone answered (ADR 0037). Body
+   * `PeerPickUp`, answer `PeerPickUpResult`: connected, or gone when the call
+   * ended or another member answered first. The receiver of a call opens its
+   * microphone only once it is connected.
+   *
+   * @generated from rpc pinna.v1.PeerService.PickUp
+   */
+  pickUp: {
+    methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Ends a call, a ring or a call that rings (ADR 0037). Body `PeerHangUp`,
+   * answer `PeerHello`. A hang-up for a call that has ended, or that the
+   * receiver doesn't know, succeeds and changes nothing.
+   *
+   * @generated from rpc pinna.v1.PeerService.HangUp
+   */
+  hangUp: {
+    methodKind: "unary";
+    input: typeof PeerEnvelopeSchema;
+    output: typeof PeerEnvelopeSchema;
+  },
+  /**
+   * Sends the receiver's microphone to the sender during their call
+   * (ADR 0037). Body `PeerCallAudioRequest`. The answer is a stream of
+   * envelopes, each signed as "CallAudio/answer" with a `PeerCallAudioMessage`
+   * body that carries the request's nonce and a sequence number. The
+   * receiver accepts only from the member it is connected with, for that
+   * call. It sends 20 milliseconds of audio at a time, and nothing from
+   * before the call was answered. A sender that falls behind loses the
+   * oldest audio, and a `gap` says how much. The stream ends with `ended`
+   * when the call ends.
+   *
+   * @generated from rpc pinna.v1.PeerService.CallAudio
+   */
+  callAudio: {
+    methodKind: "server_streaming";
     input: typeof PeerEnvelopeSchema;
     output: typeof PeerEnvelopeSchema;
   },

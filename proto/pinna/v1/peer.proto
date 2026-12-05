@@ -109,6 +109,33 @@ service PeerService {
   // succeeds. A receiver with a dashboard password refuses a sender without
   // one.
   rpc MonitorOff(PeerEnvelope) returns (PeerEnvelope);
+  // Rings the receiver for a call from the sender (ADR 0037). Body `PeerRing`,
+  // answer `PeerRingResult`, sent at once: ringing, or refused with the
+  // reason. A ringing receiver says who calls and rings for 30 seconds, until
+  // someone there answers with the Action button or, unless the sender rings
+  // every member, the wake word. A ring with a call id the receiver already
+  // knows is answered as ringing and changes nothing. A receiver with a
+  // dashboard password refuses a sender without one.
+  rpc Ring(PeerEnvelope) returns (PeerEnvelope);
+  // Tells the sender's caller that someone answered (ADR 0037). Body
+  // `PeerPickUp`, answer `PeerPickUpResult`: connected, or gone when the call
+  // ended or another member answered first. The receiver of a call opens its
+  // microphone only once it is connected.
+  rpc PickUp(PeerEnvelope) returns (PeerEnvelope);
+  // Ends a call, a ring or a call that rings (ADR 0037). Body `PeerHangUp`,
+  // answer `PeerHello`. A hang-up for a call that has ended, or that the
+  // receiver doesn't know, succeeds and changes nothing.
+  rpc HangUp(PeerEnvelope) returns (PeerEnvelope);
+  // Sends the receiver's microphone to the sender during their call
+  // (ADR 0037). Body `PeerCallAudioRequest`. The answer is a stream of
+  // envelopes, each signed as "CallAudio/answer" with a `PeerCallAudioMessage`
+  // body that carries the request's nonce and a sequence number. The
+  // receiver accepts only from the member it is connected with, for that
+  // call. It sends 20 milliseconds of audio at a time, and nothing from
+  // before the call was answered. A sender that falls behind loses the
+  // oldest audio, and a `gap` says how much. The stream ends with `ended`
+  // when the call ends.
+  rpc CallAudio(PeerEnvelope) returns (stream PeerEnvelope);
 }
 
 // A signed call or answer.
@@ -372,6 +399,143 @@ enum PeerMonitorEndReason {
   PEER_MONITOR_END_REASON_GROUP_OFF = 4;
   // The receiver left standalone mode.
   PEER_MONITOR_END_REASON_MODE = 5;
+}
+
+// A call for the receiver to ring (ADR 0037).
+message PeerRing {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // 16 random bytes, new for each call. Every later message of the call
+  // names it.
+  bytes call_id = 2;
+  // The sender rings every other member, and the first to answer gets the
+  // call. Only the Action button answers such a ring, not the wake word: the
+  // caller saying the wake word would answer a member ringing next door.
+  bool everyone = 3;
+  // The audio's sample rate: 16000.
+  uint32 sample_rate = 4;
+}
+
+// What the receiver did with a ring.
+message PeerRingResult {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // It rings, or it refused.
+  bool ringing = 2;
+  // Why it refused. Unspecified while it rings.
+  PeerCallRefusal refusal = 3;
+}
+
+// Why a member refused a ring.
+enum PeerCallRefusal {
+  PEER_CALL_REFUSAL_UNSPECIFIED = 0;
+  // Its Calls switch is off.
+  PEER_CALL_REFUSAL_CALLS_OFF = 1;
+  // Its microphones are off.
+  PEER_CALL_REFUSAL_MUTED = 2;
+  // It is busy: in a call, calling, ringing, running a request, ringing an
+  // alarm, being calibrated, recording, waiting for a confirmation, or with
+  // its baby monitor on or playing a room.
+  PEER_CALL_REFUSAL_BUSY = 3;
+  // It is in Home Assistant mode.
+  PEER_CALL_REFUSAL_MODE = 4;
+  // It has a dashboard password and the sender has none.
+  PEER_CALL_REFUSAL_PASSWORD = 5;
+  // It has no working speaker or microphone.
+  PEER_CALL_REFUSAL_UNAVAILABLE = 6;
+}
+
+// Someone at the sender answered the receiver's call.
+message PeerPickUp {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The call that was answered.
+  bytes call_id = 2;
+}
+
+// What the caller did with an answer.
+message PeerPickUpResult {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The call is connected. False when it ended, or another member answered
+  // first: the member that answered closes its microphone again.
+  bool connected = 2;
+}
+
+// The sender ends a call.
+message PeerHangUp {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The call that ends.
+  bytes call_id = 2;
+  // Why it ends.
+  PeerCallEndReason reason = 3;
+}
+
+// Why a call ended.
+enum PeerCallEndReason {
+  PEER_CALL_END_REASON_UNSPECIFIED = 0;
+  // Someone hung up, with the Action button or on the dashboard.
+  PEER_CALL_END_REASON_HUNG_UP = 1;
+  // The member that rang declined the call.
+  PEER_CALL_END_REASON_DECLINED = 2;
+  // Nobody answered within 30 seconds.
+  PEER_CALL_END_REASON_UNANSWERED = 3;
+  // The caller rang every member, and another one answered first.
+  PEER_CALL_END_REASON_ANSWERED_ELSEWHERE = 4;
+  // The sender's microphones were turned off.
+  PEER_CALL_END_REASON_MUTED = 5;
+  // One side carried no speech for 30 seconds, or nobody spoke within 5
+  // seconds of answering by the wake word.
+  PEER_CALL_END_REASON_NO_SPEECH = 6;
+  // The call reached 10 minutes.
+  PEER_CALL_END_REASON_TIME_LIMIT = 7;
+  // No audio arrived for 5 seconds.
+  PEER_CALL_END_REASON_NO_AUDIO = 8;
+  // The sender's Calls switch was turned off, it left standalone mode or the
+  // satellite group, or it removed the receiver from the group.
+  PEER_CALL_END_REASON_CALLS_OFF = 9;
+  // pinnad stops on the sender: it restarts, or the satellite does.
+  PEER_CALL_END_REASON_RESTARTING = 10;
+}
+
+// A request for the receiver's microphone during a call.
+message PeerCallAudioRequest {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The call.
+  bytes call_id = 2;
+  // 16 random bytes, new for each request. Every message of the answer
+  // carries them.
+  bytes nonce = 3;
+
+  // The envelope's tag covers no position in a stream. The nonce and the
+  // sequence number keep a recorded message from being played into another
+  // stream or again, as in `PeerMonitorRequest`.
+}
+
+// One message of the stream that carries a member's microphone in a call.
+message PeerCallAudioMessage {
+  // The sender's facts.
+  PeerSender sender = 1;
+  // The request's nonce. The member that plays the audio drops a message with
+  // another.
+  bytes nonce = 2;
+  // 0 for the first message, then one more for each message. The member that
+  // plays the audio drops a message whose number doesn't rise, and ends the
+  // call when a number skips.
+  uint64 seq = 3;
+  // What the message carries.
+  oneof event {
+    // 20 milliseconds of the microphone: 16 kHz mono PCM, signed 16-bit
+    // little-endian samples.
+    bytes audio = 4;
+    // How many 20-millisecond chunks the receiver dropped because the member
+    // fell behind. The audio after it is the newest.
+    uint32 gap = 5;
+    // The last message, with the reason.
+    PeerCallEndReason ended = 6;
+  }
 }
 
 message PeerJoinRequest {

@@ -39,7 +39,9 @@ use crate::auth::Auth;
 use crate::mcp::McpServer;
 use crate::metrics::Counters;
 use crate::monitor::BabyMonitor;
-use crate::monitor::play::Player;
+use crate::monitor::Link;
+use crate::monitor::phrases::Phrase;
+use crate::monitor::play::{Lane, Note, Player};
 use crate::satellites::{Found, Seen};
 use crate::settings::Mode;
 use crate::standalone::AssistLive;
@@ -85,6 +87,8 @@ struct FakeBrain {
     commands: Mutex<Vec<String>>,
     /// Its answer; `None` keeps every message without answering.
     answer: Mutex<Option<Taken>>,
+    /// What the baby monitor's listener said to it, in order (ADR 0046).
+    notes: Mutex<Vec<Note>>,
     /// While false, it reads nothing from its queue.
     reading: watch::Sender<bool>,
     /// Its queue.
@@ -99,6 +103,7 @@ impl FakeBrain {
             took: Mutex::default(),
             commands: Mutex::default(),
             answer: Mutex::new(Some(Taken::Played)),
+            notes: Mutex::default(),
             reading,
             inputs,
         });
@@ -115,6 +120,10 @@ impl FakeBrain {
                     Input::Message(delivery) => delivery,
                     Input::Api(cmd) => {
                         me.command(cmd);
+                        continue;
+                    }
+                    Input::Monitor(note) => {
+                        me.notes.lock().unwrap().push(note);
                         continue;
                     }
                     _ => continue,
@@ -190,6 +199,37 @@ impl FakeBrain {
     fn took(&self) -> Vec<(String, String)> {
         self.took.lock().unwrap().clone()
     }
+
+    fn notes(&self) -> Vec<Note> {
+        self.notes.lock().unwrap().clone()
+    }
+}
+
+/// A satellite's live lane, which records what the listener did to it.
+#[derive(Default)]
+struct Recorded {
+    /// The lane's calls, in order: `open`, `reset`, `close`.
+    calls: Mutex<Vec<&'static str>>,
+    /// Samples pushed to it, in all.
+    samples: Mutex<usize>,
+}
+
+impl Lane for Recorded {
+    fn open(&self) {
+        self.calls.lock().unwrap().push("open");
+    }
+
+    fn push(&self, samples: Vec<i16>) {
+        *self.samples.lock().unwrap() += samples.len();
+    }
+
+    fn reset(&self) {
+        self.calls.lock().unwrap().push("reset");
+    }
+
+    fn close(&self) {
+        self.calls.lock().unwrap().push("close");
+    }
 }
 
 /// One satellite, served on its own port.
@@ -215,8 +255,9 @@ struct Sat {
     auth: Arc<Auth>,
     /// Its baby monitor, off until a test turns it on.
     monitor: Arc<BabyMonitor>,
-    /// The room it plays for another member (ADR 0046). No speaker here.
+    /// The room it plays for another member (ADR 0046), and the lane it plays on.
     listener: Player,
+    lane: Arc<Recorded>,
     counters: Counters,
     _inputs: mpsc::Receiver<Input>,
     _dir: tempfile::TempDir,
@@ -233,6 +274,8 @@ impl Sat {
         let (status, status_rx) = watch::channel(Snapshot {
             mode: Mode::Standalone,
             friendly_name: name.into(),
+            // A listener refuses at volume 0, so the harness starts above it.
+            volume: 50,
             assist: AssistStatus {
                 slots: pinna_assist::presets::Slots::all(true),
                 ..AssistStatus::default()
@@ -263,7 +306,13 @@ impl Sat {
         group.watch_baby_monitor();
         let (inputs, inputs_rx) = mpsc::channel(8);
         let brain = FakeBrain::start();
-        let listener = Player::new(group.clone(), monitor.clone(), None, brain.inputs.clone());
+        let lane = Arc::new(Recorded::default());
+        let listener = Player::new(
+            group.clone(),
+            monitor.clone(),
+            Some(lane.clone()),
+            brain.inputs.clone(),
+        );
         let assistant = AssistantApi::new(service.clone(), inputs)
             .with_satellites(seen_rx, mac.clone())
             .with_group(group.clone())
@@ -306,6 +355,7 @@ impl Sat {
             auth,
             monitor,
             listener,
+            lane,
             counters,
             _inputs: inputs_rx,
             _dir: dir,
@@ -567,6 +617,11 @@ impl Sat {
     }
 
     /// Switch this satellite's own tool `name` on or off.
+    /// Whether the listener has said something that `is` matches (ADR 0046).
+    fn monitor_said(&self, is: impl Fn(&Note) -> bool) -> bool {
+        self.brain.notes().iter().any(is)
+    }
+
     async fn switch_tool(&self, name: &str, on: bool) {
         self.service
             .update(crate::standalone::service::AssistantPatch {
@@ -4414,19 +4469,94 @@ async fn a_room_is_refused_and_saved_nothing_when_it_cannot_play() {
         "{}",
         stranger.sentence()
     );
-    // No speaker in the harness: refused before any stream is opened.
-    let speaker = kitchen
+    // At volume 0 the room is refused before the search.
+    kitchen.status.send_modify(|s| s.volume = 0);
+    let silent = kitchen
         .listener
         .start(&hall.mac, Listen::OnNoise)
         .await
         .unwrap_err();
+    assert!(silent.sentence().contains("volume"), "{}", silent.sentence());
+    kitchen.status.send_modify(|s| s.volume = 50);
+    // A room that is off refuses the stream, which is an error to the caller.
     assert!(
-        speaker.sentence().contains("speaker"),
-        "{}",
-        speaker.sentence()
+        kitchen
+            .listener
+            .start(&hall.mac, Listen::OnNoise)
+            .await
+            .is_err()
     );
     assert!(kitchen.service.group().room.is_none());
     assert!(kitchen.listener.playing().is_none());
     // Nothing plays, so stopping is quiet.
     kitchen.listener.stop().await;
+}
+
+/// The listener's room, once it plays: the satellites grouped, and `nursery`
+/// on (ADR 0046).
+async fn playing_nursery(sats: &[Sat]) -> (&Sat, &Sat) {
+    let (kitchen, nursery) = (&sats[0], &sats[1]);
+    grouped(&[kitchen, nursery]).await;
+    nursery.monitor.turn_on();
+    kitchen
+        .listener
+        .start(&nursery.mac, crate::monitor::tap::Mode::Always)
+        .await
+        .unwrap();
+    (kitchen, nursery)
+}
+
+/// A listener plays a room that is on: the room's audio reaches its lane,
+/// and it says the room is playing (ADR 0046).
+#[tokio::test]
+async fn a_listener_plays_a_room_that_is_on_and_its_audio_reaches_the_lane() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery"]).await;
+    let (kitchen, nursery) = playing_nursery(&s).await;
+    assert_eq!(
+        kitchen.listener.playing().map(|(mac, _)| mac),
+        Some(nursery.mac.clone())
+    );
+    feed(&nursery.monitor, 1000);
+    arrives(|| *kitchen.lane.samples.lock().unwrap() > 0).await;
+    assert_eq!(kitchen.lane.calls.lock().unwrap().first(), Some(&"open"));
+    arrives(|| kitchen.monitor_said(|n| matches!(n, Note::Say(Phrase::Playing { .. })))).await;
+}
+
+/// The room's turn-off ends the listener's run quietly: nothing plays, the
+/// room is forgotten, and the listener says it was turned off, with no alarm
+/// (ADR 0046).
+#[tokio::test]
+async fn a_room_turned_off_ends_quietly_and_is_forgotten() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery"]).await;
+    let (kitchen, nursery) = playing_nursery(&s).await;
+    feed(&nursery.monitor, 1000);
+    arrives(|| *kitchen.lane.samples.lock().unwrap() > 0).await;
+    nursery.monitor.turn_off();
+    // The room is forgotten last: it is cleared after nothing plays.
+    arrives(|| kitchen.service.group().room.is_none()).await;
+    assert!(kitchen.listener.playing().is_none());
+    arrives(|| kitchen.monitor_said(|n| matches!(n, Note::Say(Phrase::TurnedOff { .. })))).await;
+    assert!(!kitchen.monitor_said(|n| matches!(n, Note::Alarm)));
+}
+
+/// The room's group switched off is a broken link, not a quiet end: the run
+/// keeps its room, and the state shows the link as connecting (ADR 0046).
+#[tokio::test]
+async fn a_room_whose_group_goes_off_is_a_broken_link_that_reconnects() {
+    let s = Sat::switched_on(&["Kitchen", "Nursery"]).await;
+    let (kitchen, nursery) = playing_nursery(&s).await;
+    nursery.service.set_group_switch(false).await.unwrap();
+    arrives(|| {
+        kitchen
+            .monitor
+            .snapshot()
+            .playing
+            .is_some_and(|p| p.link == Link::Connecting)
+    })
+    .await;
+    assert_eq!(
+        kitchen.listener.playing().map(|(mac, _)| mac),
+        Some(nursery.mac.clone())
+    );
+    assert!(kitchen.service.group().room.is_some());
 }

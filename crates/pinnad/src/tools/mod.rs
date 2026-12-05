@@ -56,6 +56,9 @@ pub const BUSY: &str = "The satellite is busy. Try again in a moment.";
 /// (ADR 0026).
 pub const SATELLITE: &str = "satellite";
 const SHUTTING_DOWN: &str = "pinnad is shutting down.";
+
+/// The brain's tool that rings another member (ADR 0037).
+const START_CALL: &str = "start_call";
 /// The switch that lets the brain's service search the web (ADR 0017). It
 /// is a switch, not a function: the service runs the search.
 pub const WEB_SEARCH: &str = "web_search";
@@ -802,6 +805,21 @@ static TOOLS: &[Tool] = &[
         op: Op::SendMessage,
     },
     Tool {
+        name: START_CALL,
+        topic: Topic::Speech,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "Call another satellite of this one's group, so the people at both talk. The other satellite rings until someone there answers. Use it only when the person asks for a call.",
+        params: &[Param {
+            name: "to",
+            kind: Kind::Text,
+            required: true,
+            about: "The satellite to call, by its name, or all to ring every other satellite; the first to answer gets the call.",
+        }],
+        op: Op::StartCall,
+    },
+    Tool {
         name: "baby_monitor",
         topic: Topic::Speech,
         reach: Reach::RunOnly,
@@ -1164,7 +1182,8 @@ impl DeviceTools {
             // Both need a group with another member (ADR 0026, ADR 0046).
             _ => {
                 tool.reach.offers(self.surface)
-                    && (![message::NAME, "baby_monitor"].contains(&tool.name) || grouped)
+                    && (![message::NAME, "baby_monitor", START_CALL].contains(&tool.name)
+                        || grouped)
             }
         }
     }
@@ -1869,7 +1888,8 @@ mod tests {
             // are offered when the request sees a calendar.
             let offered = run_names.iter().any(|n| n == tool.name)
                 || tool.off_by_default
-                || [message::NAME, "baby_monitor", "cancel_request"].contains(&tool.name)
+                || [message::NAME, "baby_monitor", "cancel_request", START_CALL]
+                    .contains(&tool.name)
                 || [calendar::EVENTS, calendar::ADD, calendar::REMOVE].contains(&tool.name);
             assert_eq!(tool.brain, offered, "{}", tool.name);
             assert_eq!(tool.mcp, mcp_names.iter().any(|n| n == tool.name));

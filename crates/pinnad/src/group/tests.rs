@@ -3014,7 +3014,15 @@ async fn the_brain_names_another_member_only_in_a_group_and_mcp_stays_as_it_is()
     // limit of 64 holds.
     let mut names: Vec<&String> = in_group.keys().collect();
     names.retain(|n| !plain.contains_key(*n));
-    assert_eq!(names, ["baby_monitor", "cancel_request", "send_message"]);
+    assert_eq!(
+        names,
+        [
+            "baby_monitor",
+            "cancel_request",
+            "send_message",
+            "start_call"
+        ]
+    );
 
     // /mcp's tools are byte for byte what they were, in or out of a group.
     assert_eq!(mcp().await, alone);

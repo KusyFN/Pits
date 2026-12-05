@@ -7,13 +7,21 @@ use std::time::Instant;
 use pinna_esphome::{MediaPlayerCommand, MediaPlayerStateKind};
 use serde_json::{Value, json};
 
-use super::{Args, Caller, DeviceTools, calendar, message, notes, radio, reminders, update};
+use tokio::sync::oneshot;
+
+use super::{
+    Args, Caller, DeviceTools, SHUTTING_DOWN, calendar, message, notes, radio, reminders, update,
+};
+use crate::call::machine::{Member as CallMember, Refusal};
+use crate::call::{Event, Rung};
 use crate::checks::{self, TIMER_NAME_MAX};
 use crate::group::Group;
-use crate::group::model::Member;
+use crate::group::model::{ALL, Member, name_key};
 use crate::leds::LightEffect;
 use crate::settings::Mode;
-use crate::voice::{ApiCommand, RingLight, RingLightPatch, SettingsPatch, Snapshot, TimerSnapshot};
+use crate::voice::{
+    ApiCommand, Input, RingLight, RingLightPatch, SettingsPatch, Snapshot, TimerSnapshot,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Op {
@@ -40,6 +48,7 @@ pub(super) enum Op {
     CancelRequest,
     Speak,
     SendMessage,
+    StartCall,
     BabyMonitor,
     Status,
     Time,
@@ -234,8 +243,89 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
             let group = tools.kit.group().ok_or(message::NO_ONE)?;
             message::send(group, args.need_text("to")?, args.need_text("text")?).await
         }
+        Op::StartCall => start_call(tools, args).await,
         Op::BabyMonitor => baby_monitor(tools, args).await,
         Op::Status => Ok(status(&tools.status.borrow(), Instant::now()).to_string()),
+    }
+}
+
+/// `start_call` (ADR 0037): rings the member `to` names, or every other one
+/// for `all`, and says what each did. Only a member in standalone mode rings.
+async fn start_call(tools: &DeviceTools, args: &Args) -> Result<String, String> {
+    let group = tools.kit.group().ok_or(message::NO_ONE)?;
+    let to = args.need_text("to")?;
+    let everyone = name_key(to) == name_key(ALL);
+    let members = group.other_members();
+    if members.is_empty() {
+        return Err(message::NO_ONE.into());
+    }
+    let chosen = if everyone {
+        members
+    } else {
+        vec![message::named(group, &members, to)?]
+    };
+    let mut lines = Vec::new();
+    let mut ring: Vec<CallMember> = Vec::new();
+    for (member, mode) in chosen {
+        match mode {
+            Some(Mode::Standalone) => ring.push(CallMember {
+                mac: member.mac,
+                name: member.name,
+            }),
+            Some(Mode::HomeAssistant) => lines.push(format!(
+                "{} is in Home Assistant mode, so it can't take calls.",
+                member.name
+            )),
+            None => lines.push(format!("{} can't be reached.", member.name)),
+        }
+    }
+    if !ring.is_empty() {
+        let (reply, answer) = oneshot::channel();
+        let dial = Event::Dial {
+            to: ring,
+            everyone,
+            reply,
+        };
+        tools
+            .inputs
+            .send(Input::Call(dial))
+            .await
+            .map_err(|_| SHUTTING_DOWN.to_owned())?;
+        // This satellite's own refusal, before any member is asked.
+        let rung: Rung = match answer.await.map_err(|_| SHUTTING_DOWN.to_owned())? {
+            Ok(rung) => rung,
+            Err(why) => return Err(own_refusal(why).into()),
+        };
+        lines.extend(rung.iter().map(|(m, result)| ring_line(&m.name, *result)));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// What a member did with the ring, for the brain (ADR 0037).
+fn ring_line(name: &str, result: Result<(), Refusal>) -> String {
+    match result {
+        Ok(()) => format!("{name} is ringing."),
+        Err(Refusal::CallsOff) => format!("{name} has Calls turned off."),
+        Err(Refusal::Muted) => format!("{name} is muted."),
+        Err(Refusal::Busy) => format!("{name} is busy."),
+        Err(Refusal::Mode) => format!("{name} is in Home Assistant mode."),
+        Err(Refusal::Password) => {
+            format!("{name} has a dashboard password, and this satellite has none.")
+        }
+        Err(Refusal::Unavailable) => format!("{name} can't be reached."),
+    }
+}
+
+/// Why this satellite can't call, for the brain (ADR 0037).
+fn own_refusal(why: Refusal) -> &'static str {
+    match why {
+        Refusal::Busy => "This satellite is busy.",
+        Refusal::Muted => "This satellite is muted.",
+        Refusal::CallsOff => "This satellite has Calls turned off.",
+        Refusal::Mode => {
+            "This satellite can't call: it is in Home Assistant mode, or its satellite group is off."
+        }
+        Refusal::Password | Refusal::Unavailable => "This satellite can't call right now.",
     }
 }
 
@@ -589,5 +679,42 @@ mod tests {
             timers(&[paused], now + Duration::from_secs(10))[0]["seconds_left"],
             30
         );
+    }
+}
+
+#[cfg(test)]
+mod call_tests {
+    use super::*;
+
+    #[test]
+    fn each_member_says_what_it_did_with_the_ring() {
+        assert_eq!(ring_line("Kitchen", Ok(())), "Kitchen is ringing.");
+        assert_eq!(
+            ring_line("Kitchen", Err(Refusal::CallsOff)),
+            "Kitchen has Calls turned off."
+        );
+        assert_eq!(
+            ring_line("Kitchen", Err(Refusal::Muted)),
+            "Kitchen is muted."
+        );
+        assert_eq!(ring_line("Kitchen", Err(Refusal::Busy)), "Kitchen is busy.");
+        assert_eq!(
+            ring_line("Kitchen", Err(Refusal::Mode)),
+            "Kitchen is in Home Assistant mode."
+        );
+        assert_eq!(
+            ring_line("Kitchen", Err(Refusal::Password)),
+            "Kitchen has a dashboard password, and this satellite has none."
+        );
+        assert_eq!(
+            ring_line("Kitchen", Err(Refusal::Unavailable)),
+            "Kitchen can't be reached."
+        );
+    }
+
+    #[test]
+    fn this_satellite_says_why_it_cannot_call() {
+        assert_eq!(own_refusal(Refusal::Busy), "This satellite is busy.");
+        assert_eq!(own_refusal(Refusal::Muted), "This satellite is muted.");
     }
 }

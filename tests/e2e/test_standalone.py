@@ -16,6 +16,9 @@ calls save_note, and the next request's system prompt carries the note.
 A third works with the owner's calendar on a fake CalDAV server (ADR 0044):
 the brain reads it, adds an event and removes it again.
 
+A fourth sets a reminder (ADR 0047): the words are recorded in the
+satellite's voice before the tool answers, and kept with the reminder.
+
 Home Assistant's client sees no voice assistant features.
 
 Run: just e2e   (needs `just models`)
@@ -33,7 +36,9 @@ import threading
 import time
 import urllib.error
 import wave
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aioesphomeapi import APIClient
 
@@ -657,4 +662,52 @@ def test_the_brain_reads_the_calendar_adds_an_event_and_removes_it(tmp_path):
     finally:
         provider.shutdown()
         caldav.shutdown()
+        runs.close()
+
+
+REMIND = "Remind me tomorrow at six in the evening to call the plumber"
+
+
+def test_a_spoken_reminder_is_recorded_and_kept(tmp_path):
+    tomorrow = (datetime.now(ZoneInfo("Europe/Berlin")) + timedelta(days=1)).date()
+    at = f"{tomorrow.isoformat()}T18:00"
+    set_reminder = call(1, "set_reminder", {"at": at, "text": "call the plumber"})
+    provider = Provider(transcript=REMIND, calls=[set_reminder], answer="I'll remind you.")
+    threading.Thread(target=provider.serve_forever, daemon=True).start()
+    base_url = f"http://127.0.0.1:{provider.server_port}/v1"
+    mic = tmp_path / "request.wav"
+    request_wav(mic)
+    api = free_port()
+    runs = start_pinnad(
+        settings='mode = "standalone"\ntime_zone = "Europe/Berlin"\n',
+        extra=f'[api]\nlisten = "127.0.0.1:{api}"\n',
+        fixture=mic,
+        before_start=lambda settings_file: seed(settings_file.parent, base_url),
+    )
+    try:
+        port, _, settings_file = next(runs)
+        assert asyncio.run(no_voice_for_home_assistant(port)) == 0
+        # The words are recorded first, then the reply is spoken.
+        wait_for("the reply", lambda: posted(provider).count("/v1/audio/speech") == 2, 25)
+        with provider.lock:
+            sent = list(provider.requests)
+        speech = [json.loads(r["body"]) for r in sent if r["path"] == "/v1/audio/speech"]
+        assert speech[0]["input"] == "call the plumber", speech
+        chats = [json.loads(r["body"]) for r in sent if r["path"] == "/v1/chat/completions"]
+        tools = {t["function"]["name"] for t in chats[0]["tools"]}
+        assert {"set_reminder", "list_reminders", "cancel_reminder"} <= tools, tools
+        result = chats[1]["messages"][-1]
+        assert result["role"] == "tool" and result["tool_call_id"] == "call_1", result
+        day = f"{tomorrow:%A} {tomorrow.day} {tomorrow:%B}"
+        assert result["content"] == (
+            f"Reminder r1 for everyone, {day} at 18:00: call the plumber."
+        ), result
+        kept = (settings_file.parent / "reminders.toml").read_text()
+        assert f'at = "{at}"' in kept and 'text = "call the plumber"' in kept, kept
+        assert 'source = "voice"' in kept, kept
+        recording = settings_file.parent / "reminders" / "r1.mp3"
+        assert recording.read_bytes() == reply_wav()
+        assert recording.stat().st_mode & 0o777 == 0o600
+    finally:
+        provider.shutdown()
         runs.close()

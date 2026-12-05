@@ -253,12 +253,12 @@ words** shows why under **Add**, and the satellite keeps nothing:
 
 With Home Assistant 2026.12, every request in Home Assistant mode ends after
 about 15 seconds with "Sorry, I couldn't understand that". Home Assistant
-2026.12 expects audio settings with each request, and Pinna 0.10.0-beta.1
-and earlier don't send them. Without them, Home Assistant turns the
-microphone audio to silence.
+2026.12 expects audio settings with each request, and Pinna 0.9.0 and
+earlier, and 0.10.0-beta.1, don't send them. Without them, Home Assistant
+turns the microphone audio to silence.
 
-[Update](/docs/update/) Pinna to a release that sends the settings: its
-release notes say so. Turning off **Next-generation voice** in Home Assistant
+[Update](/docs/update/) Pinna to 0.9.1 or later, or on the beta channel to
+0.10.0-beta.2 or later: these send the settings. Turning off **Next-generation voice** in Home Assistant
 doesn't help. Until you can update Pinna, stay on Home Assistant 2026.11.
 
 ## The reply starts late or pauses

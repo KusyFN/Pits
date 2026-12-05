@@ -158,9 +158,10 @@ hold, on its branch).
 - goals.md wants everything in Home Assistant. The gesture actions are
   there. The prompt texts are not, because a prompt is a standalone feature
   and Home Assistant users have Nothing plus an automation.
-- ADR 0046's baby monitor becomes a Hold action when its branch lands:
-  "Baby monitor", the default for Hold on a satellite in standalone mode in a
-  group, with its own rule that a hold while the monitor is on turns it off.
+- ADR 0046's baby monitor is a Hold action: "Baby monitor", the default for
+  Hold on a satellite in standalone mode in a group, with its own rule that
+  a hold while the monitor is on turns it off. The proto adds
+  `BUTTON_ACTION_BABY_MONITOR`, allowed on Hold only.
 - **Rejected: a request at press-down even with a Double press action.** A
   single press would keep its speed, but a double press would start a
   request and cancel it before its own action: a chime and a Listening ring

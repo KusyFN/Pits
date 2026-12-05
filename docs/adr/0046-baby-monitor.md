@@ -1,7 +1,8 @@
 # ADR 0046: A satellite turned on at the room is a baby monitor that another member plays
 
-Status: proposed (2026-12-04). Builds on ADR 0026 (the satellite group) and
-ADR 0041 (mutual TLS between members). Amends ADR 0004 (a third speaker lane,
+Status: proposed (2026-12-04). Builds on ADR 0026 (the satellite group),
+ADR 0041 (mutual TLS between members) and ADR 0048 (what the Action
+button's gestures do). Amends ADR 0004 (a third speaker lane,
 and a microphone tap before the gain), ADR 0017 (a tool that plays another
 room), ADR 0022 (restarts wait while the baby monitor runs), ADR 0026 (two
 calls in `PeerService`, one of them a stream; the intercom note), ADR 0029
@@ -80,24 +81,27 @@ proposed, not built), which this record now owns.
 
 ### Turning it on, at the room
 
-- **Holding Action for 2 s toggles the baby monitor**, on a satellite in
-  standalone mode that is in a group, and only when the press that began
-  the hold would start a new request. That press found the satellite Idle, with
-  no alarm, reply, announcement, notification, confirmation, calibration,
-  enrollment or mute. A press that did anything else keeps its job, and its
-  hold does nothing new. In Home Assistant mode, or outside a group, a hold
-  only sends `long_press`, as before, unless the baby monitor is on: a hold
-  turns it off wherever it was turned on. With the microphones off, a hold
-  turns the monitor off but not on.
-- **A hold starts no request.** On a satellite where the hold can turn the
-  monitor on, a press of Action that would start a request starts it when
-  Action is released, not when it is pressed. A tap starts its request a
-  moment later than before. A hold of 2 s starts none: no chime, no
-  Listening ring, nothing for speech-to-text. Instead it plays the tone for
-  on or off: two rising notes, or two falling. Home Assistant still gets
-  `press` and `long_press`.
-- **The long press is bound in one place.** A later setting may choose what
-  it does; this record decides only its first use.
+- **Holding Action for 2 s runs the hold's action, *Baby monitor*** (ADR
+  0048), which turns the baby monitor on and off. It is the hold's action
+  until the owner chooses another, on a satellite in standalone mode that
+  is in a group. Elsewhere the hold does nothing until the owner chooses,
+  as ADR 0048 has it. Like every gesture, it runs only for a press that
+  found nothing on the ring to act on: no alarm, reply, announcement,
+  notification, confirmation, calibration or enrollment. A press that did
+  anything else keeps its job, and its hold does nothing new.
+- **Turning it on needs standalone mode, a group and the microphones on.**
+  Otherwise the hold refuses: the ring flashes red, and the log says why.
+  Owners can choose *Baby monitor* for the hold in either mode, as they can
+  choose Prompt.
+- **A hold while the baby monitor is on turns it off**, whatever the hold's
+  action, in either mode, and with the microphones on or off. So it can
+  always be turned off where it was turned on.
+- **A hold starts no request.** While *Baby monitor* is the hold's action,
+  or the monitor is on, a press that would start a request starts it when
+  Action is released, as any hold action makes it do (ADR 0048). A hold of
+  2 s starts none: no chime, no Listening ring, nothing for speech-to-text.
+  Instead it plays the tone for on or off: two rising notes, or two
+  falling. Home Assistant still gets `press` and `long_press`.
 - **Nothing else turns it on.** Not the dashboard, not Home Assistant, not
   a tool, not `/mcp`, not a member's call. This is what keeps the first
   goal: someone at the room starts it on purpose, with the Action button.
@@ -354,7 +358,6 @@ Two calls join `PeerService` (amends ADR 0026):
   - playing a room in a browser;
   - Home Assistant mode in either role, and a noise sensor in Home
     Assistant;
-  - the setting that chooses what holding Action does;
   - recognizing a cry from other sounds;
   - playing two rooms at once;
   - Drop In, which breaks the first goal.

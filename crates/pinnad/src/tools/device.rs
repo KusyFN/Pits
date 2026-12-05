@@ -7,7 +7,7 @@ use std::time::Instant;
 use pinna_esphome::{MediaPlayerCommand, MediaPlayerStateKind};
 use serde_json::{Value, json};
 
-use super::{Args, Caller, DeviceTools, calendar, message, notes, radio, update};
+use super::{Args, Caller, DeviceTools, calendar, message, notes, radio, reminders, update};
 use crate::checks::{self, TIMER_NAME_MAX};
 use crate::group::Group;
 use crate::group::model::Member;
@@ -34,6 +34,9 @@ pub(super) enum Op {
     SetTimer,
     ListTimers,
     CancelTimer,
+    SetReminder,
+    ListReminders,
+    CancelReminder,
     CancelRequest,
     Speak,
     SendMessage,
@@ -111,6 +114,9 @@ pub(super) async fn run(tools: &DeviceTools, op: Op, args: &Args) -> Result<Stri
         Op::SearchRadio => tools.kit.radio.search(args.need_text("name")?).await,
         Op::SaveNote => notes::save(tools, args),
         Op::ForgetNote => notes::forget(tools, args),
+        Op::SetReminder => reminders::set(tools, args).await,
+        Op::ListReminders => reminders::list(tools),
+        Op::CancelReminder => reminders::cancel(tools, args),
         Op::CalendarEvents => calendar::events(tools, args).await,
         Op::AddEvent => calendar::add(tools, args).await,
         Op::RemoveAddedEvent => calendar::remove(tools, args).await,

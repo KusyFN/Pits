@@ -149,6 +149,7 @@ pub struct Counters {
     profiles: Family<ProfileReason, Counter>,
     refused_notes: Family<NoteRefusal, Counter>,
     refused_calendar: Family<NoteRefusal, Counter>,
+    refused_reminders: Family<NoteRefusal, Counter>,
 }
 
 /// Who asked for a tool call.
@@ -237,6 +238,15 @@ impl Counters {
             .inc();
     }
 
+    /// A reminder the brain's tools refused to set, list or cancel, by why
+    /// (ADR 0047): `no_time_zone`, `order`, `bad_time`, `too_long`, `words`,
+    /// `not_recorded`, `unknown_reminder` or `full`. Never the words.
+    pub fn reminders_refused(&self, reason: &'static str) {
+        self.refused_reminders
+            .get_or_create(&NoteRefusal { reason })
+            .inc();
+    }
+
     /// The capture loop's running total of microphone frames a standalone
     /// request did not take in time. There is one capture loop, so the
     /// counter itself holds the total already counted.
@@ -271,6 +281,7 @@ impl Default for Counters {
             profiles: Family::default(),
             refused_notes: Family::default(),
             refused_calendar: Family::default(),
+            refused_reminders: Family::default(),
         }
     }
 }
@@ -553,6 +564,12 @@ pub fn registry(
          which, read_only, time_zone or twice",
         counters.refused_calendar.clone(),
     );
+    r.register(
+        "pinna_reminders_refused",
+        "Reminders the brain's tools refused, by reason: no_time_zone, order, bad_time, too_long, \
+         words, not_recorded, unknown_reminder or full",
+        counters.refused_reminders.clone(),
+    );
     r.register_collector(Box::new(Status {
         info,
         status,
@@ -587,6 +604,18 @@ impl Counters {
     pub fn notes_refused_text(&self) -> String {
         let mut r = Registry::default();
         r.register("pinna_notes_refused", "", self.refused_notes.clone());
+        render(&r)
+    }
+
+    /// The `pinna_reminders_refused` family as `/metrics` renders it, for
+    /// tests of the reminder tools.
+    pub fn reminders_refused_text(&self) -> String {
+        let mut r = Registry::default();
+        r.register(
+            "pinna_reminders_refused",
+            "",
+            self.refused_reminders.clone(),
+        );
         render(&r)
     }
 }

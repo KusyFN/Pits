@@ -17,6 +17,7 @@ mod http;
 pub mod message;
 pub mod notes;
 pub mod radio;
+mod reminders;
 mod remote;
 mod update;
 pub mod weather;
@@ -37,6 +38,7 @@ use crate::leds::LightEffect;
 use crate::metrics::{Counters, Via};
 use crate::monitor::play::Player;
 use crate::people::People;
+use crate::reminders::Reminders;
 use crate::standalone::{AssistLive, OwnerMcp};
 use crate::updates::Updater;
 use crate::voice::{ApiCommand, Input, RunId, Snapshot};
@@ -559,6 +561,66 @@ static TOOLS: &[Tool] = &[
         op: Op::CancelTimer,
     },
     Tool {
+        name: reminders::SET,
+        topic: Topic::Timers,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "Set a reminder that says the person's words at a time, or an alarm without words, once or repeating. Say the day, the time and the words in your reply.",
+        params: &[
+            Param {
+                name: "at",
+                kind: Kind::Text,
+                required: true,
+                about: "The local date and time it comes due, such as 2026-12-05T18:00. For a repeat, the first time.",
+            },
+            Param {
+                name: "repeat",
+                kind: Kind::Text,
+                required: false,
+                about: "once (the default), daily, weekdays, weekends, or days such as mon,wed,fri.",
+            },
+            Param {
+                name: "text",
+                kind: Kind::Text,
+                required: false,
+                about: "The words to say, only words the person said, at most 200 characters. Leave it out for an alarm, such as a wake-up alarm.",
+            },
+            Param {
+                name: "for",
+                kind: Kind::Choice(&["me", "everyone"]),
+                required: false,
+                about: "me for a reminder about the person speaking, everyone for one for the home that anyone in the room hears. Me is the default.",
+            },
+        ],
+        op: Op::SetReminder,
+    },
+    Tool {
+        name: reminders::LIST,
+        topic: Topic::Timers,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "List the reminders and alarms with their ids, in the order they come due.",
+        params: &[],
+        op: Op::ListReminders,
+    },
+    Tool {
+        name: reminders::CANCEL,
+        topic: Topic::Timers,
+        reach: Reach::RunOnly,
+        off_by_default: false,
+        remote: Remote::No,
+        about: "Cancel a reminder or alarm by its id: every time of a repeating one.",
+        params: &[Param {
+            name: "id",
+            kind: Kind::Text,
+            required: true,
+            about: "The reminder's id, such as r3.",
+        }],
+        op: Op::CancelReminder,
+    },
+    Tool {
         name: notes::SAVE,
         topic: Topic::Notes,
         reach: Reach::RunOnly,
@@ -962,6 +1024,8 @@ pub struct ToolKit {
     listener: Option<Player>,
     /// The people and their notes, for the note tools.
     people: Option<Arc<People>>,
+    /// The reminders and alarms, for the reminder tools (ADR 0047).
+    reminders: Option<Arc<Reminders>>,
 }
 
 impl ToolKit {
@@ -974,6 +1038,7 @@ impl ToolKit {
             group: None,
             listener: None,
             people: None,
+            reminders: None,
         }
     }
 
@@ -995,6 +1060,16 @@ impl ToolKit {
 
     pub fn people(&self) -> Option<&Arc<People>> {
         self.people.as_ref()
+    }
+
+    /// The reminders the reminder tools set, list and cancel (ADR 0047).
+    pub fn with_reminders(mut self, reminders: Arc<Reminders>) -> Self {
+        self.reminders = Some(reminders);
+        self
+    }
+
+    pub fn reminders(&self) -> Option<&Arc<Reminders>> {
+        self.reminders.as_ref()
     }
 
     /// The counters the tools count in, for the standalone run's other records.

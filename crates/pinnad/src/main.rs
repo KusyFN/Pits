@@ -1008,6 +1008,11 @@ async fn main() -> Result<()> {
         &people::Paths::beside(&cli.settings),
         cfg.wake.speaker_model.clone(),
     );
+    let reminders = Arc::new(reminders::Reminders::open(
+        &cli.settings.with_file_name("reminders.toml"),
+        &cli.settings.with_file_name("reminders"),
+        people.clone(),
+    ));
     let (in_tx, in_rx) = mpsc::channel::<Input>(64);
     // The debugging timeline (ADR 0036): off until the dashboard turns it on.
     let timeline = timeline::init(in_tx.clone());
@@ -1373,7 +1378,8 @@ async fn main() -> Result<()> {
         .with_updater(updater.clone())
         .with_group(group.clone())
         .with_listener(listener.clone())
-        .with_people(people.clone());
+        .with_people(people.clone())
+        .with_reminders(reminders.clone());
     let mcp_server = Arc::new(mcp::McpServer::new(
         assistant.clone(),
         in_tx.clone(),

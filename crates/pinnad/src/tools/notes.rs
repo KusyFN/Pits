@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::{Args, DeviceTools};
+use super::{Args, DeviceTools, reminders};
 use crate::people::People;
 use crate::people::notes::{EVERYONE, MAX_NOTE, MAX_NOTES, NoteEdit, Source, Switches};
 use crate::standalone::AssistLive;
@@ -60,6 +60,11 @@ struct Heard {
     foreign_this_round: bool,
     /// The brain has seen such a tool's result: the calendar writes refuse.
     seen_foreign: bool,
+    /// A tool other than the calendar's read, the time and the reminder
+    /// tools ran in the round that is running.
+    reminder_this_round: bool,
+    /// The brain has seen such a tool's result: the reminder tools refuse.
+    seen_reminder: bool,
 }
 
 impl RunNotes {
@@ -74,11 +79,16 @@ impl RunNotes {
         heard.said = said.to_owned();
     }
 
-    /// `name` ran in this round. The note tools and the calendar writes
-    /// return nobody else's text, so they count for neither; the calendar's
-    /// read counts for the note tools only.
+    /// `name` ran in this round. The note tools, the calendar writes and
+    /// the reminder tools return nobody else's text, so they count for no
+    /// tier. The calendar's read counts for the note tools only; the time
+    /// counts for the note tools and the calendar writes, not the reminder
+    /// tools (ADR 0044, ADR 0047).
     pub fn tool_ran(&self, name: &str) {
-        if is_note_tool(name) || super::calendar::is_write(name) {
+        if is_note_tool(name)
+            || super::calendar::is_write(name)
+            || reminders::is_reminder_tool(name)
+        {
             return;
         }
         let mut heard = self.heard();
@@ -86,11 +96,15 @@ impl RunNotes {
         if name != super::calendar::EVENTS {
             heard.foreign_this_round = true;
         }
+        if name != super::calendar::EVENTS && name != "time" {
+            heard.reminder_this_round = true;
+        }
     }
 
     /// The round's results go to the brain: from now on the note tools
-    /// refuse, if another tool ran in that round, and the calendar writes,
-    /// if one other than the calendar's read did.
+    /// refuse, if another tool ran in that round, the calendar writes, if
+    /// one other than the calendar's read did, and the reminder tools, if
+    /// one other than the calendar's read and the time did.
     pub fn round_done(&self) {
         let mut heard = self.heard();
         if std::mem::take(&mut heard.other_this_round) {
@@ -99,15 +113,19 @@ impl RunNotes {
         if std::mem::take(&mut heard.foreign_this_round) {
             heard.seen_foreign = true;
         }
+        if std::mem::take(&mut heard.reminder_this_round) {
+            heard.seen_reminder = true;
+        }
     }
 
     /// The brain's service searched the web in this round: the brain read
-    /// what it found before its calls in this round, so the note tools and
-    /// the calendar writes refuse from now on.
+    /// what it found before its calls in this round, so the note tools, the
+    /// calendar writes and the reminder tools refuse from now on.
     pub fn service_tools_ran(&self) {
         let mut heard = self.heard();
         heard.seen_other = true;
         heard.seen_foreign = true;
+        heard.seen_reminder = true;
     }
 
     fn refuses(&self) -> bool {
@@ -118,6 +136,12 @@ impl RunNotes {
     /// the calendar's read.
     pub(super) fn refuses_calendar(&self) -> bool {
         self.heard().seen_foreign
+    }
+
+    /// The reminder tools refuse: the brain has seen a result other than the
+    /// calendar's read, the time, or a note or reminder tool's (ADR 0047).
+    pub(super) fn refuses_reminders(&self) -> bool {
+        self.heard().seen_reminder
     }
 
     /// The person the request runs as, by id and name.

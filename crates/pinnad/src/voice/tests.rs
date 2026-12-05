@@ -1308,6 +1308,22 @@ async fn include_in_the_statistics_is_a_home_assistant_switch() {
     assert!(d.brain.settings.include_in_statistics());
 }
 
+/// Choosing UTC is kept as the owner's zone, though the clock already runs on
+/// it: reminders need a zone the owner chose (ADR 0047).
+#[tokio::test]
+async fn a_chosen_utc_time_zone_is_kept() {
+    let mut d = Device::new();
+    assert_eq!(d.brain.settings.time_zone, None);
+    d.brain
+        .update_settings(SettingsPatch {
+            time_zone: Some("UTC".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(d.brain.settings.time_zone.as_deref(), Some("UTC"));
+}
+
 /// Home Assistant's *Install updates* select and the window's two times
 /// (ADR 0022): they report the setting when Home Assistant connects, a change
 /// is saved and echoed, and a window without length is refused.

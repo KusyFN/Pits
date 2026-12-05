@@ -1912,7 +1912,9 @@ impl Brain {
 
     /// Set the time zone (ADR 0007): the satellite's own clock and logs.
     fn set_time_zone(&mut self, zone: String) {
-        if self.settings.time_zone.as_deref().unwrap_or("UTC") == zone {
+        // Choosing UTC is kept even though the clock already runs on it: a
+        // zone the owner chose counts as set, and reminders need one (ADR 0047).
+        if self.settings.time_zone.as_deref() == Some(zone.as_str()) {
             return;
         }
         tracing::info!("time zone: {zone}");

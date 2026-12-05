@@ -165,8 +165,8 @@ reasons are checked in this order, so the first that holds is the one said:
 A member that can't be reached, or doesn't answer the `Ring` within the
 group's call deadline, counts as out of reach. The caller is held to the same
 busy list, but for the request that asks for the call: `start_call` is
-refused while this satellite records, is calibrated, waits for a
-confirmation, rings an alarm, has its baby monitor on or plays a room.
+refused while this satellite records, enrolls a voice, is calibrated, waits
+for a confirmation, rings an alarm, has its baby monitor on or plays a room.
 
 Two members that call each other at the same moment refuse each other's
 `Ring` as busy. Both brains say so, and either person can try again.

@@ -25,10 +25,10 @@ satellite that rings the *callee*.
 - Both satellites are in [standalone mode](/docs/standalone/), and both are
   members of the same [satellite group](/docs/satellite-groups/). A satellite
   in Home Assistant mode can neither call nor be called.
-- The caller has a language model as its brain, and it has heard from the
-  other member. An agent, such as Hermes or OpenClaw, can't start a call.
-- The **Calls** switch is on for the callee, and it is on by default. On the
-  callee's dashboard, select **Assistant**, then **Satellite group**. Under
+- The caller has a language model as its brain, and the other member shows on
+  the caller's **Satellite group** page. An agent, such as Hermes or OpenClaw, can't start a call.
+- The **Calls** switch is on at the callee, as it is by default. On the
+  callee's own dashboard, select **Assistant**, then **Satellite group**. Under
   **From the group**, the switch is called **Calls**. In Home Assistant, it is
   the **Calls** switch of the satellite. It does nothing while the satellite is
   in Home Assistant mode, or while **Satellite group** is off.
@@ -88,8 +88,8 @@ To decline a call, do one of these:
   declines the call, and the caller's ringback stops.
 - On the dashboard, select **Decline** on the **Overview** card. See
   [Dashboard and Home Assistant](#dashboard-and-home-assistant).
-- Let it ring. After 30 seconds, the ring stops, and the caller is told that
-  nobody answered.
+- Let it ring. After 30 seconds, the ring stops, and the caller says, for
+  example, "Kitchen didn't answer."
 
 A declined call is silent on the caller's side: its ringback stops, and
 nothing is said.
@@ -102,11 +102,11 @@ nothing is said.
 | Pink, one segment turning slowly | This satellite is calling, and the other side is ringing. Press Action to hang up |
 | Blue, the whole ring dim and steady, without pulsing | The call is connected, and this satellite's microphone is open to the other side. Press Action to hang up |
 
-The pink is the call's own colour. It isn't the blue of listening, since the
+The pink is the call's own colour. It isn't the Listening colour, since the
 microphone isn't open while a call rings. The blue of a connected call is the
 same as the baby monitor's sending light.
 
-The call's ring is the blue of listening, dimmed and steady. It replaces what
+The call's ring is the Listening colour, dimmed and steady. It replaces what
 the ring shows while the satellite is Idle, such as a running timer's arc, a
 notification, the light or the music. A request, an alarm, a reply or a volume
 change shows over it, and the call's ring comes back afterwards.
@@ -167,14 +167,15 @@ the group can give for not ringing:
 | --- | --- | --- |
 | "Kitchen has Calls turned off." | The callee's **Calls** switch is off | Turn **Calls** on, on the callee |
 | "Kitchen is muted." | The callee's microphones are off | Turn the microphones on at the callee, with its **Microphone off** button |
-| "Kitchen is busy." | The callee is calling someone, ringing, in a call, running a request, ringing an alarm, a timer or a reminder, being calibrated or recording. It also refuses a call while its baby monitor is on or plays a room, or while it is already busy with other tool calls from the group | Wait, or turn off the baby monitor |
-| "Kitchen is in Home Assistant mode." | The callee is in Home Assistant mode | Switch the callee to standalone mode |
+| "Kitchen is busy." | The callee is calling someone, ringing, in a call, running a request, ringing an alarm, a timer or a reminder, being calibrated, recording, enrolling a voice or waiting for a confirmation. It also refuses a call while its baby monitor is on or plays a room, or while it is already busy with other tool calls from the group | Wait, or turn off the baby monitor |
+| "Kitchen is in Home Assistant mode, so it can't take calls.", or "Kitchen is in Home Assistant mode." | The callee is in Home Assistant mode | Switch the callee to standalone mode |
 | "Kitchen has a dashboard password, and this satellite has none." | The callee has a dashboard password, and the caller doesn't | Set a dashboard password on the caller, as [Passwords between members](/docs/satellite-groups/#passwords-between-members) describes |
 | "Kitchen can't be reached." | The group doesn't find the callee on the network, the callee's **Satellite group** is off, or the callee has no brain | Check that both satellites are on the network, that **Satellite group** is on at the callee, and that its brain is set up |
 
 When the callee refuses, the first reason that applies is the one the caller
 hears, in this order: a dashboard password the caller lacks, Home Assistant
-mode, Calls off, muted, busy.
+mode, Calls off, muted, busy. A **Satellite group** that is off, or a callee
+without a brain, reads as "can't be reached".
 
 The caller can refuse too, before it rings anyone. It checks Home Assistant
 mode, its satellite group, muted and busy, in that order. It says:
@@ -184,8 +185,8 @@ mode, its satellite group, muted and busy, in that order. It says:
   call."
 - "This satellite is muted."
 - "This satellite is busy." It is busy while it rings an alarm, a timer or a
-  reminder, is calibrated, records, waits for a confirmation, or has its baby
-  monitor on or plays a room. A request that starts the call doesn't make it
+  reminder, is calibrated, records, enrolls a voice, waits for a confirmation,
+  or has its baby monitor on or plays a room. A request that starts the call doesn't make it
   busy.
 
 When two satellites call each other at the same moment, each refuses the
@@ -225,8 +226,7 @@ other's ring as busy. Either person can try again.
   wake word ends when nobody speaks at the callee within 5 seconds. Speak right
   after you answer.
 - **The call is quiet.** The call plays at the reply volume. Set the
-  [reply volume](/docs/audio/#volume) higher on the satellite you are talking
-  to.
+  [reply volume](/docs/audio/#volume) higher on the satellite you are at.
 - **I hear my own voice back.** The echo canceller removes most of the echo,
   not all of it. See [Echo](#echo).
 - **The call dropped on its own.** Check the Wi-Fi of both satellites. The call
@@ -249,15 +249,16 @@ on the devices before a release.
 ## Dashboard and Home Assistant
 
 - On the dashboard of a satellite that rings, calls or is in a call, the
-  **Overview** shows a card: "Call from Kitchen" while it rings, "Calling Kitchen" while it calls,
-  "Calling every member" when it calls everyone and nobody has answered, and
+  **Overview** shows a card: "Call from Kitchen" while it rings, "Calling
+  Kitchen" while it calls, "Calling every member" when it calls everyone and
+  nobody has answered, and
   "In a call with Kitchen" while the call connects. The card shows how long the
   call has lasted. **Decline** works while it rings, and **Hang up** at other
   times. The card has no **Answer** button: answering opens the satellite's
   microphone, so someone at the satellite must do it.
-- The **Calls** switch is on the **Satellite group** page of the dashboard, under
-  **From the group**, and in Home Assistant. Turning it off ends a call that is
-  under way.
+- The **Calls** switch is on the **Satellite group** page of each satellite's
+  own dashboard, under **From the group**, and in Home Assistant. Turning it
+  off ends a call that is under way.
 - Home Assistant gets no button to start or answer a call. See
   [Home Assistant entities](/docs/entities/).
 

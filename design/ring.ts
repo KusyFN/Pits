@@ -23,6 +23,7 @@ export const LED = {
   pairing: [0, 90, 255],
   confirm: [255, 255, 255],
   setup: [255, 255, 255],
+  call: [255, 80, 200],
 } as const satisfies Record<string, Rgb>;
 
 export type Effect =
@@ -48,7 +49,10 @@ export type Effect =
   | "setup"
   | "baby-pilot"
   | "baby-sending"
-  | "baby-lost";
+  | "baby-lost"
+  | "call-ringing"
+  | "calling"
+  | "in-call";
 
 /** Music equalizer, bass to treble. */
 export const EQUALIZER: readonly Rgb[] = [
@@ -213,6 +217,20 @@ export function ringFrame(effect: Effect, tMs: number, value?: number | readonly
       const slot = Math.floor((tMs % 4000) / 250);
       return slot < 6 && slot % 2 === 0 ? solid(LED.error, 1) : dark();
     }
+    // A call (ADR 0037); the levels are placeholders, as in anim.rs.
+    case "call-ringing": {
+      // Two pulses in each 2 s ring, the second 500 ms after the first.
+      const ms = tMs % 2000;
+      const pulse = (start: number) => {
+        const x = Math.max(0, ms - start);
+        return x < 400 ? Math.sin((Math.PI * x) / 400) : 0;
+      };
+      return solid(LED.call, 0.1 + 0.9 * Math.max(pulse(0), pulse(500)));
+    }
+    case "calling":
+      return spin(LED.call, t, 3, 4);
+    case "in-call":
+      return solid(LED.listening, 0.4);
     default:
       return dark();
   }

@@ -160,6 +160,28 @@ test("baby monitor lost flashes error, rests, and repeats", () => {
   assert.ok(ringFrame("baby-lost", 500).every((p) => p.c === LED.error && p.level === 1));
 });
 
+test("call ringing pulses twice, then rests", () => {
+  const g = (ms: number) => ringFrame("call-ringing", ms)[0];
+  assert.ok(g(200).level > 0.6 && g(700).level > 0.6, "two pulses");
+  assert.ok(g(1200).level < 0.2 && g(1900).level < 0.2, "the rest");
+  assert.deepEqual(ringFrame("call-ringing", 200), ringFrame("call-ringing", 2200));
+  assert.ok(ringFrame("call-ringing", 200).every((p) => p.c === LED.call));
+});
+
+test("calling turns one segment of the call colour", () => {
+  const f = ringFrame("calling", 0);
+  assert.ok(full(f, 0, LED.call));
+  assert.ok(lit(f) < RING_PIXELS);
+  assert.notDeepEqual(ringFrame("calling", 1000), f);
+});
+
+test("in a call glows the listening colour steadily and dimmed", () => {
+  const f = ringFrame("in-call", 0);
+  assert.ok(f.every((p) => p.c === LED.listening && p.level === 0.4));
+  assert.deepEqual(ringFrame("in-call", 800), f);
+  assert.deepEqual(ringFrame("in-call", 1700), f);
+});
+
 test("boot spins, then off", () => {
   assert.ok(lit(ringFrame("boot", 100)) > 0);
   assert.equal(lit(ringFrame("boot", 1300)), 0);

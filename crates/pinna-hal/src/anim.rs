@@ -1,7 +1,7 @@
 //! Time-based LED effects as pure functions of elapsed time.
 
 use crate::led::{FRONT_CENTRE, Frame, RING_PIXELS, Rgb};
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 use std::time::Duration;
 
 /// LibreEcho's esphomed theme colours (esphomed.c profile()).
@@ -27,6 +27,10 @@ pub const EQUALIZER: [Rgb; RING_PIXELS / 2] = [
 pub const NOTIFICATION: Rgb = Rgb::new(255, 215, 0);
 /// Wake word calibration: an arc in its own colour, away from the volume's.
 pub const CALIBRATION: Rgb = Rgb::new(120, 230, 170);
+/// A call (ADR 0037): pink, a colour of its own. It isn't the Listening colour,
+/// since a call that rings has no microphone open yet. Settled by eye on the
+/// device, next to the other rings, as the notification's was.
+pub const CALL: Rgb = Rgb::new(255, 80, 200);
 /// Bluetooth pairing window: Bluetooth's blue, deeper than the listening ring.
 pub const PAIRING: Rgb = Rgb::new(0, 90, 255);
 /// Presence confirmation (ADR 0029): white, no colour of any other state.
@@ -50,6 +54,14 @@ const BABY_SENDING_LEVEL: f32 = 0.4;
 /// rest is long, so a nursery isn't lit for long and the pattern doesn't ring
 /// like an alarm (ADR 0046).
 const BABY_LOST_PERIOD: Duration = Duration::from_secs(4);
+/// A call rings (ADR 0037): two pulses in each period, as a phone rings. The
+/// second pulse starts half a second after the first.
+const CALL_RING_PERIOD: Duration = Duration::from_secs(2);
+const CALL_PULSE: Duration = Duration::from_millis(400);
+const CALL_SECOND_PULSE: Duration = Duration::from_millis(500);
+/// A call with the microphone open (ADR 0037): the whole ring at this share of
+/// the Listening colour, held still. Placeholder, settled by eye on the device.
+const CALL_LISTENING_LEVEL: f32 = 0.4;
 
 /// How long the volume meter is held.
 pub const VOLUME_HOLD: Duration = Duration::from_millis(1500);
@@ -116,6 +128,15 @@ pub enum Effect {
     /// The listener has lost the room (ADR 0046): the Error flashes, then a
     /// rest, repeating.
     BabyMonitorLost,
+    /// An incoming call rings (ADR 0037): two pulses, then a rest, repeating.
+    /// Not the Listening colour: the microphone isn't open yet.
+    CallRinging,
+    /// This satellite calls, and the other side rings (ADR 0037): one segment
+    /// of the call colour, turning slowly.
+    Calling,
+    /// In a call (ADR 0037): the microphone is open, so the whole ring glows
+    /// in the Listening colour, steadily and dimmed.
+    InCall,
     Boot,
     /// Music: band levels 0.0..=1.0, bass first, one band per pixel.
     Equalizer([f32; RING_PIXELS]),
@@ -240,6 +261,21 @@ pub fn render(effect: Effect, t: Duration) -> Frame {
                 solid(Rgb::OFF)
             }
         }
+        Effect::CallRinging => {
+            let ms = t.as_millis() % CALL_RING_PERIOD.as_millis();
+            let pulse = |start: Duration| {
+                let x = ms.saturating_sub(start.as_millis());
+                if x < CALL_PULSE.as_millis() {
+                    (PI * x as f32 / CALL_PULSE.as_millis() as f32).sin()
+                } else {
+                    0.0
+                }
+            };
+            let level = pulse(Duration::ZERO).max(pulse(CALL_SECOND_PULSE));
+            solid(CALL.scaled(0.1 + 0.9 * level))
+        }
+        Effect::Calling => spin(CALL, t, 3.0, 4.0),
+        Effect::InCall => solid(LISTENING.scaled(CALL_LISTENING_LEVEL)),
         Effect::Pairing => {
             let a = spin(PAIRING, t, 2.4, 4.0);
             let b = spin(PAIRING, t + Duration::from_secs_f32(1.2), 2.4, 4.0);
@@ -421,6 +457,61 @@ mod tests {
         assert!(!on(1600) && !on(3999));
         assert!(on(4000) && !on(4300) && on(4500));
         assert!(!Effect::BabyMonitorLost.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn call_ringing_pulses_twice_then_rests() {
+        let g = |n| render(Effect::CallRinging, ms(n))[0].g;
+        assert!(g(200) > 60 && g(700) > 60, "two pulses");
+        assert!(g(1200) < 20 && g(1900) < 20, "the rest");
+        assert_eq!(
+            render(Effect::CallRinging, ms(200)),
+            render(Effect::CallRinging, ms(2200))
+        );
+        assert!(!Effect::CallRinging.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn calling_turns_one_segment_of_the_call_colour() {
+        let f = render(Effect::Calling, ms(0));
+        assert_eq!(f[0], CALL);
+        assert!(lit(&f) < RING_PIXELS);
+        assert_ne!(f, render(Effect::Calling, ms(1000)));
+        assert!(!Effect::Calling.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn in_call_glows_the_listening_colour_steadily_and_dimmed() {
+        let f = render(Effect::InCall, ms(0));
+        assert!(
+            f.iter()
+                .all(|p| *p == LISTENING.scaled(CALL_LISTENING_LEVEL))
+        );
+        assert!(f[0].b < LISTENING.b / 2);
+        // No pulse: the request's Listening breathes, this doesn't.
+        assert_eq!(f, render(Effect::InCall, ms(800)));
+        assert_eq!(f, render(Effect::InCall, ms(1700)));
+        assert!(!Effect::InCall.is_finished(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn call_colour_is_its_own() {
+        for c in [
+            LISTENING,
+            THINKING,
+            ERROR,
+            MUTED,
+            SPEAKING,
+            AMBER,
+            VOLUME,
+            NOTIFICATION,
+            CALIBRATION,
+            PAIRING,
+            CONFIRM,
+            SETUP,
+        ] {
+            assert_ne!(CALL, c);
+        }
     }
 
     #[test]
@@ -638,6 +729,9 @@ mod tests {
             Effect::BabyMonitorPilot,
             Effect::BabyMonitorSending,
             Effect::BabyMonitorLost,
+            Effect::CallRinging,
+            Effect::Calling,
+            Effect::InCall,
         ] {
             assert!(!e.is_finished(Duration::from_secs(3600)));
         }

@@ -50,6 +50,21 @@
       word: "Baby monitor link lost",
       what: "The room this satellite plays has lost its link: three flashes, then a rest.",
     },
+    {
+      effect: "call-ringing",
+      word: "Call ringing",
+      what: "Another satellite is calling this one: two pulses, then a rest. Press Action to answer.",
+    },
+    {
+      effect: "calling",
+      word: "Calling",
+      what: "This satellite is calling, and the other side is ringing: one segment turns slowly. Press Action to hang up.",
+    },
+    {
+      effect: "in-call",
+      word: "In a call",
+      what: "The microphone is open for a call: the whole ring glows steadily. Press Action to hang up.",
+    },
   ]);
 </script>
 

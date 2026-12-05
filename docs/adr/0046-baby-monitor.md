@@ -91,8 +91,9 @@ proposed, not built), which this record now owns.
   anything else keeps its job, and its hold does nothing new.
 - **Turning it on needs standalone mode, a group and the microphones on.**
   Otherwise the hold refuses: the ring flashes red, and the log says why.
-  Owners can choose *Baby monitor* for the hold in either mode, as they can
-  choose Prompt.
+  Home Assistant offers *Baby monitor* for the hold in either mode. The
+  dashboard offers it, as it does Prompt, in standalone mode or while it is
+  the current choice.
 - **A hold while the baby monitor is on turns it off**, whatever the hold's
   action, in either mode, and with the microphones on or off. So it can
   always be turned off where it was turned on.
@@ -112,7 +113,8 @@ proposed, not built), which this record now owns.
 - **Turning it off** works from anywhere: holding Action again, **Turn off**
   on its dashboard or on another member's (a signed call, below), or Home
   Assistant's *Turn off baby monitor* button. Turning off ends every
-  listener's stream with `turned off`.
+  listener's stream with `turned off`. Leaving the group or standalone mode
+  doesn't turn it off, and a hold still does.
 - **Mute doesn't turn it off.** While muted no frames reach the tap, and the
   heartbeat says so. Unmuting resumes.
 

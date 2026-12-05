@@ -49,7 +49,9 @@ hold, on its branch).
 
 - **Three settings: Press, Double press and Hold.** Each holds one action.
   The defaults keep today's behaviour: Press starts a request, and Double
-  press and Hold do nothing.
+  press and Hold do nothing. The exception is ADR 0046's: on a satellite in
+  standalone mode in a group, Hold turns the baby monitor on and off until
+  the owner chooses.
 - **A press acts on what the ring shows first, as before.** A confirmation,
   an enrollment, an alarm, a calibration, a request, or an announcement or
   message, in that order, takes the press at press-down. Then a notification
@@ -88,7 +90,8 @@ hold, on its branch).
 ### The actions
 
 - **Nothing.** The satellite does nothing. Home Assistant gets the event, so
-  an automation can act on it.
+  an automation can act on it. While the baby monitor is on, a hold turns it
+  off whatever the hold's action, Nothing included (ADR 0046).
 - **Start a request**, as a press does today. While muted, the ring flashes
   red, as before.
 - **Play or pause.** If media plays, it pauses. If media is paused, it plays.
@@ -145,14 +148,16 @@ hold, on its branch).
   - The prompt texts themselves are set only on the dashboard.
 - **`settings.toml`** stores each gesture as an optional key. A missing key
   means the default, so a file written by an older image keeps today's
-  button.
+  button, but for the baby monitor's hold in a group (ADR 0046).
 
 ## Consequences
 
-- Owners who don't touch the settings get today's button.
+- Owners who don't touch the settings get today's button, but for the
+  baby monitor's hold on a satellite in standalone mode in a group.
 - A Double press action costs every single press 0.4 s. A Hold action makes
   a press act at the release. The dashboard says both. The defaults cost
-  nothing.
+  nothing, but where Hold defaults to the baby monitor, a press acts at the
+  release.
 - A press's action depends on a setting that the device doesn't show.
   The docs describe the defaults, and Settings shows the current choice.
 - goals.md wants everything in Home Assistant. The gesture actions are

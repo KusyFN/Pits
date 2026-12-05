@@ -73,6 +73,12 @@ ADR 0013 (wake words), ADR 0026 (the group's wake word window) and ADR 0036
   `wake_word_audio_bytes` is the length of that first part, so Home Assistant
   cuts exactly the wake word off. `wake_word_audio_bytes2` stays 0: Pinna
   sends one stream. Without flag 8 the pre-roll stays 200 ms.
+- **Only a fresh detection is checked.** Between detections the pre-roll
+  keeps 1.5 s plus 1 s of headroom, for the time from the detection to the
+  stream's start. A request that starts more than 1 s after its detection
+  is sent without the wake word audio, so Home Assistant doesn't check it,
+  and its wake sound plays at once. The group's window (200 ms) fits well
+  inside that second.
 - **The group's window comes first.** Arbitration (ADR 0026) decides which
   member answers. Only that member opens the request and sends the kept
   audio. The window's hold already keeps every frame from the wake word on.
@@ -110,7 +116,8 @@ ADR 0013 (wake words), ADR 0026 (the group's wake word window) and ADR 0036
 - Requests may start a little later: Home Assistant waits up to 2 s for the
   verdict before speech-to-text. The audio keeps flowing meanwhile, so
   nothing said is lost.
-- pinnad holds 1.5 s of audio per satellite while subscribed: about 48 KB.
+- pinnad holds up to 2.5 s of audio per satellite while subscribed: about
+  80 KB.
 - The e2e suite and the conformance suite need an aioesphomeapi with the new
   fields (46.30.0, as Home Assistant 2026.12.0 pins). The e2e suite checks
   acceptance, rejection and the bytes count; its Home Assistant accepts any

@@ -11,9 +11,9 @@
 //! which decides what happens to the link.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use pinna_api::BabyMonitorMode;
@@ -28,6 +28,7 @@ use tokio::time::interval;
 use super::listener::{Action, Begin, End, Input, Machine};
 use super::phrases::Phrase;
 use super::{BabyMonitor, Link, Playing, tap::Mode};
+use crate::call::Calls;
 use crate::group::Group;
 use crate::group::client::{Broke, Failed, Monitor, To};
 use crate::group::model::same_mac;
@@ -51,6 +52,8 @@ const OWN_ROOM: &str =
 const NOT_A_MEMBER: &str = "That satellite isn't in this one's group.";
 const NO_SPEAKER: &str = "This satellite has no speaker to play a room on.";
 const VOLUME_ZERO: &str = "Turn the volume up first. At volume 0 you can't hear the room.";
+/// A call has the live lane (ADR 0037).
+const IN_A_CALL: &str = "In a call. Hang up first, then play the room.";
 
 /// The speaker's live lane, as the listener drives it (ADR 0046). The
 /// satellite's [`LiveHandle`] is one; a test records what reaches it.
@@ -118,6 +121,9 @@ struct Inner {
     runs: AtomicU64,
     /// One start at a time, so two starts can't both save their room.
     starting: AsyncMutex<()>,
+    /// Calls between members, which take the live lane while they run
+    /// (ADR 0037). Set once main has built them.
+    calls: OnceLock<Arc<Calls>>,
 }
 
 /// The room this satellite plays. Cheap to clone.
@@ -145,8 +151,14 @@ impl Player {
                 current: Mutex::new(None),
                 runs: AtomicU64::new(0),
                 starting: AsyncMutex::new(()),
+                calls: OnceLock::new(),
             }),
         }
+    }
+
+    /// Refuse to play a room while a call runs (ADR 0037).
+    pub fn set_calls(&self, calls: Arc<Calls>) {
+        let _ = self.inner.calls.set(calls);
     }
 
     /// The MAC and the name of the room that plays now, if one does.
@@ -170,6 +182,9 @@ impl Player {
         let volume = group.status().volume;
         if !standalone {
             return Err(refuse(NOT_STANDALONE));
+        }
+        if self.inner.calls.get().is_some_and(|calls| calls.is_busy()) {
+            return Err(refuse(IN_A_CALL));
         }
         let saved = group.service().group();
         if !saved.on {

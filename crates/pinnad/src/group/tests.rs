@@ -395,6 +395,7 @@ impl Sat {
             Some(lane.clone()),
             brain.inputs.clone(),
         );
+        listener.set_calls(calls.clone());
         let assistant = AssistantApi::new(service.clone(), inputs)
             .with_satellites(seen_rx, mac.clone())
             .with_group(group.clone())
@@ -4566,6 +4567,27 @@ async fn a_member_that_stops_reading_loses_its_place_after_the_stall_limit() {
             .subscribe(crate::monitor::tap::Mode::Always)
             .is_ok()
     );
+}
+
+/// A call has the live lane, so no room plays during one (ADR 0037).
+#[tokio::test]
+async fn a_room_is_refused_during_a_call() {
+    use crate::monitor::tap::Mode as Listen;
+    let sats = Sat::switched_on(&["Kitchen", "Hall"]).await;
+    let (kitchen, hall) = (&sats[0], &sats[1]);
+    grouped(&[kitchen, hall]).await;
+    kitchen.calls.set_busy(true);
+    let refused = kitchen
+        .listener
+        .start(&hall.mac, Listen::OnNoise)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.sentence().contains("In a call"),
+        "{}",
+        refused.sentence()
+    );
+    assert!(kitchen.listener.playing().is_none());
 }
 
 /// A room plays only from a group the satellite is in, and only a member of

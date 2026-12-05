@@ -1251,6 +1251,7 @@ async fn main() -> Result<()> {
         in_tx.clone(),
     );
     let _ = shared.listener.set(listener.clone());
+    listener.set_calls(shared.calls.clone());
     listener.resume().await;
     tokio::spawn(group::exchange::run(group.clone()));
     // The notes for everyone are shared with the group (ADR 0043): the group

@@ -1015,6 +1015,7 @@ impl Actor {
                         flags: u32::from(use_vad),
                         wake_word_phrase: wake_word_phrase.unwrap_or_default(),
                         audio_settings: Some(AUDIO_SETTINGS),
+                        ..Default::default()
                     },
                 );
             }
@@ -1673,6 +1674,7 @@ impl Actor {
                             }
                         } as i32,
                         sample_bytes: f.sample_bytes,
+                        ..Default::default()
                     })
                     .collect(),
                 ..Default::default()

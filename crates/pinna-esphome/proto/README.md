@@ -1,13 +1,13 @@
 # Vendored ESPHome API schema
 
 Fetched unmodified from the ESPHome repository at commit
-`fb65096ea3dc4cccf53681b501dec01fd2ec9538` (`fb65096e`), path
+`92723c905c72b39a60a56bfc3f110284f0a72e6c` (`92723c90`), path
 `esphome/components/api/`.
 
 | file                | sha256                                                             |
 | ------------------- | ------------------------------------------------------------------ |
-| `api.proto`         | `35258fa3956e3701ed091d48fec3ea50a15b285faa7c8613c267b5ab1e75541b` |
-| `api_options.proto` | `5a9f2741ec0cfc613b4792de1f9d2d569207d6cfbe69fb52116310b35f745954` |
+| `api.proto`         | `ccb0ba27d7d3683caf127929c92838834a2d46283e70a0ef4ae1cfc5915e62df` |
+| `api_options.proto` | `7a2e0a76abc5f8da60e170b2f217f6b91cc3ddfae18b7c3cd60ab198c99e43e5` |
 
 `build.rs` compiles them with `protox` (pure Rust, no `protoc`) and `prost-build`,
 and derives the message-id table from the `(id)` message option.

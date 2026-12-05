@@ -298,8 +298,17 @@ async fn the_stream_ending_stores_nothing_and_frees_everything() {
     drop(enrollment);
     rig.nothing_runs();
     assert_eq!(std::fs::read(rig.file()).unwrap(), earlier);
-    // The model is held only while it runs.
-    assert_eq!(rig.people.recognizer().state(), State::NotNeeded);
+    // The model is held only while it runs. The voiceprint from earlier is
+    // another model's, which the loading thread learns only once it has
+    // hashed the model file: until then the model stays Loading. That thread
+    // runs at a lower priority, so on a busy machine it may not have run yet.
+    let people = rig.people.clone();
+    let settled = tokio::task::spawn_blocking(move || {
+        people.recognizer().wait_loaded(Duration::from_secs(5))
+    })
+    .await
+    .unwrap();
+    assert_eq!(settled, State::NotNeeded);
     assert!(rig.recorder.refusal().is_none());
 }
 

@@ -251,11 +251,16 @@ on the devices before a release.
 - On the dashboard of a satellite that rings, calls or is in a call, the
   **Overview** shows a card: "Call from Kitchen" while it rings, "Calling
   Kitchen" while it calls, "Calling every member" when it calls everyone and
-  nobody has answered, and
-  "In a call with Kitchen" while the call connects. The card shows how long the
-  call has lasted. **Decline** works while it rings, and **Hang up** at other
+  nobody has answered, and "In a call with Kitchen" once the call connects.
+  The card shows how long it has rung, or how long the call has been
+  connected. **Decline** works while it rings, and **Hang up** at other
   times. The card has no **Answer** button: answering opens the satellite's
   microphone, so someone at the satellite must do it.
+- When a call ends, the card stays for 10 seconds and says why, for example
+  "Nobody answered within 30 seconds." or, when the member refused the call,
+  the same sentence the satellite says, such as "Kitchen is busy."
+- While the dashboard can't reach the satellite, the card stays with its
+  button off, and says that the call may have ended.
 - The **Calls** switch is on the **Satellite group** page of each satellite's
   own dashboard, under **From the group**, and in Home Assistant. Turning it
   off ends a call that is under way.

@@ -162,12 +162,15 @@ impl Brain {
         id: CallId,
         everyone: bool,
     ) -> Result<(), Refusal> {
-        let refused = if self.muted() {
-            Some(Refusal::Muted)
-        } else if !self.call_group_on() {
+        // In the record's order: PeerService checked the password first.
+        let refused = if self.mode() != Mode::Standalone {
             Some(Refusal::Mode)
+        } else if !self.local.group_on() {
+            Some(Refusal::Unavailable)
         } else if !self.settings.calls() {
             Some(Refusal::CallsOff)
+        } else if self.muted() {
+            Some(Refusal::Muted)
         } else if !self.call.is_busy() && self.call_busy_here() {
             // A ring for the call this satellite already rings is no new busy
             // state: the machine answers it.

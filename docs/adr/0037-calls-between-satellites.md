@@ -153,7 +153,8 @@ reasons are checked in this order, so the first that holds is the one said:
 
 - it has a dashboard password and the caller has none (as for `Call`,
   `Deliver` and `Monitor`, ADR 0029);
-- it is in Home Assistant mode;
+- it is in Home Assistant mode (with its satellite group off, it can't be
+  reached);
 - *Calls* is off there;
 - it is muted;
 - it is busy: calling, ringing, in a call, running a request (the follow-up

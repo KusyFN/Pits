@@ -2849,3 +2849,10 @@ async fn leaving_standalone_mode_ends_a_call_as_calls_off() {
     );
     drop(live);
 }
+
+#[tokio::test]
+async fn a_ring_with_the_group_off_is_refused_as_unavailable() {
+    let mut d = Device::new();
+    d.brain.settings.mode = Mode::Standalone;
+    assert_eq!(ring_from(&mut d, false).await, Err(Refusal::Unavailable));
+}

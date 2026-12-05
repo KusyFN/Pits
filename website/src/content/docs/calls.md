@@ -168,9 +168,9 @@ the group can give for not ringing:
 | "Kitchen has Calls turned off." | The callee's **Calls** switch is off | Turn **Calls** on, on the callee |
 | "Kitchen is muted." | The callee's microphones are off | Turn the microphones on at the callee, with its **Microphone off** button |
 | "Kitchen is busy." | The callee is calling someone, ringing, in a call, running a request, ringing an alarm, a timer or a reminder, being calibrated or recording. It also refuses a call while its baby monitor is on or plays a room, or while it is already busy with other tool calls from the group | Wait, or turn off the baby monitor |
-| "Kitchen is in Home Assistant mode." | The callee is in Home Assistant mode, or its **Satellite group** is off | Switch the callee to standalone mode, or turn **Satellite group** on |
+| "Kitchen is in Home Assistant mode." | The callee is in Home Assistant mode | Switch the callee to standalone mode |
 | "Kitchen has a dashboard password, and this satellite has none." | The callee has a dashboard password, and the caller doesn't | Set a dashboard password on the caller, as [Passwords between members](/docs/satellite-groups/#passwords-between-members) describes |
-| "Kitchen can't be reached." | The group doesn't find the callee on the network, or the callee has no brain | Check that both satellites are on the network, and that the callee's brain is set up |
+| "Kitchen can't be reached." | The group doesn't find the callee on the network, the callee's **Satellite group** is off, or the callee has no brain | Check that both satellites are on the network, that **Satellite group** is on at the callee, and that its brain is set up |
 
 When the callee refuses, the first reason that applies is the one the caller
 hears, in this order: a dashboard password the caller lacks, Home Assistant

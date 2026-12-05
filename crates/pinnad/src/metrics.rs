@@ -246,7 +246,8 @@ impl Counters {
 
     /// A reminder the brain's tools refused to set, list or cancel, by why
     /// (ADR 0047): `no_time_zone`, `order`, `bad_time`, `too_long`, `words`,
-    /// `not_recorded`, `unknown_reminder` or `full`. Never the words.
+    /// `not_recorded`, `unknown_reminder`, `full` or `no_list`. Never the
+    /// words.
     pub fn reminders_refused(&self, reason: &'static str) {
         self.refused_reminders
             .get_or_create(&NoteRefusal { reason })
@@ -582,7 +583,7 @@ pub fn registry(
     r.register(
         "pinna_reminders_refused",
         "Reminders the brain's tools refused, by reason: no_time_zone, order, bad_time, too_long, \
-         words, not_recorded, unknown_reminder or full",
+         words, not_recorded, unknown_reminder, full or no_list",
         counters.refused_reminders.clone(),
     );
     r.register(

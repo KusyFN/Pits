@@ -446,6 +446,7 @@ pub struct SettingsPatch {
     /// Never set while pinnad.toml sets `[update] manifest` (the API refuses it).
     pub update_channel: Option<crate::updates::UpdateChannel>,
     pub group_messages: Option<bool>,
+    pub calls: Option<bool>,
     pub install_updates: Option<crate::updates::auto::InstallMode>,
     /// Already checked: a window has a start and an end that differ.
     pub install_window: Option<crate::updates::auto::Window>,
@@ -1825,6 +1826,18 @@ impl Brain {
         .await;
     }
 
+    /// The *Calls* switch (ADR 0037): whether the satellite takes calls from
+    /// the other members. Ending a call that runs when it goes off comes later.
+    async fn set_calls(&mut self, on: bool) {
+        tracing::info!("calls: {on}");
+        self.settings.calls = Some(on);
+        self.send(DeviceEvent::SwitchState {
+            object_id: "calls".into(),
+            on,
+        })
+        .await;
+    }
+
     /// The *Include in the statistics* switch (ADR 0039): whether the daily
     /// update check names the hardware.
     async fn set_include_in_statistics(&mut self, on: bool) {
@@ -2230,6 +2243,11 @@ impl Brain {
                 })
                 .await;
                 self.send(DeviceEvent::SwitchState {
+                    object_id: "calls".into(),
+                    on: self.settings.calls(),
+                })
+                .await;
+                self.send(DeviceEvent::SwitchState {
                     object_id: "include_in_statistics".into(),
                     on: self.settings.include_in_statistics(),
                 })
@@ -2341,6 +2359,10 @@ impl Brain {
             }
             HaCommand::Switch { object_id, on } if object_id == "group_messages" => {
                 self.set_group_messages(on).await;
+                self.store.save(&self.settings);
+            }
+            HaCommand::Switch { object_id, on } if object_id == "calls" => {
+                self.set_calls(on).await;
                 self.store.save(&self.settings);
             }
             HaCommand::Switch { object_id, on } if object_id == "include_in_statistics" => {
@@ -2836,6 +2858,9 @@ impl Brain {
         }
         if let Some(on) = patch.group_messages {
             self.set_group_messages(on).await;
+        }
+        if let Some(on) = patch.calls {
+            self.set_calls(on).await;
         }
         if let Some(mode) = patch.install_updates {
             self.set_install_updates(mode).await;

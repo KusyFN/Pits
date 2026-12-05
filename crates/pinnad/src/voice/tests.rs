@@ -1267,6 +1267,36 @@ async fn group_messages_is_a_home_assistant_switch() {
     assert!(saved.contains("group_messages = false"), "{saved}");
 }
 
+/// Home Assistant's *Calls* switch (ADR 0037): it reports the setting when
+/// Home Assistant connects, and a change is saved and echoed.
+#[tokio::test]
+async fn calls_is_a_home_assistant_switch() {
+    let mut d = Device::new();
+    let state = |on| DeviceEvent::SwitchState {
+        object_id: "calls".into(),
+        on,
+    };
+    d.ha(HaCommand::ClientConnected {
+        peer: "192.0.2.1:6053".into(),
+    })
+    .await;
+    let mut events = Vec::new();
+    while let Ok(event) = d.events.try_recv() {
+        events.push(event);
+    }
+    assert!(events.contains(&state(true)), "{events:?}");
+
+    d.ha(HaCommand::Switch {
+        object_id: "calls".into(),
+        on: false,
+    })
+    .await;
+    d.expect(&[state(false)]);
+    assert!(!d.brain.settings.calls());
+    let saved = std::fs::read_to_string(d._dir.path().join("settings.toml")).unwrap();
+    assert!(saved.contains("calls = false"), "{saved}");
+}
+
 /// Home Assistant's *Include in the statistics* switch (ADR 0039): on until
 /// switched off, and the dashboard's change reaches Home Assistant.
 #[tokio::test]

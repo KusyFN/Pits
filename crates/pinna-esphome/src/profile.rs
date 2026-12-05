@@ -162,6 +162,14 @@ pub fn echo_dot_entities(cfg: &mut DeviceConfig) {
             icon: "mdi:message-text-outline".into(),
             entity_category: EntityCategory::None,
         },
+        // Calls from the other members of the satellite group (ADR 0037).
+        // Listed beside Group messages, with the same category.
+        SwitchConfig {
+            object_id: "calls".into(),
+            name: "Calls".into(),
+            icon: "mdi:phone-outline".into(),
+            entity_category: EntityCategory::None,
+        },
         // Once a day the update check names the hardware, for the public
         // statistics (ADR 0039); on by default.
         SwitchConfig {

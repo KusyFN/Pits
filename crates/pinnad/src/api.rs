@@ -417,6 +417,7 @@ fn render(info: &Info, started: Instant, s: &Snapshot, reminders: Option<&Remind
             update_channel: proto_channel(s.update_channel).into(),
             mode: api_mode(s.settings.mode).into(),
             group_messages: s.settings.group_messages(),
+            calls: s.settings.calls(),
             install_updates: proto_install_updates(s.settings.install_updates()).into(),
             install_window_start: format_time(s.settings.install_window().start()),
             install_window_end: format_time(s.settings.install_window().end()),
@@ -1172,6 +1173,7 @@ impl DeviceService for DeviceApi {
             reply_follows_volume: request.reply_follows_volume,
             listening_direction: request.listening_direction,
             group_messages: request.group_messages,
+            calls: request.calls,
             install_updates,
             install_window,
             include_in_statistics: request.include_in_statistics,
@@ -3162,6 +3164,25 @@ mod tests {
             .to_owned_message();
         assert!(!settings(off.status.into_option().unwrap()).group_messages);
         assert!(!settings(status(&c).await).group_messages);
+    }
+
+    #[tokio::test]
+    async fn calls_is_on_until_switched_off() {
+        let (c, _inputs) = start_device().await;
+        let settings = |s: Status| s.settings.into_option().unwrap();
+        assert!(settings(status(&c).await).calls);
+
+        let off = c
+            .update_settings(pinna_api::UpdateSettingsRequest {
+                calls: Some(false),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_view()
+            .to_owned_message();
+        assert!(!settings(off.status.into_option().unwrap()).calls);
+        assert!(!settings(status(&c).await).calls);
     }
 
     #[tokio::test]

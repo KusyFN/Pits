@@ -177,9 +177,9 @@ async def test_entities(client):
     assert not services
     by_key = {e.key: e for e in entities}
     assert LIGHT_KEY in by_key and MUTE_KEY in by_key
-    # 1 light, 12 switches, 4 numbers, 3 buttons, 8 events, 3 text sensors,
+    # 1 light, 13 switches, 4 numbers, 3 buttons, 8 events, 3 text sensors,
     # 3 binary sensors, 1 media player, 9 selects, 2 times and 1 update.
-    assert len(by_key) == len(entities) == 1 + 12 + 4 + 3 + 8 + 3 + 3 + 1 + 9 + 2 + 1
+    assert len(by_key) == len(entities) == 1 + 13 + 4 + 3 + 8 + 3 + 3 + 1 + 9 + 2 + 1
     light, sw = by_key[LIGHT_KEY], by_key[MUTE_KEY]
     assert isinstance(light, LightInfo) and light.name == "LED ring"
     assert light.object_id == "led_ring"
@@ -488,6 +488,22 @@ async def test_group_messages_switch(client, demo):
     cmd = await demo.wait(demo.cmd("switch"), "switch command")
     assert cmd["object_id"] == "group_messages" and cmd["state"] is True
     await eventually(lambda: states[g.key].state is True, "echoed group messages switch")
+
+
+@pytest.mark.asyncio
+async def test_calls_switch(client, demo):
+    switches = await infos(client, SwitchInfo)
+    c = switches["Calls"]
+    assert c.object_id == "calls" and c.icon == "mdi:phone-outline"
+    assert int(c.entity_category) == 0  # a control, not config
+    assert c.key not in (MUTE_KEY, switches["Group messages"].key)
+    states = {}
+    client.subscribe_states(lambda s: states.__setitem__(s.key, s))
+    await eventually(lambda: c.key in states, "initial calls switch state")
+    client.switch_command(c.key, True)
+    cmd = await demo.wait(demo.cmd("switch"), "switch command")
+    assert cmd["object_id"] == "calls" and cmd["state"] is True
+    await eventually(lambda: states[c.key].state is True, "echoed calls switch")
 
 
 @pytest.mark.asyncio

@@ -313,6 +313,10 @@ pub struct Settings {
     /// messages" switch, ADR 0026). `None`: on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub group_messages: Option<bool>,
+    /// Calls from the other members of the satellite group ("Calls" switch,
+    /// ADR 0037). `None`: on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calls: Option<bool>,
     /// Whether releases install by themselves ("Install updates" select,
     /// ADR 0022). `None`: manually.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -394,6 +398,7 @@ impl Default for Settings {
             sendspin: false,
             update_channel: None,
             group_messages: None,
+            calls: None,
             install_updates: None,
             install_window_start: None,
             install_window_end: None,
@@ -425,6 +430,12 @@ impl Settings {
     /// owner switches it off.
     pub fn group_messages(&self) -> bool {
         self.group_messages.unwrap_or(true)
+    }
+
+    /// Whether the satellite takes calls from the group: on until the owner
+    /// switches it off.
+    pub fn calls(&self) -> bool {
+        self.calls.unwrap_or(true)
     }
 
     /// On until the owner switches it off.
@@ -894,6 +905,7 @@ mod tests {
                 && !text.contains("wake_sound")
                 && !text.contains("url")
                 && !text.contains("group_messages")
+                && !text.contains("calls")
                 && !text.contains("install_")
                 && !text.contains("include_in_statistics")
                 && !text.contains("wake_sound_tone")
@@ -901,6 +913,7 @@ mod tests {
                 && !text.contains("baby_monitor")
         );
         assert!(rolled_back.group_messages());
+        assert!(rolled_back.calls());
         assert!(rolled_back.include_in_statistics());
         let named = Settings {
             friendly_name: Some("Küche".into()),
@@ -909,6 +922,7 @@ mod tests {
             wake_sound: Some(true),
             url: Some("https://dot.example.com/".into()),
             group_messages: Some(false),
+            calls: Some(false),
             install_updates: Some(crate::updates::auto::InstallMode::Automatically),
             install_window_start: Some("23:00".into()),
             install_window_end: Some("01:30".into()),
@@ -920,6 +934,7 @@ mod tests {
         };
         store.try_save(&named).unwrap();
         assert!(!named.group_messages());
+        assert!(!named.calls());
         assert!(!named.include_in_statistics());
         let window = named.install_window();
         assert_eq!((window.start(), window.end()), (23 * 60, 90));

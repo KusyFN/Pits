@@ -1,4 +1,3 @@
-#![allow(dead_code)] // Until the tools, the Brain and the API use it (ADR 0047).
 //! Reminders and alarms that ring on the satellite (ADR 0047): what each one
 //! is, the durable `reminders.toml` beside `notes.toml` with its recordings
 //! beside it, and the rules for when each comes due. The tools and the voice

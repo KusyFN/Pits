@@ -30,7 +30,9 @@ use pinna_api::{
     SetCalendarAccountResponse, SetCalendarRequest, SetCalendarResponse,
 };
 use pinna_api::{
-    PlayBabyMonitorRequest, PlayBabyMonitorResponse, StopPlayingBabyMonitorRequest,
+    DeleteReminderRequest, DeleteReminderResponse, GetRemindersRequest, GetRemindersResponse,
+    PlayBabyMonitorRequest, PlayBabyMonitorResponse, Reminder as ReminderMessage, ReminderSource,
+    SetReminderRequest, SetReminderResponse, StopPlayingBabyMonitorRequest,
     StopPlayingBabyMonitorResponse, TurnOffBabyMonitorRequest, TurnOffBabyMonitorResponse,
 };
 use pinna_assist::choices::Wanted;
@@ -42,6 +44,10 @@ use pinna_assist::prompt::VOICE_RULES;
 use pinna_http::Secret;
 use pinna_mcp::{CredentialKind, McpCredential};
 
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+
 use crate::checks;
 use crate::group::Group;
 use crate::group::client::{Failed, To};
@@ -50,7 +56,10 @@ use crate::group::view::{CandidateState, GroupView};
 use crate::monitor::BabyMonitor;
 use crate::monitor::play::{self, Player};
 use crate::people::People;
+use crate::people::notes::Source;
+use crate::reminders::{self, NewReminder, Reminders, Repeat};
 use crate::satellites::Seen;
+use crate::standalone::ack::synthesise;
 use crate::standalone::service::{
     AssistantPatch, AssistantView, CalendarAccountEdit, CalendarAccountView, CalendarEdit,
     ConnectionEdit, CredentialEdit, CredentialShown, KeyEdit, McpEdit, Refusal, Service, SlotEdit,
@@ -77,6 +86,8 @@ pub struct AssistantApi {
     baby_monitor: Option<Arc<BabyMonitor>>,
     /// The room this satellite plays for another member (ADR 0046).
     listener: Option<Player>,
+    /// The reminders and alarms (ADR 0047).
+    reminders: Option<Arc<Reminders>>,
 }
 
 impl AssistantApi {
@@ -90,6 +101,7 @@ impl AssistantApi {
             people: None,
             baby_monitor: None,
             listener: None,
+            reminders: None,
         }
     }
 
@@ -109,6 +121,49 @@ impl AssistantApi {
     pub fn with_people(mut self, people: Arc<People>) -> Self {
         self.people = Some(people);
         self
+    }
+
+    /// The reminders and alarms the satellite keeps (ADR 0047).
+    pub fn with_reminders(mut self, reminders: Arc<Reminders>) -> Self {
+        self.reminders = Some(reminders);
+        self
+    }
+
+    fn reminders(&self) -> Result<&Arc<Reminders>, ConnectError> {
+        self.reminders
+            .as_ref()
+            .ok_or_else(|| ConnectError::unavailable("This satellite keeps no reminders."))
+    }
+
+    /// The satellite's zone, and whether the owner set one. Without it the
+    /// brain's clock is UTC, so a reminder can't be set (ADR 0047).
+    fn zone(&self) -> (TimeZone, bool) {
+        let name = self.service.time_zone();
+        let set = name
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|n| !n.is_empty() && TimeZone::get(n).is_ok());
+        (crate::clock::resolve(name.as_deref()).0, set)
+    }
+
+    /// The words' audio, from the text-to-speech slot (ADR 0047). A failure
+    /// is logged with its cause; the words are never logged.
+    async fn record_words(&self, text: &str) -> Result<Vec<u8>, ConnectError> {
+        let speech = self.service.live().borrow().speech.clone();
+        let not_recorded = || {
+            ConnectError::failed_precondition(
+                "The voice service couldn't record the words. Try again.",
+            )
+        };
+        let Some(speech) = speech else {
+            return Err(not_recorded());
+        };
+        synthesise(speech.tts.as_ref(), text, reminders::MAX_AUDIO)
+            .await
+            .map_err(|why| {
+                tracing::warn!("recording a reminder's words: {why}");
+                not_recorded()
+            })
     }
 
     /// The search's results and this satellite's MAC, for the satellite
@@ -1013,6 +1068,118 @@ impl AssistantService for AssistantApi {
         listener.stop().await;
         Response::ok(StopPlayingBabyMonitorResponse::default())
     }
+
+    async fn get_reminders(
+        &self,
+        _ctx: RequestContext,
+        _request: ServiceRequest<'_, GetRemindersRequest>,
+    ) -> ServiceResult<GetRemindersResponse> {
+        let all = self.reminders()?.all();
+        let (zone, set) = self.zone();
+        Response::ok(GetRemindersResponse {
+            reminders: all.iter().map(|r| reminder(r, &zone)).collect(),
+            time_zone_set: set,
+            standalone: self.service.standalone(),
+            max_reminders: reminders::MAX_REMINDERS as u32,
+            max_characters: reminders::MAX_TEXT as u32,
+            ..Default::default()
+        })
+    }
+
+    async fn set_reminder(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, SetReminderRequest>,
+    ) -> ServiceResult<SetReminderResponse> {
+        let store = self.reminders()?;
+        let (zone, set) = self.zone();
+        if !set {
+            return Err(ConnectError::failed_precondition(
+                "Set the satellite's time zone under System first.",
+            ));
+        }
+        let at = DateTime::strptime("%Y-%m-%dT%H:%M", request.at).map_err(|_| {
+            ConnectError::invalid_argument("The time must look like 2026-12-05T18:00.")
+        })?;
+        let repeat = Repeat::parse(request.repeat).map_err(ConnectError::invalid_argument)?;
+        let text = request.text.trim();
+        // Refused before the words are recorded, which costs a call to the
+        // voice service.
+        if text.chars().count() > reminders::MAX_TEXT {
+            return Err(ConnectError::invalid_argument(format!(
+                "A reminder's words can be at most {} characters.",
+                reminders::MAX_TEXT
+            )));
+        }
+        let audio = match text {
+            "" => None,
+            text => Some(self.record_words(text).await?),
+        };
+        let new = NewReminder {
+            list: request.list.to_owned(),
+            at,
+            repeat,
+            text: (!text.is_empty()).then(|| text.to_owned()),
+            audio,
+            source: Source::Dashboard,
+        };
+        let now = Timestamp::now().to_zoned(zone.clone());
+        let result = if request.id.is_empty() {
+            store.add(new, &now)
+        } else {
+            store.edit(request.id, request.revision, new, &now)
+        };
+        let saved = result.map_err(|r| refused(r.refusal()))?;
+        Response::ok(SetReminderResponse {
+            reminder: MessageField::some(reminder(&saved, &zone)),
+            ..Default::default()
+        })
+    }
+
+    async fn delete_reminder(
+        &self,
+        _ctx: RequestContext,
+        request: ServiceRequest<'_, DeleteReminderRequest>,
+    ) -> ServiceResult<DeleteReminderResponse> {
+        let removed = self
+            .reminders()?
+            .delete(request.id)
+            .map_err(|r| refused(r.refusal()))?;
+        if removed.is_none() {
+            return Err(ConnectError::not_found(format!(
+                "There is no reminder {}.",
+                request.id
+            )));
+        }
+        Response::ok(DeleteReminderResponse::default())
+    }
+}
+
+/// A reminder as the dashboard shows it. `next_unix_ms` is the moment `at`
+/// means in `zone`, with the same rule the schedule uses (ADR 0047).
+fn reminder(r: &reminders::Reminder, zone: &TimeZone) -> ReminderMessage {
+    let next = zone
+        .to_ambiguous_zoned(r.at)
+        .compatible()
+        .map_or(0, |zoned| {
+            u64::try_from(zoned.timestamp().as_millisecond()).unwrap_or(0)
+        });
+    ReminderMessage {
+        id: r.id.clone(),
+        list: r.list.clone(),
+        at: r.at.strftime("%Y-%m-%dT%H:%M").to_string(),
+        repeat: r.repeat.as_str(),
+        text: r.text.clone().unwrap_or_default(),
+        alarm: r.is_alarm(),
+        missed_unix_ms: r.missed_unix_ms.unwrap_or(0),
+        next_unix_ms: next,
+        source: EnumValue::Known(match r.source {
+            Source::Voice => ReminderSource::REMINDER_SOURCE_VOICE,
+            Source::Dashboard => ReminderSource::REMINDER_SOURCE_DASHBOARD,
+        }),
+        revision: r.revision,
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]
@@ -1033,6 +1200,7 @@ mod tests {
     use super::*;
     use crate::api::{DeviceApi, Info};
     use crate::leds::LedState;
+    use crate::people::notes::EVERYONE;
     use crate::settings::Settings;
     use crate::standalone::service::Paths;
     use crate::voice::{Brain, Defaults, LocalOptions, NoopSpawner, Options, Shared, Snapshot};
@@ -1129,8 +1297,19 @@ mod tests {
             };
             let device = Arc::new(DeviceApi::new(info, status_rx, inputs.clone()));
             let (satellites, seen) = watch::channel(Seen::default());
+            let people = People::open(
+                &crate::people::Paths::beside(&dir.path().join("settings.toml")),
+                std::path::PathBuf::new(),
+            );
+            let reminders = Arc::new(Reminders::open(
+                &dir.path().join("reminders.toml"),
+                &dir.path().join("reminders"),
+                people,
+            ));
             let router = crate::api::router(device).add_service(Arc::new(
-                AssistantApi::new(service.clone(), inputs).with_satellites(seen, OWN_MAC.into()),
+                AssistantApi::new(service.clone(), inputs)
+                    .with_satellites(seen, OWN_MAC.into())
+                    .with_reminders(reminders),
             ));
             let server = Server::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", server.local_addr().unwrap());
@@ -1921,5 +2100,145 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(both.code, ErrorCode::InvalidArgument);
+    }
+
+    #[test]
+    fn a_reminder_shows_its_local_time_and_the_moment_it_comes_due() {
+        let zone = TimeZone::get("Europe/Berlin").unwrap();
+        let r = reminders::Reminder {
+            id: "r1".into(),
+            list: EVERYONE.into(),
+            at: DateTime::constant(2026, 12, 5, 18, 0, 0, 0),
+            repeat: Repeat::Daily,
+            text: Some("call the plumber".into()),
+            audio: None,
+            source: Source::Dashboard,
+            saved_unix_ms: 0,
+            revision: 2,
+            missed_unix_ms: None,
+        };
+        let shown = reminder(&r, &zone);
+        assert_eq!(shown.at, "2026-12-05T18:00");
+        assert_eq!(shown.repeat, "daily");
+        assert_eq!(shown.text, "call the plumber");
+        assert!(!shown.alarm);
+        assert_eq!(shown.missed_unix_ms, 0);
+        assert_eq!(
+            shown.source,
+            EnumValue::Known(ReminderSource::REMINDER_SOURCE_DASHBOARD)
+        );
+        // Berlin is one hour ahead of UTC in December.
+        let due = "2026-12-05T18:00[Europe/Berlin]"
+            .parse::<jiff::Zoned>()
+            .unwrap();
+        assert_eq!(shown.next_unix_ms, due.timestamp().as_millisecond() as u64);
+    }
+
+    /// The dashboard's reminder RPCs (ADR 0047): the time zone comes first,
+    /// words need the voice to record them, an edit names its revision, and a
+    /// removed reminder is gone.
+    #[tokio::test]
+    async fn reminders_are_set_changed_and_removed_over_the_api() {
+        let d = Device::start().await;
+        let tomorrow = jiff::Timestamp::now()
+            .to_zoned(TimeZone::UTC)
+            .date()
+            .tomorrow()
+            .unwrap();
+        let alarm = |id: &str, revision: u64| SetReminderRequest {
+            id: id.into(),
+            revision,
+            list: EVERYONE.into(),
+            at: format!("{tomorrow}T07:00"),
+            repeat: "weekdays".into(),
+            ..Default::default()
+        };
+        let code = |e: ConnectError| (e.code, e.message.unwrap_or_default());
+
+        let empty = d
+            .assistant
+            .get_reminders(GetRemindersRequest::default())
+            .await
+            .unwrap()
+            .into_view()
+            .to_owned_message();
+        assert!(empty.reminders.is_empty() && !empty.time_zone_set);
+        assert_eq!((empty.max_reminders, empty.max_characters), (30, 200));
+
+        let no_zone = d.assistant.set_reminder(alarm("", 0)).await.unwrap_err();
+        assert_eq!(
+            code(no_zone),
+            (
+                ErrorCode::FailedPrecondition,
+                "Set the satellite's time zone under System first.".into()
+            )
+        );
+
+        d.device
+            .update_settings(UpdateSettingsRequest {
+                time_zone: Some("UTC".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        for _ in 0..50 {
+            if d.service.time_zone().is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+
+        let set = d
+            .assistant
+            .set_reminder(alarm("", 0))
+            .await
+            .unwrap()
+            .into_view()
+            .to_owned_message()
+            .reminder
+            .into_option()
+            .unwrap();
+        assert_eq!(set.id, "r1");
+        assert!(set.alarm && set.text.is_empty());
+        assert_eq!(set.repeat, "weekdays");
+
+        // Words need the voice service, which isn't set up here: nothing is kept.
+        let words = SetReminderRequest {
+            text: "call the plumber".into(),
+            ..alarm("", 0)
+        };
+        let not_recorded = d.assistant.set_reminder(words).await.unwrap_err();
+        assert_eq!(
+            code(not_recorded),
+            (
+                ErrorCode::FailedPrecondition,
+                "The voice service couldn't record the words. Try again.".into()
+            )
+        );
+
+        let stale = d
+            .assistant
+            .set_reminder(alarm("r1", set.revision + 1))
+            .await
+            .unwrap_err();
+        assert_eq!(stale.code, ErrorCode::Aborted);
+
+        let listed = d
+            .assistant
+            .get_reminders(GetRemindersRequest::default())
+            .await
+            .unwrap()
+            .into_view()
+            .to_owned_message();
+        assert!(listed.time_zone_set);
+        assert_eq!(listed.reminders.len(), 1);
+
+        let delete = || DeleteReminderRequest {
+            id: "r1".into(),
+            ..Default::default()
+        };
+        d.assistant.delete_reminder(delete()).await.unwrap();
+        let gone = d.assistant.delete_reminder(delete()).await.unwrap_err();
+        assert_eq!(gone.code, ErrorCode::NotFound);
     }
 }

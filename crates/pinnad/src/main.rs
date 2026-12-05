@@ -1301,6 +1301,7 @@ async fn main() -> Result<()> {
             .with_auth(auth.clone())
             .with_recorder(recorder.clone())
             .with_timeline(timeline)
+            .with_reminders(reminders.clone())
             .with_group(group.clone())
             .with_ring(shown_rx)
             .with_satellites(satellites_rx.clone())
@@ -1361,7 +1362,8 @@ async fn main() -> Result<()> {
             .with_group(group.clone())
             .with_people(people.clone())
             .with_baby_monitor(shared.baby_monitor.clone())
-            .with_listener(listener.clone()),
+            .with_listener(listener.clone())
+            .with_reminders(reminders.clone()),
     );
     let people_api = Arc::new(
         people_api::PeopleApi::new(people.clone())

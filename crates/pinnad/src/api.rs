@@ -75,6 +75,7 @@ use crate::auth::{Auth, ConfirmProgress, Purpose, TokenKind, layer::Session};
 use crate::boot;
 use crate::group::Group;
 use crate::leds::LightEffect;
+use crate::reminders::Reminders;
 #[cfg(test)]
 use crate::updates::UpdaterPaths;
 use crate::updates::auto::{InstallMode, Window, format_time, parse_time};
@@ -131,6 +132,9 @@ pub struct DeviceApi {
     recorder: Option<Arc<crate::recording::Recorder>>,
     /// The debugging timeline (ADR 0036).
     timeline: Option<Arc<crate::timeline::Timeline>>,
+    /// The reminders and alarms, for the missed count and the next one in
+    /// Status (ADR 0047).
+    reminders: Option<Arc<Reminders>>,
 }
 
 /// WatchRing sends at most one frame per this interval.
@@ -164,7 +168,14 @@ impl DeviceApi {
             group: None,
             recorder: None,
             timeline: None,
+            reminders: None,
         }
+    }
+
+    /// Show the missed reminders and the next one in Status (ADR 0047).
+    pub fn with_reminders(mut self, reminders: Arc<Reminders>) -> Self {
+        self.reminders = Some(reminders);
+        self
     }
 
     /// Answer `RecordAudio` and `StopRecording` with `recorder`.
@@ -256,7 +267,7 @@ impl DeviceApi {
     }
 
     fn render(&self, s: &Snapshot) -> Status {
-        render(&self.info, self.started, s)
+        render(&self.info, self.started, s, self.reminders.as_deref())
     }
 
     /// The latest state, as it changes.
@@ -290,8 +301,13 @@ pub(crate) fn api_mode(mode: crate::settings::Mode) -> pinna_api::Mode {
     }
 }
 
-fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
+fn render(info: &Info, started: Instant, s: &Snapshot, reminders: Option<&Reminders>) -> Status {
     let now = Instant::now();
+    // Reminders ring only in standalone mode (ADR 0047): in Home Assistant
+    // mode the Overview shows neither the missed nor the next one.
+    let reminders = reminders.filter(|_| s.mode == crate::settings::Mode::Standalone);
+    let (zone, _) = crate::clock::resolve(s.settings.time_zone.as_deref());
+    let next = reminders.and_then(|r| r.next_due(jiff::Timestamp::now(), &zone));
     Status {
         version: info.version.clone(),
         name: s.name.clone(),
@@ -424,6 +440,15 @@ fn render(info: &Info, started: Instant, s: &Snapshot) -> Status {
         assistant: MessageField::some(assistant(&s.assist)),
         held_messages: s.held_messages,
         answered_by: s.answered_by.clone(),
+        missed_reminders: reminders.map_or(0, |r| r.missed_count() as u32),
+        next_reminder: next.map_or_else(MessageField::none, |(at, r)| {
+            MessageField::some(pinna_api::NextReminder {
+                id: r.id.clone(),
+                at_unix_ms: u64::try_from(at.as_millisecond()).unwrap_or(0),
+                alarm: r.is_alarm(),
+                ..Default::default()
+            })
+        }),
         debugging: s.debugging.map_or_else(MessageField::none, |d| {
             let left =
                 |until: Instant| until.saturating_duration_since(now).as_secs_f32().ceil() as u32;
@@ -908,14 +933,21 @@ impl DeviceService for DeviceApi {
     ) -> ServiceResult<ServiceStream<WatchStatusResponse>> {
         let info = self.info.clone();
         let started = self.started;
+        let reminders = self.reminders.clone();
         let mut rx = self.status.clone();
         // The current state first, then one message per change until the brain is gone.
         rx.mark_changed();
         let stream = futures::stream::unfold(rx, move |mut rx| {
             let info = info.clone();
+            let reminders = reminders.clone();
             async move {
                 rx.changed().await.ok()?;
-                let status = render(&info, started, &rx.borrow_and_update());
+                let status = render(
+                    &info,
+                    started,
+                    &rx.borrow_and_update(),
+                    reminders.as_deref(),
+                );
                 let msg = WatchStatusResponse {
                     status: MessageField::some(status),
                     ..Default::default()
@@ -3654,12 +3686,71 @@ mod tests {
             key_from_image: false,
         };
         let mut snap = Snapshot::default();
-        assert!(!render(&info, Instant::now(), &snap).alarm_ringing);
+        assert!(!render(&info, Instant::now(), &snap, None).alarm_ringing);
         snap.alarm_ringing = true;
-        assert!(render(&info, Instant::now(), &snap).alarm_ringing);
-        assert!(!render(&info, Instant::now(), &snap).led_test);
+        assert!(render(&info, Instant::now(), &snap, None).alarm_ringing);
+        assert!(!render(&info, Instant::now(), &snap, None).led_test);
         snap.led_test = true;
-        assert!(render(&info, Instant::now(), &snap).led_test);
+        assert!(render(&info, Instant::now(), &snap, None).led_test);
+    }
+
+    /// The Overview shows the next reminder only in standalone mode, where
+    /// reminders ring (ADR 0047).
+    #[test]
+    fn render_shows_the_next_reminder_in_standalone_mode_only() {
+        use crate::people::notes::{EVERYONE, Source};
+        use crate::reminders::{NewReminder, Repeat};
+        let dir = tempfile::tempdir().unwrap();
+        let people = crate::people::People::open(
+            &crate::people::Paths::beside(&dir.path().join("settings.toml")),
+            std::path::PathBuf::new(),
+        );
+        let store = Reminders::open(
+            &dir.path().join("reminders.toml"),
+            &dir.path().join("reminders"),
+            people,
+        );
+        let tomorrow = jiff::Timestamp::now()
+            .to_zoned(jiff::tz::TimeZone::UTC)
+            .date()
+            .tomorrow()
+            .unwrap();
+        let alarm = store
+            .add(
+                NewReminder {
+                    list: EVERYONE.into(),
+                    at: tomorrow.at(7, 0, 0, 0),
+                    repeat: Repeat::Once,
+                    text: None,
+                    audio: None,
+                    source: Source::Dashboard,
+                },
+                &jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC),
+            )
+            .unwrap();
+        let info = Info {
+            version: "0.1.0".into(),
+            mac: String::new(),
+            time_zones: Arc::new(vec!["UTC".into()]),
+            audio_backend: "none".into(),
+            led_backend: "none".into(),
+            model: "echo-dot-2".into(),
+            virtual_device: false,
+            last_boot: boot::LastBoot::cold(),
+            key_from_image: false,
+        };
+        let mut snap = Snapshot {
+            mode: crate::settings::Mode::Standalone,
+            ..Snapshot::default()
+        };
+        let next = render(&info, Instant::now(), &snap, Some(&store)).next_reminder;
+        let next = next.as_option().expect("the next reminder");
+        assert_eq!(next.id, alarm.id);
+        assert!(next.alarm);
+        snap.mode = crate::settings::Mode::HomeAssistant;
+        let status = render(&info, Instant::now(), &snap, Some(&store));
+        assert!(status.next_reminder.as_option().is_none());
+        assert_eq!(status.missed_reminders, 0);
     }
 
     #[tokio::test]

@@ -1102,8 +1102,13 @@ impl Service {
         Ok(after)
     }
 
-    fn standalone(&self) -> bool {
+    pub fn standalone(&self) -> bool {
         self.status.borrow().mode == Mode::Standalone
+    }
+
+    /// The satellite's time zone setting, when the owner set one (ADR 0047).
+    pub fn time_zone(&self) -> Option<String> {
+        self.status.borrow().settings.time_zone.clone()
     }
 
     /// The save-time check for one slot, or the sentence why it failed.

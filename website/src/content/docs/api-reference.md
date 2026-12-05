@@ -1363,6 +1363,66 @@ The request is empty.
 
 The response is empty.
 
+### GetReminders
+
+Returns the reminders and alarms the satellite keeps, in the order they
+come due, with the limits, the satellite's time zone, and whether the
+satellite is in standalone mode, the only mode where they ring.
+
+The request is empty.
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `reminders` | repeated [`Reminder`](#reminder) | Every reminder and alarm, in the order they come due. Missed ones are included. |
+| `time_zone_set` | `bool` | The owner set the satellite's time zone under System. Reminders need it. |
+| `standalone` | `bool` | The satellite is in standalone mode. Reminders ring only then; in Home Assistant mode they are kept and wait. |
+| `max_reminders` | `uint32` | The most reminders and alarms the satellite keeps, 30, missed ones included. |
+| `max_characters` | `uint32` | The most characters in a reminder's words, 200. |
+
+### SetReminder
+
+Adds a reminder or an alarm when `id` is empty, and changes one otherwise.
+Words are recorded with the text-to-speech slot before the reminder is
+saved, so it can speak them later without the voice service. Refused with
+`failed_precondition` while the satellite's time zone isn't set or the
+words can't be recorded. Refused with `invalid_argument` for a time that
+is wrong or has passed, a repeat that is wrong, words over 200 characters,
+or a 31st reminder. Refused with `not_found` for an unknown list or `id`,
+and `aborted` when the reminder changed since `revision`.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The reminder to change. Empty adds one. |
+| `revision` | `uint64` | The revision the edit was made on. Ignored when adding. |
+| `list` | `string` | `everyone`, or the id of a person on the list. |
+| `at` | `string` | The local time of the first time, in the satellite's time zone, such as `2026-12-05T18:00`. At most 366 days ahead. |
+| `repeat` | `string` | `once`, `daily`, `weekdays`, `weekends`, or day names such as `mon,wed,fri`. Empty is `once`. |
+| `text` | `string` | The words to speak, 1 to 200 characters. Empty makes an alarm. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `reminder` | [`Reminder`](#reminder) | The reminder as saved. |
+
+### DeleteReminder
+
+Removes a reminder or an alarm. A reminder that is ringing stops, and
+a missed one is no longer spoken. Refused with `not_found` for an `id`
+the satellite doesn't keep.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The reminder to remove. |
+
+The response is empty.
+
 ## PeopleService
 
 The people the satellite recognizes by voice: their names, the
@@ -2306,6 +2366,16 @@ Music on the media lane, from Home Assistant, AirPlay, Bluetooth, Sendspin or
 | `source` | `string` | While a stream plays, the source that its header names: `airplay`, `bluetooth` or `sendspin`. `sendspin` also shows while its group waits paused after a pause from the satellite, when `state` is `MEDIA_STATE_PAUSED` and the track is the one it last played. It is empty otherwise. |
 | `error_url` | `string` | With `error`, the URL that failed. `url` is what still plays, if anything. |
 
+### NextReminder
+
+The reminder or alarm that comes due next.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The reminder's id, such as `r1`. |
+| `at_unix_ms` | `uint64` | When it comes due, in milliseconds since the Unix epoch. |
+| `alarm` | `bool` | It is an alarm, which rings without words. |
+
 ### Note
 
 Something the brain was asked to remember. The brain gets the notes of the
@@ -2615,6 +2685,25 @@ A release that a check found.
 | `action` | [`ReleaseAction`](#releaseaction) | What `InstallUpdate` does with the release. |
 | `note` | `string` | For people: why the release can't be installed (`RELEASE_ACTION_BLOCKED`, `RELEASE_ACTION_FAILED`) or which models it is for (`RELEASE_ACTION_OTHER_MODEL`). It is empty otherwise. |
 
+### Reminder
+
+A reminder or an alarm. With words, the satellite speaks them when it comes
+due; an alarm rings without words. Reminders ring for the room, whoever's
+they are.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Assigned by the satellite, such as `r1`. Never reused. |
+| `list` | `string` | `everyone` for the reminders for everyone, or the id of the person whose reminder it is. |
+| `at` | `string` | The local time of the next time it comes due, in the satellite's time zone, to the minute, such as `2026-12-05T18:00`. |
+| `repeat` | `string` | How often it repeats: `once`, `daily`, `weekdays`, `weekends`, or the days in week order, such as `mon,wed,fri`. |
+| `text` | `string` | The words the satellite speaks, 1 to 200 characters. Empty for an alarm. |
+| `alarm` | `bool` | It is an alarm: it rings without words. |
+| `missed_unix_ms` | `uint64` | When it came due and nobody stopped it, in milliseconds since the Unix epoch. 0 when it isn't missed. |
+| `next_unix_ms` | `uint64` | The time `at` means, in milliseconds since the Unix epoch, in the satellite's time zone. 0 when it can't be worked out. |
+| `source` | [`ReminderSource`](#remindersource) | How it was set or last changed. |
+| `revision` | `uint64` | Goes up with every change. An edit names the revision it was made on. |
+
 ### RingLight
 
 The ring as a light. The ring shows it while the satellite is Idle, below a
@@ -2855,6 +2944,8 @@ The state of the satellite.
 | `debugging` | [`Debugging`](#debugging) | Debugging. It is unset while debugging is off. |
 | `answered_by` | `string` | The satellite that answered the wake word instead of this one, by its friendly name, once this satellite stood down. Empty until then, and again at the next wake word. |
 | `baby_monitor` | [`BabyMonitor`](#babymonitor) | The baby monitor: this satellite's, and the room this satellite plays. The phase doesn't change for either. |
+| `missed_reminders` | `uint32` | The missed reminders with words, which wait for someone to talk to the satellite or press Action. Missed alarms are not counted. 0 when none, and in Home Assistant mode, where reminders don't ring. |
+| `next_reminder` | [`NextReminder`](#nextreminder) | The reminder or alarm that comes due next in the satellite's time zone. Unset when none is set, and in Home Assistant mode. |
 
 ### TimelineBatch
 
@@ -3464,6 +3555,16 @@ What `InstallUpdate` does with a release.
 | `RELEASE_ACTION_BLOCKED` | `InstallUpdate` would refuse the release: a newer boot image is needed, a `just push` overlay is active, or the running version is still on trial. `Release.note` says which. |
 | `RELEASE_ACTION_OTHER_MODEL` | The release is for another model. The satellite doesn't offer it, and Home Assistant doesn't show it. `Release.note` names the models it is for. |
 
+### ReminderSource
+
+Where a reminder came from.
+
+| Value | Description |
+| --- | --- |
+| `REMINDER_SOURCE_UNSPECIFIED` | Not set. |
+| `REMINDER_SOURCE_VOICE` | Someone asked the satellite to set it. |
+| `REMINDER_SOURCE_DASHBOARD` | Someone added or changed it on the dashboard. |
+
 ### SatelliteGroupCandidate.State
 
 Whether and why a satellite can be added.
@@ -3571,7 +3672,7 @@ What one of the satellite's own tools is about.
 | `TOOL_TOPIC_UNSPECIFIED` | No topic. The satellite always sends one of the others. |
 | `TOOL_TOPIC_DEVICE` | The volume, the ring and the microphone. |
 | `TOOL_TOPIC_MEDIA` | Music, radio and the owner's stations. |
-| `TOOL_TOPIC_TIMERS` | Timers. |
+| `TOOL_TOPIC_TIMERS` | Timers and reminders. |
 | `TOOL_TOPIC_INFORMATION` | The time, the weather and the satellite's status. |
 | `TOOL_TOPIC_SPEECH` | Speaking, messages to other satellites, and stopping a request. |
 | `TOOL_TOPIC_SYSTEM` | The assistant mode and updates. |

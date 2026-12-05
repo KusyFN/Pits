@@ -626,6 +626,23 @@ message Status {
   // The baby monitor (ADR 0046): this satellite's, and the room this
   // satellite plays. The phase doesn't change for either.
   BabyMonitor baby_monitor = 36;
+  // The missed reminders with words, which wait for someone to talk to the
+  // satellite or press Action. Missed alarms are not counted. 0 when none, and
+  // in Home Assistant mode, where reminders don't ring.
+  uint32 missed_reminders = 37;
+  // The reminder or alarm that comes due next in the satellite's time zone.
+  // Unset when none is set, and in Home Assistant mode.
+  NextReminder next_reminder = 38;
+}
+
+// The reminder or alarm that comes due next.
+message NextReminder {
+  // The reminder's id, such as `r1`.
+  string id = 1;
+  // When it comes due, in milliseconds since the Unix epoch.
+  uint64 at_unix_ms = 2;
+  // It is an alarm, which rings without words.
+  bool alarm = 3;
 }
 
 // Debugging as it runs: the seconds left of each part.

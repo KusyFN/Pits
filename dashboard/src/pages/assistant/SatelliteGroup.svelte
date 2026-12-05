@@ -291,6 +291,15 @@
         toggle={(on) => device.updateSettings({ groupMessages: on })}
       />
       <SwitchRow
+        id="group-calls"
+        label="Calls"
+        checked={s.settings?.calls ?? true}
+        disabled={!live}
+        busy={device.busy}
+        hint="Other members can call this satellite. Someone here answers with the Action button or the wake word."
+        toggle={(on) => device.updateSettings({ calls: on })}
+      />
+      <SwitchRow
         id="group-control"
         label="Control from the group"
         checked={view.control}

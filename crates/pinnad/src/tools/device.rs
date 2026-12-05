@@ -322,10 +322,11 @@ fn own_refusal(why: Refusal) -> &'static str {
         Refusal::Busy => "This satellite is busy.",
         Refusal::Muted => "This satellite is muted.",
         Refusal::CallsOff => "This satellite has Calls turned off.",
-        Refusal::Mode => {
-            "This satellite can't call: it is in Home Assistant mode, or its satellite group is off."
+        Refusal::Mode => "This satellite is in Home Assistant mode, so it can't call.",
+        Refusal::Unavailable => {
+            "This satellite can't call: its satellite group is off, or nobody is there to call."
         }
-        Refusal::Password | Refusal::Unavailable => "This satellite can't call right now.",
+        Refusal::Password => "This satellite can't call right now.",
     }
 }
 

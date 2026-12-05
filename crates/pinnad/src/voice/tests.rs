@@ -2775,3 +2775,77 @@ async fn a_dial_outside_standalone_mode_or_muted_is_refused() {
         .await;
     assert_eq!(answer.await.unwrap().unwrap_err(), Refusal::Muted);
 }
+
+#[tokio::test]
+async fn a_dial_beside_the_baby_monitor_or_with_the_group_off_is_refused() {
+    let mut d = Device::new();
+    d.brain.settings.mode = Mode::Standalone;
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    assert_eq!(answer.await.unwrap().unwrap_err(), Refusal::Unavailable);
+
+    let _live = in_a_group(&mut d);
+    d.brain.shared.baby_monitor.turn_on();
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    assert_eq!(answer.await.unwrap().unwrap_err(), Refusal::Busy);
+    assert!(d.brain.dialing.is_none());
+}
+
+#[tokio::test]
+async fn the_caller_counts_a_member_s_refusal_by_its_reason() {
+    let mut d = Device::new();
+    let _live = in_a_group(&mut d);
+    let (reply, answer) = oneshot::channel();
+    d.brain
+        .handle(Input::Call(CallEvent::Dial {
+            to: vec![kitchen()],
+            everyone: false,
+            reply,
+        }))
+        .await;
+    let id = d.brain.dialing.as_ref().unwrap().id;
+    d.brain
+        .handle(Input::Call(CallEvent::RingResult {
+            mac: kitchen().mac,
+            id,
+            result: Err(Refusal::Password),
+        }))
+        .await;
+    answer.await.unwrap().unwrap();
+    let text = d.brain.shared.counters.calls_text();
+    assert!(
+        text.contains("pinna_calls_refused_total{reason=\"password\"} 1"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn leaving_standalone_mode_ends_a_call_as_calls_off() {
+    let mut d = Device::new();
+    let live = in_a_group(&mut d);
+    ring_from(&mut d, false).await.unwrap();
+    action(&mut d, ButtonEvent::Press).await;
+    connected(&mut d).await;
+    d.brain.settings.mode = Mode::HomeAssistant;
+    d.brain.call_checks(Instant::now());
+    assert!(d.brain.snapshot().call.is_none());
+    let text = d.brain.shared.counters.calls_text();
+    assert!(
+        text.contains("pinna_calls_ended_total{reason=\"calls_off\"} 1"),
+        "{text}"
+    );
+    drop(live);
+}

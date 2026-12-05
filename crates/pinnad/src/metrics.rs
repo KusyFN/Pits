@@ -181,14 +181,16 @@ pub struct CallCounters {
 }
 
 impl CallCounters {
-    /// A call's outcome: `answered` when it connected, `unanswered`, `declined`
-    /// or `failed` (its audio stopped).
+    /// A call's outcome: `answered` when it connected, `unanswered`,
+    /// `declined`, `refused` (every member rung refused) or `failed` (its
+    /// audio stopped).
     pub fn outcome(&self, outcome: &'static str) {
         self.outcomes.get_or_create(&CallOutcome { outcome }).inc();
     }
 
-    /// A ring this satellite refused, by why: `muted`, `busy`, `calls_off`,
-    /// `mode` or `password`.
+    /// A ring a member refused when this satellite called it, by why:
+    /// `calls_off`, `muted`, `busy`, `mode`, `password` or `unavailable` (it
+    /// couldn't be reached).
     pub fn refused(&self, reason: &'static str) {
         self.refused.get_or_create(&CallEnd { reason }).inc();
     }
@@ -201,6 +203,7 @@ impl CallCounters {
         match reason {
             "unanswered" => self.outcome("unanswered"),
             "declined" => self.outcome("declined"),
+            "refused" => self.outcome("refused"),
             "no_audio" => self.outcome("failed"),
             _ => {}
         }
@@ -615,12 +618,13 @@ pub fn registry(
     );
     r.register(
         "pinna_calls",
-        "Calls between satellites by outcome: answered, unanswered, declined or failed",
+        "Calls between satellites by outcome: answered, unanswered, declined, refused or failed",
         counters.calls.outcomes.clone(),
     );
     r.register(
         "pinna_calls_refused",
-        "Rings this satellite refused, by reason: muted, busy, calls_off, mode or password",
+        "Rings to another member that it refused, by reason: calls_off, muted, busy, mode, \
+         password or unavailable",
         counters.calls.refused.clone(),
     );
     r.register(
@@ -675,6 +679,15 @@ pub fn registry(
 
 #[cfg(test)]
 impl Counters {
+    /// The call families as `/metrics` renders them, for tests of the Brain.
+    pub fn calls_text(&self) -> String {
+        let mut r = Registry::default();
+        r.register("pinna_calls", "", self.calls.outcomes.clone());
+        r.register("pinna_calls_refused", "", self.calls.refused.clone());
+        r.register("pinna_calls_ended", "", self.calls.ended.clone());
+        render(&r)
+    }
+
     /// The `pinna_tool_calls` family as `/metrics` renders it, for tests of
     /// the callers.
     pub fn tool_calls_text(&self) -> String {

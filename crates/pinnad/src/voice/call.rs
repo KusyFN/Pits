@@ -56,7 +56,13 @@ impl Brain {
         self.phase != Phase::Idle
             || self.local.run.is_some()
             || self.pending.is_some()
-            || self.ringing.is_some()
+            || self.call_busy_beside_request()
+    }
+
+    /// The busy list without the request: what keeps `start_call`, which runs
+    /// inside a request, from calling (ADR 0037).
+    fn call_busy_beside_request(&self) -> bool {
+        self.ringing.is_some()
             || self.calibration.is_some()
             || self.recording.is_some()
             || self.presence.is_some()
@@ -74,12 +80,19 @@ impl Brain {
                 everyone,
                 reply,
             } => {
-                if !self.call_group_on() {
-                    let _ = reply.send(Err(Refusal::Mode));
-                    return;
-                }
-                if self.muted() {
-                    let _ = reply.send(Err(Refusal::Muted));
+                let refused = if self.mode() != Mode::Standalone {
+                    Some(Refusal::Mode)
+                } else if !self.local.group_on() {
+                    Some(Refusal::Unavailable)
+                } else if self.muted() {
+                    Some(Refusal::Muted)
+                } else if self.call_busy_beside_request() {
+                    Some(Refusal::Busy)
+                } else {
+                    None
+                };
+                if let Some(why) = refused {
+                    let _ = reply.send(Err(why));
                     return;
                 }
                 let Some(id) = new_call_id() else {
@@ -163,7 +176,6 @@ impl Brain {
             None
         };
         if let Some(why) = refused {
-            self.shared.counters.calls.refused(refusal_name(why));
             return Err(why);
         }
         let effects = self.call.incoming(now, from, id, everyone)?;
@@ -177,6 +189,11 @@ impl Brain {
         let Some(dialing) = self.dialing.as_mut().filter(|d| d.id == id) else {
             return;
         };
+        // Counted here, where every member's refusal arrives, also those its
+        // PeerService gave before its Brain was asked.
+        if let Err(why) = result {
+            self.shared.counters.calls.refused(refusal_name(why));
+        }
         if let Some(member) = dialing.to.iter().find(|m| m.mac == mac).cloned()
             && !dialing.rung.iter().any(|(m, _)| m.mac == mac)
         {
@@ -239,6 +256,8 @@ impl Brain {
                 Effect::Say(phrase) => self.say_call(phrase),
                 Effect::StartMedia { peer, id } => {
                     self.shared.counters.calls.outcome("answered");
+                    // Drops counted for an earlier call's stream don't count here.
+                    let _ = self.shared.calls.take_dropped();
                     self.shared.calls.serve(Some(Serving {
                         id,
                         mac: peer.mac.clone(),
@@ -295,7 +314,10 @@ impl Brain {
         let secs = self
             .call_since
             .map_or(0, |since| Instant::now().duration_since(since).as_secs());
-        tracing::info!("call ended: {reason:?}, after {secs} s");
+        let (sent, received) = self.shared.calls.take_dropped();
+        tracing::info!(
+            "call ended: {reason:?}, after {secs} s; chunks dropped: {sent} sending, {received} receiving"
+        );
         crate::timeline::event(EventKind::Call, &format!("ended: {reason:?}"));
         self.shared.counters.calls.ended(end_name(reason), secs);
     }
@@ -466,8 +488,10 @@ impl Brain {
                 .view()
                 .and_then(|v| v.peer)
                 .is_some_and(|peer| !self.call_member(&peer.mac));
+        // The wire's reason for a satellite whose settings refuse calls now
+        // (ADR 0037).
         if left {
-            let effects = self.call.hang_up(now, EndReason::HungUp);
+            let effects = self.call.hang_up(now, EndReason::CallsOff);
             self.run_call(effects);
         }
     }

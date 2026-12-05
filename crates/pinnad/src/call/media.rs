@@ -146,7 +146,7 @@ async fn pull(
                         }
                     }
                     // The member skipped ahead: the audio after it is the newest.
-                    Some(AudioEvent::Gap(_)) => {}
+                    Some(AudioEvent::Gap(chunks)) => calls.dropped_receiving(u64::from(chunks)),
                     Some(AudioEvent::Ended(_)) => return,
                     None => {}
                 },

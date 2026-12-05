@@ -1454,6 +1454,7 @@ impl CallPlay {
                     Some(CallItem::Gap(n)) => {
                         gaps += 1;
                         dropped += u64::from(n);
+                        calls.dropped_sending(u64::from(n));
                         self.send(&tx, &mut seq, CallAudioEvent::Gap(n)).await
                     }
                     // Another subscriber took the tap: silence until the Brain

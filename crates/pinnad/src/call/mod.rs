@@ -20,7 +20,7 @@ pub mod media;
 pub mod phrases;
 pub mod tap;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use tokio::sync::{oneshot, watch};
@@ -57,8 +57,8 @@ pub enum Event {
         id: CallId,
         reply: oneshot::Sender<bool>,
     },
-    /// The member `mac` ended call `id` (`PeerService.HangUp`, or its
-    /// `CallAudio` stream's `ended`).
+    /// The member `mac` ended call `id` (`PeerService.HangUp`). The stream's
+    /// `ended` only stops the audio: this carries why.
     HangUp {
         mac: String,
         id: CallId,
@@ -110,6 +110,10 @@ pub struct Calls {
     /// The Brain's machine runs a call, so an update waits and a baby monitor
     /// can't start (ADR 0037).
     busy: AtomicBool,
+    /// Chunks the call dropped, sending and receiving, for the line at its
+    /// end (ADR 0037).
+    dropped_sent: AtomicU64,
+    dropped_received: AtomicU64,
 }
 
 impl Calls {
@@ -121,7 +125,30 @@ impl Calls {
             serving: watch::Sender::new(None),
             group: OnceLock::new(),
             busy: AtomicBool::new(false),
+            dropped_sent: AtomicU64::new(0),
+            dropped_received: AtomicU64::new(0),
         }
+    }
+
+    /// `chunks` of this satellite's microphone were dropped before they were
+    /// sent: the member read too slowly.
+    pub fn dropped_sending(&self, chunks: u64) {
+        self.dropped_sent.fetch_add(chunks, Ordering::Relaxed);
+    }
+
+    /// The member reported `chunks` of its microphone dropped before it sent
+    /// them to this satellite.
+    pub fn dropped_receiving(&self, chunks: u64) {
+        self.dropped_received.fetch_add(chunks, Ordering::Relaxed);
+    }
+
+    /// The chunks dropped sending and receiving since the last call, which
+    /// start again from zero.
+    pub fn take_dropped(&self) -> (u64, u64) {
+        (
+            self.dropped_sent.swap(0, Ordering::Relaxed),
+            self.dropped_received.swap(0, Ordering::Relaxed),
+        )
     }
 
     /// Whether a call is ringing, calling or connected here. The Brain keeps
@@ -159,5 +186,20 @@ impl Calls {
 impl Default for Calls {
     fn default() -> Calls {
         Calls::new(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_s_dropped_chunks_are_taken_once() {
+        let calls = Calls::new(0.0);
+        calls.dropped_sending(3);
+        calls.dropped_receiving(2);
+        calls.dropped_receiving(1);
+        assert_eq!(calls.take_dropped(), (3, 3));
+        assert_eq!(calls.take_dropped(), (0, 0));
     }
 }

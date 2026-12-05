@@ -19,7 +19,7 @@ engine=${CONTAINER:-$(command -v podman || command -v docker || true)}
 [ -n "$engine" ] || { echo "needs podman or docker" >&2; exit 1; }
 esphome_port=${ESPHOME_PORT:-6053}
 
-ha_image=ghcr.io/home-assistant/home-assistant:2026.11.1
+ha_image=ghcr.io/home-assistant/home-assistant:2026.12.0
 whisper_image=docker.io/rhasspy/wyoming-whisper:3.8.1
 piper_image=docker.io/rhasspy/wyoming-piper:2.5.3
 names=(pinna-dev-ha pinna-dev-whisper pinna-dev-piper)

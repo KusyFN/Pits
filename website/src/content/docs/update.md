@@ -58,10 +58,11 @@ With **Stable** or **Beta**, the satellite asks `updates.getpinna.dev` for
 the newest release on its channel: once after it starts, as soon as its clock
 is set, then once a day at a time it picked at random, when you change the
 setting, when you select **Check now**, and when you ask the satellite in
-standalone mode. It fetches the release's manifest
-and its signature, nothing else, and checks the signature. Every check carries
-the Pinna version the satellite runs. Only the daily check also carries the
-satellite's hardware, by codename, unless you turned off
+standalone mode. With [automatic installs](#install-updates-automatically),
+the daily check runs in the hour before your install window instead. It
+fetches the release's manifest and its signature, nothing else, and checks the
+signature. Every check carries the Pinna version the satellite runs. Only the
+daily check also carries the satellite's hardware, by codename, unless you turned off
 [Include in the statistics](#include-in-the-statistics). No check carries an
 identifier. Nothing is downloaded or installed until you install it, or
 until your install window, if you chose
@@ -224,6 +225,10 @@ is **Manually** until you change it.
 Home Assistant has the same settings: the **Install updates** select, and the
 **Install window start** and **Install window end** times. See
 [Home Assistant entities](/docs/entities/#controls).
+
+The daily check then runs in the hour before the window, so the window
+installs a release that was published until then. A release published later
+waits for the next day's window.
 
 When a check has found a release, the satellite:
 

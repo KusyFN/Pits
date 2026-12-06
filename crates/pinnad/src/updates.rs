@@ -4,8 +4,10 @@
 //!
 //! A check runs `pinnactl update --check` on the channel's address once after
 //! start (once the clock is set), daily at a minute picked at random and
-//! kept, and on request. What it found is kept in memory; what Install does
-//! with it follows from the slots each time it is asked (`release_view`).
+//! kept, and on request. With automatic installs, the daily check runs in the
+//! hour before the install window instead. What it found is kept in memory;
+//! what Install does with it follows from the slots each time it is asked
+//! (`release_view`).
 //!
 //! With "Install updates" on automatically, the updater also starts the
 //! install of a release a check found, at a random minute in the owner's
@@ -318,6 +320,9 @@ pub struct Updater {
     auto: Arc<Mutex<Auto>>,
     /// The automatic installer plans again when this is notified.
     auto_wake: Arc<Notify>,
+    /// The daily check's time is worked out again when this is notified: it
+    /// follows the install policy and the source.
+    schedule_wake: Notify,
     /// "Include in the statistics" (ADR 0039): whether the daily check names
     /// the hardware.
     counting: AtomicBool,
@@ -362,6 +367,7 @@ impl Updater {
             changed: Arc::new(watch::channel(0).0),
             auto: Arc::default(),
             auto_wake: Arc::default(),
+            schedule_wake: Notify::new(),
             counting: AtomicBool::new(true),
         }
     }
@@ -684,6 +690,7 @@ impl Updater {
         }
         bump(&self.changed);
         self.auto_wake.notify_one();
+        self.schedule_wake.notify_one();
         if source.url().is_some() {
             let this = self.clone();
             tokio::spawn(async move {
@@ -788,8 +795,8 @@ impl Updater {
         while !self.paths.clock.synchronized() {
             tokio::time::sleep(Duration::from_secs(15)).await;
         }
-        let minute = daily_minute(&self.paths.check_minute);
-        let mut scheduled = false;
+        let kept = daily_minute(&self.paths.check_minute);
+        let mut logged = String::new();
         let mut daily = false;
         loop {
             if self.source().url().is_some()
@@ -797,23 +804,53 @@ impl Updater {
             {
                 tracing::info!("update check: {}", e.message.unwrap_or_default());
             }
-            if !scheduled {
-                tracing::info!(
-                    "update checks daily at {:02}:{:02} UTC",
-                    minute / 60,
-                    minute % 60
-                );
-                scheduled = true;
+            loop {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                let (next, when) = self.next_check(kept, now);
+                if when != logged {
+                    tracing::info!("update checks daily at {when}");
+                    logged = when;
+                }
+                lock_checks(&self.checks).next_ms = next * 1000;
+                bump(&self.changed);
+                tokio::select! {
+                    () = self.schedule_wake.notified() => {}
+                    () = tokio::time::sleep(Duration::from_secs(next.saturating_sub(now))) => break,
+                }
             }
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            let next = next_daily(minute, now);
-            lock_checks(&self.checks).next_ms = next * 1000;
-            bump(&self.changed);
-            tokio::time::sleep(Duration::from_secs(next.saturating_sub(now))).await;
             daily = true;
         }
+    }
+
+    /// When the daily check runs next, in Unix seconds after `now`, and the
+    /// time of day for the log. With automatic installs from a channel it
+    /// runs in the hour before the window, so the window installs what was
+    /// published until then; otherwise at the kept minute (ADR 0022).
+    fn next_check(&self, kept: u64, now: u64) -> (u64, String) {
+        let on_a_channel = self.source().channel().is_some();
+        let policy = lock_auto(&self.auto).policy.clone();
+        if policy.mode == InstallMode::Automatically && on_a_channel {
+            let (tz, label) = crate::clock::resolve(policy.zone.as_deref());
+            let local = i64::try_from(now)
+                .ok()
+                .and_then(|n| jiff::Timestamp::from_second(n).ok())
+                .map(|t| t.to_zoned(tz.clone()).datetime());
+            let kept = u16::try_from(kept).unwrap_or(0);
+            if let Some(at) = local
+                .and_then(|l| auto::check_before(policy.window, kept, l))
+                .and_then(|m| tz.to_ambiguous_timestamp(m).compatible().ok())
+                && let Ok(secs) = u64::try_from(at.as_second())
+            {
+                let when = at.to_zoned(tz).strftime("%H:%M").to_string();
+                return (secs, format!("{when} {label}, before the install window"));
+            }
+        }
+        (
+            next_daily(kept, now),
+            format!("{:02}:{:02} UTC", kept / 60, kept % 60),
+        )
     }
 
     /// Install the release the last check found, as GetUpdates showed it with
@@ -929,6 +966,7 @@ impl Updater {
             auto.scheduled = None;
         }
         self.auto_wake.notify_one();
+        self.schedule_wake.notify_one();
     }
 
     /// The facts about the release the last check found, for the verdict.
@@ -1184,7 +1222,8 @@ fn parse_check(v: &serde_json::Value) -> Result<CheckOutcome, String> {
 }
 
 /// The minute of the day (UTC) the daily check runs: picked at random once,
-/// which spreads the checks of all satellites, and kept.
+/// which spreads the checks of all satellites, and kept. With automatic
+/// installs only its minute of the hour counts (`next_check`).
 fn daily_minute(path: &std::path::Path) -> u64 {
     if let Some(m) = std::fs::read_to_string(path)
         .ok()
@@ -1838,6 +1877,38 @@ mod channel_tests {
         assert_eq!(next_daily(13 * 60, noon), noon + 3600);
         assert_eq!(next_daily(12 * 60, noon), noon + 86_400);
         assert_eq!(next_daily(0, noon), noon + 12 * 3600);
+    }
+
+    #[test]
+    fn with_automatic_installs_the_daily_check_comes_before_the_window() {
+        let updater = Updater::new(UpdaterPaths::default());
+        updater.init_source(Source::Channel(UpdateChannel::Stable));
+        let window = Window::new(3 * 60, 5 * 60).unwrap();
+        let policy = |mode| Policy {
+            mode,
+            window,
+            zone: None,
+        };
+        // 2026-11-17 12:00 UTC; the kept minute is 13:37 UTC.
+        let noon = 1_795_435_200;
+        let kept = 13 * 60 + 37;
+        updater.init_automatic(policy(InstallMode::Manually));
+        assert_eq!(
+            updater.next_check(kept, noon),
+            (noon + 3600 + 37 * 60, "13:37 UTC".into())
+        );
+        // 38 minutes before tomorrow's 03:00.
+        updater.init_automatic(policy(InstallMode::Automatically));
+        assert_eq!(
+            updater.next_check(kept, noon),
+            (
+                noon + 14 * 3600 + 22 * 60,
+                "02:22 UTC, before the install window".into()
+            )
+        );
+        // Releases from pinnad.toml's address never install by themselves.
+        updater.init_source(Source::Manifest("http://192.0.2.1/manifest.json".into()));
+        assert_eq!(updater.next_check(kept, noon).0, noon + 3600 + 37 * 60);
     }
 
     #[test]

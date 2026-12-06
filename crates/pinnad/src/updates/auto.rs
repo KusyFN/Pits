@@ -204,6 +204,18 @@ pub fn pick_minute(
     None
 }
 
+/// The next daily update check after `now` with automatic installs: in the
+/// hour before a window starts, so that the window installs what was
+/// published until shortly before it. `kept` is the satellite's random
+/// minute of the day; it picks the minute in that hour, which spreads the
+/// checks and keeps one satellite's at the same minute every day.
+pub fn check_before(window: Window, kept: u16, now: DateTime) -> Option<DateTime> {
+    let ahead = i64::from(kept % 60) + 1;
+    instances(window, now)
+        .filter_map(|(start, _)| plus_minutes(start, -ahead))
+        .find(|t| *t > now)
+}
+
 /// What decides whether a release installs by itself, as it is right now.
 #[derive(Debug, Clone, Copy)]
 pub struct Facts {
@@ -395,6 +407,27 @@ mod tests {
             pick_minute(w, late, None, &mut rand_at(u32::MAX)),
             Some(at(20, "04:59"))
         );
+    }
+
+    #[test]
+    fn the_check_comes_in_the_hour_before_the_window() {
+        let w = window("03:00", "05:00");
+        // Minute 37 of the hour is 38 minutes before the start; 59 is 60,
+        // the most, and 0 is 1.
+        assert_eq!(check_before(w, 37, at(19, "01:00")), Some(at(19, "02:22")));
+        assert_eq!(check_before(w, 179, at(19, "01:00")), Some(at(19, "02:00")));
+        assert_eq!(check_before(w, 0, at(19, "01:00")), Some(at(19, "02:59")));
+        // Once it has run, the next is tomorrow's.
+        let after = date(2026, 11, 19).at(2, 22, 5, 0);
+        assert_eq!(check_before(w, 37, after), Some(at(20, "02:22")));
+        assert_eq!(check_before(w, 37, at(19, "04:00")), Some(at(20, "02:22")));
+    }
+
+    #[test]
+    fn the_check_before_a_window_after_midnight_is_the_day_before() {
+        let w = window("00:10", "02:00");
+        assert_eq!(check_before(w, 59, at(19, "22:00")), Some(at(19, "23:10")));
+        assert_eq!(check_before(w, 59, at(19, "23:30")), Some(at(20, "23:10")));
     }
 
     #[test]

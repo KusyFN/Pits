@@ -8,7 +8,8 @@ scheme) and ADR 0016 (the installer downloads the release itself). Built:
 the channels, the release service, the scheduled check, installing a
 release, and automatic installs (2026-11-20), which no satellite has run
 yet. Amended by ADR 0039 (2026-11-28): the daily check names the hardware
-for the public statistics.
+for the public statistics. Amended 2026-12-06: with automatic installs, the
+daily check runs in the hour before the install window.
 
 ## Context
 
@@ -157,7 +158,10 @@ for the public statistics.
 ### Checking
 
 - On `stable` or `beta`, pinnad checks once a day at a time of day it picks at
-  random and keeps, which spreads the load. It also checks once after each
+  random and keeps, which spreads the load. With automatic installs (below),
+  the daily check runs in the hour before the install window instead, at a
+  minute the kept time picks: still once a day, and still the same minute
+  every day while the window stays. It also checks once after each
   start, once the clock is synchronized, and when the owner asks: "Check now"
   on the dashboard, Home Assistant's check (`UPDATE_COMMAND_CHECK`), or the
   satellite itself in standalone mode (ADR 0017).
@@ -248,6 +252,14 @@ installed a release this way yet.
   in the satellite's time zone, so a daylight saving change moves it with the
   clock. pinnad starts the install at that minute, as an install with its own
   origin, after it checks again that the release may install.
+- The daily check runs in the hour before the window, so that the window
+  installs what was published until shortly before it. A check at a random
+  time of day left a release waiting for the next check and then for the
+  next window: up to two days, when the check fell just after the window.
+  Now a release waits at most a day and the window's length. A check inside
+  the window would leave less of the window for the install's random minute.
+  A change of the mode, the window, the time zone or the channel moves the
+  next check at once.
   Switching to `manually` cancels an install that has not started; one that
   runs, or has finished and waits for the window, is left to the owner, who
   restarts. When the install has

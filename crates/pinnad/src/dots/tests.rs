@@ -17,8 +17,8 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 use tokio_tungstenite::tungstenite::http::StatusCode;
 
 use super::config::{Edit, TokenEdit};
-use super::task::{Deps, run};
-use super::{Command, Dots, ErrorKind, Link, Note, TestResult};
+use super::task::{Deps, Timing, run};
+use super::{Dots, ErrorKind, Link, Note, TestResult};
 use crate::voice::Input;
 
 const TOKEN: &str = "test-token-0123456789";
@@ -106,20 +106,37 @@ struct Satellite {
 }
 
 fn satellite() -> Satellite {
+    satellite_with(Timing::default())
+}
+
+/// A satellite whose task runs with `timing`.
+fn satellite_with(timing: Timing) -> Satellite {
+    let sat = idle_satellite();
+    let notes = spawn_task(&sat.dots, timing);
+    Satellite { notes, ..sat }
+}
+
+/// A satellite whose task hasn't started: its queue fills and nobody takes from it.
+fn idle_satellite() -> Satellite {
     let dir = tempfile::tempdir().unwrap();
     let dots = Arc::new(Dots::open(&dir.path().join("settings.toml"), 0.0));
+    Satellite {
+        dots,
+        notes: mpsc::channel(1).1,
+        _dir: dir,
+    }
+}
+
+fn spawn_task(dots: &Arc<Dots>, timing: Timing) -> mpsc::Receiver<Input> {
     let (brain, notes) = mpsc::channel(256);
     tokio::spawn(run(Deps {
         dots: dots.clone(),
         live: None,
         brain,
         device_id: "test".into(),
+        timing,
     }));
-    Satellite {
-        dots,
-        notes,
-        _dir: dir,
-    }
+    notes
 }
 
 fn turn_on(dots: &Dots, port: u16, token: &str) {
@@ -244,10 +261,7 @@ async fn a_call_streams_the_microphone_only_while_open_and_unmuted() {
     speak(&sat.dots);
     no_uplink(&mut seen, Duration::from_millis(200)).await;
 
-    assert!(
-        sat.dots
-            .send(Command::Start(pinna_dots::TriggerSource::WakeWord))
-    );
+    assert!(sat.dots.start(pinna_dots::TriggerSource::WakeWord).is_ok());
     assert!(matches!(
         next_text(&mut seen).await,
         ControlMessage::Trigger {
@@ -284,7 +298,7 @@ async fn a_call_streams_the_microphone_only_while_open_and_unmuted() {
     next_uplink(&mut seen).await;
 
     // Stop: the bridge gets the stop and nothing after it.
-    sat.dots.send(Command::Stop);
+    sat.dots.stop();
     assert!(matches!(
         next_text(&mut seen).await,
         ControlMessage::Trigger {
@@ -302,13 +316,11 @@ async fn a_second_start_during_a_call_sends_nothing() {
     let mut bridge = bridge().await;
     let sat = satellite();
     let (mut seen, out) = linked(&sat, &mut bridge).await;
-    sat.dots
-        .send(Command::Start(pinna_dots::TriggerSource::Button));
+    sat.dots.start(pinna_dots::TriggerSource::Button).unwrap();
     next_text(&mut seen).await;
     state(&out, "listening").await;
     wait_for(&sat.dots, "listening", |s| s.phase == Phase::Listening).await;
-    sat.dots
-        .send(Command::Start(pinna_dots::TriggerSource::WakeWord));
+    sat.dots.start(pinna_dots::TriggerSource::WakeWord).unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
     while let Ok(Some(item)) = tokio::time::timeout_at(deadline, seen.recv()).await {
         if let Seen::Text(ControlMessage::Trigger { .. }) = item {
@@ -322,8 +334,7 @@ async fn a_bridge_crash_ends_the_call_and_the_satellite_reconnects() {
     let mut bridge = bridge().await;
     let mut sat = satellite();
     let (mut seen, out) = linked(&sat, &mut bridge).await;
-    sat.dots
-        .send(Command::Start(pinna_dots::TriggerSource::Button));
+    sat.dots.start(pinna_dots::TriggerSource::Button).unwrap();
     next_text(&mut seen).await;
     state(&out, "speaking").await;
     wait_for(&sat.dots, "speaking", |s| s.phase == Phase::Speaking).await;
@@ -363,7 +374,7 @@ async fn the_check_measures_a_round_trip() {
     let sat = satellite();
     let (_seen, _out) = linked(&sat, &mut bridge).await;
     let (tx, rx) = oneshot::channel();
-    sat.dots.send(Command::Test(tx));
+    sat.dots.test(tx);
     match tokio::time::timeout(WAIT, rx).await.unwrap().unwrap() {
         TestResult::Ok { backend, .. } => assert_eq!(backend, "chatgpt-dot-call"),
         TestResult::Failed(e) => panic!("check failed: {e:?}"),
@@ -375,8 +386,7 @@ async fn turning_off_ends_the_call_and_closes_the_link() {
     let mut bridge = bridge().await;
     let sat = satellite();
     let (mut seen, out) = linked(&sat, &mut bridge).await;
-    sat.dots
-        .send(Command::Start(pinna_dots::TriggerSource::Button));
+    sat.dots.start(pinna_dots::TriggerSource::Button).unwrap();
     next_text(&mut seen).await;
     state(&out, "listening").await;
     wait_for(&sat.dots, "listening", |s| s.phase == Phase::Listening).await;
@@ -420,10 +430,7 @@ async fn turning_off_ends_the_call_and_closes_the_link() {
 #[tokio::test]
 async fn a_start_while_off_does_nothing() {
     let sat = satellite();
-    assert!(
-        sat.dots
-            .send(Command::Start(pinna_dots::TriggerSource::WakeWord))
-    );
+    assert!(sat.dots.start(pinna_dots::TriggerSource::WakeWord).is_ok());
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(sat.dots.status().phase, Phase::Idle);
     assert_eq!(sat.dots.status().link, Link::Off);
@@ -437,4 +444,182 @@ fn the_token_is_saved_with_mode_0600() {
     turn_on(&dots, 1, TOKEN);
     let meta = std::fs::metadata(dir.path().join("dots.toml")).unwrap();
     assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+}
+
+/// Drains the Brain's inputs until `want` matches one, or fails after `WAIT`.
+async fn expect_note(notes: &mut mpsc::Receiver<Input>, want: impl Fn(&Note) -> bool) -> Note {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        match tokio::time::timeout_at(deadline, notes.recv()).await {
+            Ok(Some(Input::Dots(n))) if want(&n) => return n,
+            Ok(Some(_)) => {}
+            Ok(None) | Err(_) => panic!("the Brain never heard the expected note"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_stop_reaches_the_task_even_when_its_queue_is_full() {
+    let mut bridge = bridge().await;
+    let mut sat = idle_satellite();
+    turn_on(&sat.dots, bridge.port, TOKEN);
+    // The task is behind: starts pile up until the queue refuses one.
+    let mut queued = 0;
+    while sat.dots.start(pinna_dots::TriggerSource::Button).is_ok() {
+        queued += 1;
+    }
+    assert!(queued > 0);
+    assert_eq!(
+        sat.dots.start(pinna_dots::TriggerSource::Button),
+        Err(super::StartError::QueueFull)
+    );
+    // The owner ends the call. The stop doesn't need room in the queue.
+    sat.dots.stop();
+    sat.notes = spawn_task(&sat.dots, Timing::default());
+
+    let (mut seen, out) = tokio::time::timeout(WAIT, bridge.connections.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        next_text(&mut seen).await,
+        ControlMessage::Hello { .. }
+    ));
+    welcome(&out).await;
+    // Every queued start was asked for before the stop: none opens a call.
+    expect_note(&mut sat.notes, |n| *n == Note::StartDropped).await;
+    speak(&sat.dots);
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    while let Ok(Some(item)) = tokio::time::timeout_at(deadline, seen.recv()).await {
+        assert!(
+            !matches!(
+                item,
+                Seen::Text(ControlMessage::Trigger {
+                    action: TriggerAction::Start,
+                    ..
+                }) | Seen::Uplink(_)
+            ),
+            "a cancelled start reached the bridge"
+        );
+    }
+    assert_eq!(sat.dots.status().phase, Phase::Idle);
+}
+
+#[tokio::test]
+async fn a_mute_reaches_the_task_even_when_its_queue_is_full() {
+    let mut bridge = bridge().await;
+    let mut sat = idle_satellite();
+    turn_on(&sat.dots, bridge.port, TOKEN);
+    while sat.dots.start(pinna_dots::TriggerSource::Button).is_ok() {}
+    sat.dots.set_muted(true);
+    sat.notes = spawn_task(&sat.dots, Timing::default());
+    let (mut seen, out) = tokio::time::timeout(WAIT, bridge.connections.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    // The bridge hears the mute in the hello, before any start could be sent.
+    assert!(matches!(
+        next_text(&mut seen).await,
+        ControlMessage::Hello { muted: true, .. }
+    ));
+    welcome(&out).await;
+    speak(&sat.dots);
+    no_uplink(&mut seen, Duration::from_millis(300)).await;
+    assert_eq!(sat.dots.status().phase, Phase::Idle);
+}
+
+#[tokio::test]
+async fn a_bridge_that_goes_silent_during_a_call_is_dropped_and_the_satellite_reconnects() {
+    // The network drops without a close: no message, no pong, no error.
+    let timing = Timing {
+        send: Duration::from_millis(500),
+        close: Duration::from_millis(200),
+        ping_interval: Duration::from_millis(100),
+        liveness: Duration::from_millis(400),
+    };
+    let mut bridge = bridge().await;
+    let mut sat = satellite_with(timing);
+    let (mut seen, out) = linked(&sat, &mut bridge).await;
+    sat.dots.start(pinna_dots::TriggerSource::Button).unwrap();
+    assert!(matches!(
+        next_text(&mut seen).await,
+        ControlMessage::Trigger {
+            action: TriggerAction::Start,
+            ..
+        }
+    ));
+    state(&out, "listening").await;
+    wait_for(&sat.dots, "listening", |s| s.phase == Phase::Listening).await;
+    speak(&sat.dots);
+    next_uplink(&mut seen).await;
+
+    // From here on the bridge says nothing (it still reads, as a half-open link does).
+    let ended = expect_note(&mut sat.notes, |n| matches!(n, Note::Ended { .. })).await;
+    assert_eq!(
+        ended,
+        Note::Ended {
+            reason: "link_lost".into(),
+            failed: true
+        }
+    );
+    // The old connection gets no audio after the drop.
+    loop {
+        match tokio::time::timeout(WAIT, seen.recv()).await.unwrap() {
+            Some(Seen::Closed) | None => break,
+            Some(Seen::Uplink(_)) | Some(Seen::Text(_)) => {}
+        }
+    }
+    speak(&sat.dots);
+    // And the satellite comes back by itself.
+    let (mut seen2, out2) = tokio::time::timeout(WAIT, bridge.connections.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        next_text(&mut seen2).await,
+        ControlMessage::Hello { .. }
+    ));
+    welcome(&out2).await;
+    wait_for(&sat.dots, "connected again", |s| s.link == Link::Connected).await;
+    assert_eq!(sat.dots.status().phase, Phase::Idle);
+    no_uplink(&mut seen2, Duration::from_millis(200)).await;
+    drop(out);
+}
+
+#[tokio::test]
+async fn an_incompatible_bridge_gets_no_call_and_the_owner_sees_why() {
+    let mut bridge = bridge().await;
+    let sat = satellite();
+    turn_on(&sat.dots, bridge.port, TOKEN);
+    let (mut seen, out) = tokio::time::timeout(WAIT, bridge.connections.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        next_text(&mut seen).await,
+        ControlMessage::Hello { .. }
+    ));
+    sat.dots.start(pinna_dots::TriggerSource::Button).unwrap();
+    let w = r#"{"type":"welcome","protocol_version":1,"backend":"chatgpt-dot-call","session_state":"idle","audio_format":{"encoding":"pcm_s16le","sample_rate":48000,"channels":1,"frame_ms":20}}"#;
+    out.send(Message::Text(w.into())).await.unwrap();
+    wait_for(&sat.dots, "the incompatibility", |s| {
+        s.last_error
+            .as_ref()
+            .is_some_and(|e| e.kind == ErrorKind::Incompatible)
+    })
+    .await;
+    loop {
+        match tokio::time::timeout(WAIT, seen.recv()).await.unwrap() {
+            Some(Seen::Closed) | None => break,
+            Some(Seen::Text(ControlMessage::Trigger {
+                action: TriggerAction::Start,
+                ..
+            })) => {
+                panic!("a start reached an incompatible bridge")
+            }
+            Some(Seen::Uplink(_)) => panic!("audio reached an incompatible bridge"),
+            Some(Seen::Text(_)) => {}
+        }
+    }
+    assert_ne!(sat.dots.status().link, Link::Connected);
 }

@@ -178,7 +178,10 @@ impl DeviceApi {
     /// Show the missed reminders and the next one in Status (ADR 0047).
     /// Serve `DotsService` on the dashboard's listener (ADR 0050).
     pub fn with_dots(mut self, dots: Arc<crate::dots::Dots>) -> Self {
-        self.dots = Some(Arc::new(crate::dots::api::DotsApi::new(dots)));
+        self.dots = Some(Arc::new(crate::dots::api::DotsApi::new(
+            dots,
+            self.inputs.clone(),
+        )));
         self
     }
 

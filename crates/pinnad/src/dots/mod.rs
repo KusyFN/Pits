@@ -3,9 +3,10 @@
 //! The pieces, in the order a call goes through them:
 //!
 //! - [`Dots`], in `Shared`: the microphone tap the capture loop feeds, the settings from
-//!   `dots.toml`, the state the dashboard reads, and the command queue.
-//! - The Brain decides when a press or a wake word is for ChatGPT Dots
-//!   (`voice/dots.rs`) and sends a [`Command`]. It never touches the socket.
+//!   `dots.toml`, the state the dashboard reads, the start queue, and the stop and mute
+//!   [`Controls`].
+//! - The Brain decides whether a call may start, for a wake word, a press of Action or the
+//!   dashboard alike (`voice/dots.rs`), and asks the task. It never touches the socket.
 //! - [`task::run`] owns the link: the socket, the call's rules (`pinna_dots::Session`),
 //!   the microphone subscription and the live lane. It tells the Brain what changed with
 //!   `Input::Dots` so that the ring and the tones follow.
@@ -21,7 +22,6 @@ pub mod link;
 pub mod task;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
@@ -32,19 +32,42 @@ use crate::call::tap::CallTap;
 use crate::store::Store;
 use config::{DotsFile, Edit, FILE_MODE, FILE_NAME, Refusal};
 
-/// Commands waiting for the task. A full queue drops the command: the owner presses again.
+/// Starts and checks waiting for the task. A full queue refuses the start, and the owner
+/// hears why; a stop or a mute never waits here (see [`Controls`]).
 const COMMAND_QUEUE: usize = 16;
 
+/// What the task does when it gets to it. Only requests that may be refused go through
+/// this bounded queue.
 #[derive(Debug)]
 pub enum Command {
-    /// Start a call (wake word, Action, dashboard).
-    Start(TriggerSource),
-    /// End the call in progress.
-    Stop,
-    /// The microphones were turned off or on.
-    Mute(bool),
+    /// Start a call (wake word, Action, dashboard). `after_stops` is [`Controls::stops`]
+    /// when it was asked for: a stop asked for later cancels it, even if the task sees
+    /// the stop first.
+    Start {
+        source: TriggerSource,
+        after_stops: u64,
+    },
     /// Check the link and measure a round trip.
     Test(oneshot::Sender<TestResult>),
+}
+
+/// What must reach the task however busy it is: a `watch` keeps the latest value, so a
+/// stop or a mute is never dropped, and the task always acts on the newest.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Controls {
+    /// The microphones are off.
+    pub muted: bool,
+    /// How many stops were asked for since `pinnad` started.
+    pub stops: u64,
+}
+
+/// Why a start didn't reach the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartError {
+    /// Starts are waiting already; the task is behind.
+    QueueFull,
+    /// The task isn't running (`pinnad` is stopping).
+    Stopped,
 }
 
 /// What the task tells the Brain.
@@ -58,6 +81,9 @@ pub enum Note {
     },
     /// Something failed outside a call, for example a start that never connected.
     Failed(ErrorKind),
+    /// The task didn't start the call it was asked for: off, muted, or cancelled by a
+    /// later stop. No call follows.
+    StartDropped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +101,7 @@ pub enum ErrorKind {
     TokenRejected,
     Bridge,
     Settings,
+    Incompatible,
 }
 
 impl From<pinna_dots::FailureKind> for ErrorKind {
@@ -84,6 +111,7 @@ impl From<pinna_dots::FailureKind> for ErrorKind {
             pinna_dots::FailureKind::Unreachable => Self::Unreachable,
             pinna_dots::FailureKind::TokenRejected => Self::TokenRejected,
             pinna_dots::FailureKind::Bridge => Self::Bridge,
+            pinna_dots::FailureKind::Incompatible => Self::Incompatible,
         }
     }
 }
@@ -140,8 +168,7 @@ pub struct Dots {
     status: watch::Sender<Status>,
     commands: mpsc::Sender<Command>,
     receiver: Mutex<Option<mpsc::Receiver<Command>>>,
-    /// The microphones are off; the task reads it when it starts.
-    muted: AtomicBool,
+    controls: watch::Sender<Controls>,
 }
 
 impl Dots {
@@ -163,7 +190,7 @@ impl Dots {
             status: watch::Sender::new(Status::default()),
             commands,
             receiver: Mutex::new(Some(receiver)),
-            muted: AtomicBool::new(false),
+            controls: watch::Sender::new(Controls::default()),
         }
     }
 
@@ -207,20 +234,42 @@ impl Dots {
         });
     }
 
-    /// Queues a command for the task. Returns false when the queue is full or the task
-    /// isn't running.
-    pub fn send(&self, command: Command) -> bool {
-        self.commands.try_send(command).is_ok()
+    /// Asks the task for a call. The Brain decides first whether one may start
+    /// (`Brain::dots_start`); this only queues it.
+    pub(crate) fn start(&self, source: TriggerSource) -> Result<(), StartError> {
+        let after_stops = self.controls.borrow().stops;
+        self.commands
+            .try_send(Command::Start {
+                source,
+                after_stops,
+            })
+            .map_err(|e| match e {
+                mpsc::error::TrySendError::Full(_) => StartError::QueueFull,
+                mpsc::error::TrySendError::Closed(_) => StartError::Stopped,
+            })
+    }
+
+    /// Asks the task to check the link. False when the queue is full or the task stopped.
+    pub fn test(&self, reply: oneshot::Sender<TestResult>) -> bool {
+        self.commands.try_send(Command::Test(reply)).is_ok()
+    }
+
+    /// Ends the call in progress and cancels every start asked for before now. Never lost:
+    /// see [`Controls`].
+    pub fn stop(&self) {
+        self.controls.send_modify(|c| c.stops += 1);
     }
 
     pub fn set_muted(&self, muted: bool) {
-        if self.muted.swap(muted, Ordering::SeqCst) != muted {
-            self.send(Command::Mute(muted));
-        }
+        self.controls.send_if_modified(|c| {
+            let changed = c.muted != muted;
+            c.muted = muted;
+            changed
+        });
     }
 
-    pub fn is_muted(&self) -> bool {
-        self.muted.load(Ordering::SeqCst)
+    pub(crate) fn subscribe_controls(&self) -> watch::Receiver<Controls> {
+        self.controls.subscribe()
     }
 
     /// A call is in progress or being opened.

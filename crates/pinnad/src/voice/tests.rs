@@ -2916,12 +2916,17 @@ async fn a_new_ring_replaces_the_ended_call() {
 
 // ChatGPT Dots (ADR 0050): which wake words and presses go to a call.
 
-/// A device whose ChatGPT Dots is on with `wake_word` and the Action button, and the queue
-/// of what it asks the connection task, which doesn't run here.
+/// A satellite with ChatGPT Dots on and `wake_word` routed to it. Returns the commands
+/// the Brain queues and the stop and mute controls: what it asks the connection task,
+/// which doesn't run here.
 fn with_dots(
     d: &mut Device,
     wake_word: &str,
-) -> (Arc<crate::dots::Dots>, mpsc::Receiver<crate::dots::Command>) {
+) -> (
+    Arc<crate::dots::Dots>,
+    mpsc::Receiver<crate::dots::Command>,
+    tokio::sync::watch::Receiver<crate::dots::Controls>,
+) {
     use crate::dots::config::{Edit, TokenEdit};
     let dots = Arc::new(crate::dots::Dots::open(
         &d._dir.path().join("settings.toml"),
@@ -2941,11 +2946,12 @@ fn with_dots(
     })
     .unwrap();
     let commands = dots.take_receiver().unwrap();
+    let controls = dots.subscribe_controls();
     d.brain.shared = Arc::new(Shared {
         dots: dots.clone(),
         ..Shared::default()
     });
-    (dots, commands)
+    (dots, commands, controls)
 }
 
 fn in_dots_call(dots: &crate::dots::Dots, phase: pinna_dots::Phase) {
@@ -2955,18 +2961,31 @@ fn in_dots_call(dots: &crate::dots::Dots, phase: pinna_dots::Phase) {
     });
 }
 
+fn started(
+    commands: &mut mpsc::Receiver<crate::dots::Command>,
+) -> Option<pinna_dots::TriggerSource> {
+    match commands.try_recv() {
+        Ok(crate::dots::Command::Start { source, .. }) => Some(source),
+        _ => None,
+    }
+}
+
+async fn dashboard(d: &mut Device, make: fn(ApiReply) -> ApiCommand) -> Result<(), String> {
+    let (tx, rx) = oneshot::channel();
+    d.brain.handle(Input::Api(make(tx))).await;
+    rx.await.unwrap().map(|_| ())
+}
+
 #[tokio::test]
 async fn the_dots_wake_word_starts_a_call_and_no_home_assistant_request() {
     let mut d = Device::new();
-    let (_dots, mut commands) = with_dots(&mut d, "alexa_v0.1");
+    let (_dots, mut commands, _controls) = with_dots(&mut d, "alexa_v0.1");
     d.ha(HaCommand::VoiceSubscribed(true)).await;
     d.wake().await;
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(crate::dots::Command::Start(
-            pinna_dots::TriggerSource::WakeWord
-        ))
-    ));
+    assert_eq!(
+        started(&mut commands),
+        Some(pinna_dots::TriggerSource::WakeWord)
+    );
     assert_eq!(d.brain.phase, Phase::Idle);
     assert!(!d.brain.shared.streaming.load(Ordering::SeqCst));
     d.expect(&[]);
@@ -2975,7 +2994,7 @@ async fn the_dots_wake_word_starts_a_call_and_no_home_assistant_request() {
 #[tokio::test]
 async fn another_wake_word_goes_to_home_assistant_as_before() {
     let mut d = Device::new();
-    let (_dots, mut commands) = with_dots(&mut d, "hey_dot");
+    let (_dots, mut commands, _controls) = with_dots(&mut d, "hey_dot");
     d.listen().await;
     assert!(commands.try_recv().is_err());
 }
@@ -2983,7 +3002,7 @@ async fn another_wake_word_goes_to_home_assistant_as_before() {
 #[tokio::test]
 async fn a_wake_word_during_a_dots_call_starts_nothing() {
     let mut d = Device::new();
-    let (dots, mut commands) = with_dots(&mut d, "hey_dot");
+    let (dots, mut commands, _controls) = with_dots(&mut d, "hey_dot");
     in_dots_call(&dots, pinna_dots::Phase::Speaking);
     d.ha(HaCommand::VoiceSubscribed(true)).await;
     d.wake().await;
@@ -2993,55 +3012,151 @@ async fn a_wake_word_during_a_dots_call_starts_nothing() {
 }
 
 #[tokio::test]
-async fn a_muted_satellite_starts_no_dots_call() {
+async fn a_wake_word_right_after_a_dots_start_starts_no_request() {
+    // The task hasn't reported the call yet: the claim alone keeps Home Assistant out.
     let mut d = Device::new();
-    let (_dots, mut commands) = with_dots(&mut d, "alexa_v0.1");
+    let (_dots, mut commands, _controls) = with_dots(&mut d, "");
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    assert_eq!(dashboard(&mut d, ApiCommand::StartDotsCall).await, Ok(()));
+    assert!(started(&mut commands).is_some());
+    d.wake().await;
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(!d.brain.shared.streaming.load(Ordering::SeqCst));
+    d.expect(&[]);
+}
+
+#[tokio::test]
+async fn a_muted_satellite_starts_no_dots_call_from_any_trigger() {
+    let mut d = Device::new();
+    let (_dots, mut commands, controls) = with_dots(&mut d, "alexa_v0.1");
     d.brain.sw_muted = true;
     d.brain.apply_mute().await;
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(crate::dots::Command::Mute(true))
-    ));
+    assert!(controls.borrow().muted);
     d.wake().await;
     d.brain
         .handle(Input::Button(ButtonEvent::Press(Button::Action)))
         .await;
-    while let Ok(c) = commands.try_recv() {
-        assert!(
-            !matches!(c, crate::dots::Command::Start(_)),
-            "a muted satellite started a call: {c:?}"
-        );
-    }
+    let refused = dashboard(&mut d, ApiCommand::StartDotsCall).await;
+    assert!(refused.unwrap_err().contains("microphones are off"));
+    assert!(
+        commands.try_recv().is_err(),
+        "a muted satellite started a call"
+    );
 }
 
 #[tokio::test]
 async fn action_starts_a_dots_call_and_a_press_during_it_ends_it() {
     let mut d = Device::new();
-    let (dots, mut commands) = with_dots(&mut d, "");
+    let (dots, mut commands, controls) = with_dots(&mut d, "");
     d.brain
         .handle(Input::Button(ButtonEvent::Press(Button::Action)))
         .await;
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(crate::dots::Command::Start(
-            pinna_dots::TriggerSource::Button
-        ))
-    ));
+    assert_eq!(
+        started(&mut commands),
+        Some(pinna_dots::TriggerSource::Button)
+    );
     in_dots_call(&dots, pinna_dots::Phase::Listening);
     d.brain
         .handle(Input::Button(ButtonEvent::Press(Button::Action)))
         .await;
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(crate::dots::Command::Stop)
-    ));
+    assert_eq!(controls.borrow().stops, 1);
+    assert!(commands.try_recv().is_err());
     assert!(d.brain.local.run.is_none());
+}
+
+#[tokio::test]
+async fn a_press_right_after_a_start_cancels_it() {
+    // The start may still wait in the queue: the stop must reach the task anyway, and
+    // the satellite is free again at once.
+    let mut d = Device::new();
+    let (_dots, mut commands, controls) = with_dots(&mut d, "");
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    let Ok(crate::dots::Command::Start { after_stops, .. }) = commands.try_recv() else {
+        panic!("no start");
+    };
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    assert!(
+        controls.borrow().stops > after_stops,
+        "the start isn't cancelled"
+    );
+    assert!(!d.brain.dots_busy());
+}
+
+#[tokio::test]
+async fn the_dashboard_start_refuses_as_the_wake_word_does() {
+    let mut d = Device::new();
+    let (dots, mut commands, _controls) = with_dots(&mut d, "");
+    // A ringing alarm.
+    d.brain.ringing = Some(super::reminders::Ringing {
+        id: "t".into(),
+        since: Instant::now(),
+        what: super::reminders::Ring::Timer,
+    });
+    let alarm = dashboard(&mut d, ApiCommand::StartDotsCall).await;
+    assert!(alarm.unwrap_err().contains("alarm"));
+    d.brain.ringing = None;
+    // A call already open.
+    in_dots_call(&dots, pinna_dots::Phase::Speaking);
+    let open = dashboard(&mut d, ApiCommand::StartDotsCall).await;
+    assert!(open.unwrap_err().contains("already open"));
+    in_dots_call(&dots, pinna_dots::Phase::Idle);
+    // A request in progress.
+    d.brain.phase = Phase::Thinking(Instant::now());
+    let request = dashboard(&mut d, ApiCommand::StartDotsCall).await;
+    assert!(request.unwrap_err().contains("request"));
+    assert!(commands.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn the_dashboard_cannot_start_a_request_during_a_dots_call() {
+    let mut d = Device::new();
+    let (dots, _commands, _controls) = with_dots(&mut d, "");
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    in_dots_call(&dots, pinna_dots::Phase::Listening);
+    let refused = dashboard(&mut d, ApiCommand::StartConversation).await;
+    assert!(refused.unwrap_err().contains("ChatGPT Dots"));
+    assert_eq!(d.brain.phase, Phase::Idle);
+}
+
+#[tokio::test]
+async fn a_timer_alarm_ends_the_dots_call() {
+    let mut d = Device::new();
+    let (dots, _commands, controls) = with_dots(&mut d, "");
+    in_dots_call(&dots, pinna_dots::Phase::Speaking);
+    d.brain.timer_finished("t".into()).await;
+    assert_eq!(controls.borrow().stops, 1);
+    assert!(d.brain.ringing.is_some());
+}
+
+#[tokio::test]
+async fn the_dashboard_end_reaches_the_task_as_a_stop() {
+    let mut d = Device::new();
+    let (dots, _commands, controls) = with_dots(&mut d, "");
+    in_dots_call(&dots, pinna_dots::Phase::Listening);
+    assert_eq!(dashboard(&mut d, ApiCommand::EndDotsCall).await, Ok(()));
+    assert_eq!(controls.borrow().stops, 1);
+}
+
+#[tokio::test]
+async fn an_end_report_releases_the_start_claim() {
+    let mut d = Device::new();
+    let (_dots, _commands, _controls) = with_dots(&mut d, "");
+    assert_eq!(dashboard(&mut d, ApiCommand::StartDotsCall).await, Ok(()));
+    assert!(d.brain.dots_busy());
+    d.brain
+        .handle(Input::Dots(crate::dots::Note::StartDropped))
+        .await;
+    assert!(!d.brain.dots_busy());
 }
 
 #[tokio::test]
 async fn the_ring_shows_the_dots_call() {
     let mut d = Device::new();
-    let (dots, _commands) = with_dots(&mut d, "");
+    let (dots, _commands, _controls) = with_dots(&mut d, "");
     d.brain.boot_done = true;
     for (phase, effect) in [
         (pinna_dots::Phase::Connecting, Effect::Thinking),

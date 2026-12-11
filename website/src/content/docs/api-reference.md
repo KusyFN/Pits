@@ -3770,6 +3770,7 @@ What the last error means for you.
 | `DOTS_ERROR_KIND_TOKEN_REJECTED` | The bridge refused the token. |
 | `DOTS_ERROR_KIND_BRIDGE` | The bridge or its browser reported an error. |
 | `DOTS_ERROR_KIND_SETTINGS` | The settings can't be used, for example `ws://` to a public address. |
+| `DOTS_ERROR_KIND_INCOMPATIBLE` | The bridge speaks another protocol version or another audio format. Install a dotdot version that speaks this satellite's version, or set its audio back to 16 kHz mono in 20 ms frames. |
 
 ### DotsLink
 

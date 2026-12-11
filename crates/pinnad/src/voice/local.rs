@@ -204,6 +204,8 @@ impl Brain {
             Some("the microphone is muted")
         } else if self.ringing.is_some() {
             Some("a timer alarm is ringing")
+        } else if self.dots_busy() {
+            Some("a ChatGPT Dots call is open")
         } else {
             None
         };

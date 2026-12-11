@@ -109,6 +109,10 @@ enum DotsErrorKind {
   DOTS_ERROR_KIND_BRIDGE = 4;
   // The settings can't be used, for example `ws://` to a public address.
   DOTS_ERROR_KIND_SETTINGS = 5;
+  // The bridge speaks another protocol version or another audio format.
+  // Install a dotdot version that speaks this satellite's version, or set
+  // its audio back to 16 kHz mono in 20 ms frames.
+  DOTS_ERROR_KIND_INCOMPATIBLE = 6;
 }
 
 // The last error, kept until a call succeeds.

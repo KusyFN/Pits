@@ -349,6 +349,8 @@ impl Brain {
                 }
             };
             tracing::info!("{} {id} rings", kind_word(&reminder));
+            // The alarm comes first, as it does for a request (ADR 0050).
+            self.dots_stop("a reminder or an alarm");
             self.ringing = Some(Ringing {
                 id,
                 since: now,

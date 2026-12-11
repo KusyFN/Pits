@@ -68,6 +68,7 @@ impl Brain {
             || self.presence.is_some()
             || self.enrolling()
             || self.baby_monitor_busy()
+            || self.dots_busy()
     }
 
     /// One event of a call: the peers' messages, the `start_call` tool and
@@ -175,7 +176,7 @@ impl Brain {
             Some(Refusal::CallsOff)
         } else if self.muted() {
             Some(Refusal::Muted)
-        } else if (!self.call.is_busy() && self.call_busy_here()) || self.shared.dots.in_call() {
+        } else if (!self.call.is_busy() && self.call_busy_here()) || self.dots_busy() {
             // A ChatGPT Dots call holds the microphone and the live lane (ADR 0050).
             // A ring for the call this satellite already rings is no new busy
             // state: the machine answers it.

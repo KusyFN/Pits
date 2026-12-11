@@ -67,6 +67,7 @@ test("the mirrored values match the generated enums' numbers", async () => {
   assert.equal(DOTS_PHASE.speaking, num("DOTS_CALL_PHASE_SPEAKING"));
   assert.equal(DOTS_ERROR.loginNeeded, num("DOTS_ERROR_KIND_LOGIN_NEEDED"));
   assert.equal(DOTS_ERROR.settings, num("DOTS_ERROR_KIND_SETTINGS"));
+  assert.equal(DOTS_ERROR.incompatible, num("DOTS_ERROR_KIND_INCOMPATIBLE"));
 });
 
 test("the wake word choices keep a saved word that is no longer active", () => {

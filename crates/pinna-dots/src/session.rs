@@ -126,6 +126,9 @@ pub enum FailureKind {
     TokenRejected,
     /// The bridge or its browser reported an error.
     Bridge,
+    /// The bridge speaks another protocol version or another audio format: update dotdot or
+    /// fix its `[pipewire]` settings. The satellite sends no audio to it.
+    Incompatible,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,10 +325,15 @@ impl Session {
         };
         match msg {
             ControlMessage::Welcome {
+                protocol_version,
                 backend,
                 session_state,
-                ..
+                audio_format,
             } => {
+                if let Err(message) = check_compatible(protocol_version, &audio_format) {
+                    self.refuse_bridge(message);
+                    return;
+                }
                 self.link = Link::Ready;
                 self.events.push_back(Event::Linked { backend });
                 self.apply_bridge_state(session_state, None, now);
@@ -594,6 +602,21 @@ impl Session {
         }
     }
 
+    /// The bridge can't take this satellite's audio: no call on this link. A start that
+    /// waited for it ends now, and the link is dropped; the next attempt waits the backoff.
+    fn refuse_bridge(&mut self, message: String) {
+        self.pending_start = None;
+        if self.phase.in_call() {
+            self.end_call(EndReason::LinkLost);
+        }
+        self.fail(Failure {
+            kind: FailureKind::Incompatible,
+            code: "incompatible".into(),
+            message,
+        });
+        self.events.push_back(Event::DropLink);
+    }
+
     fn fail(&mut self, failure: Failure) {
         self.events.push_back(Event::Failed(failure));
     }
@@ -625,4 +648,37 @@ fn unix_seconds() -> f64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
+}
+
+/// Whether a bridge that said `welcome` with this version and audio format can carry this
+/// satellite's calls. A `welcome` without `audio_format` means protocol 1's format, which
+/// dotdot 0.1 sends. Anything else would play at the wrong speed or as noise.
+pub fn check_compatible(protocol_version: u32, format: &AudioFormat) -> Result<(), String> {
+    if protocol_version != PROTOCOL_VERSION {
+        return Err(format!(
+            "The bridge speaks protocol version {protocol_version}; this satellite speaks \
+             version {PROTOCOL_VERSION}. Install a dotdot version that speaks version \
+             {PROTOCOL_VERSION}."
+        ));
+    }
+    let wanted = AudioFormat::default();
+    if *format != wanted {
+        return Err(format!(
+            "The bridge sends {} at {} Hz, {} channel(s), {} ms frames; this satellite needs \
+             {} at {} Hz, {} channel, {} ms. Set [pipewire] in dotdot's config.local.toml \
+             back to sample_rate = {}, channels = {}, frame_ms = {}.",
+            format.encoding,
+            format.sample_rate,
+            format.channels,
+            format.frame_ms,
+            wanted.encoding,
+            wanted.sample_rate,
+            wanted.channels,
+            wanted.frame_ms,
+            wanted.sample_rate,
+            wanted.channels,
+            wanted.frame_ms,
+        ));
+    }
+    Ok(())
 }

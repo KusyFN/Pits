@@ -1321,6 +1321,7 @@ async fn main() -> Result<()> {
         live: speaker.as_ref().map(|s| s.live()),
         brain: in_tx.clone(),
         device_id: name.clone(),
+        timing: dots::task::Timing::default(),
     }));
     let device_api = Arc::new(
         device_api

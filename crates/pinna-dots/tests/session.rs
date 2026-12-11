@@ -385,3 +385,86 @@ fn shutdown_ends_the_call_and_tells_the_bridge() {
     assert!(events(&mut s).contains(&Event::Ended(EndReason::Shutdown)));
     assert!(!texts(&mut s).is_empty());
 }
+
+/// A start that waits for the link, then a `welcome` from a bridge this satellite can't
+/// talk to: no trigger, no call, a failure the owner can act on, and the link dropped.
+fn refused_welcome(welcome: &str) -> (Vec<ControlMessage>, Vec<Event>, Session) {
+    let t0 = Instant::now();
+    let mut s = Session::new(cfg(), false, t0);
+    assert!(s.start_call(TriggerSource::WakeWord, t0));
+    s.on_connected(t0);
+    s.on_text(welcome, t0);
+    let sent = texts(&mut s);
+    let seen = events(&mut s);
+    (sent, seen, s)
+}
+
+fn assert_refused(sent: &[ControlMessage], seen: &[Event], s: &Session) {
+    assert!(
+        !sent
+            .iter()
+            .any(|m| matches!(m, ControlMessage::Trigger { .. })),
+        "no trigger may reach an incompatible bridge: {sent:?}"
+    );
+    assert!(seen.iter().any(
+        |e| matches!(e, Event::Failed(f) if f.kind == FailureKind::Incompatible && f.code == "incompatible")
+    ));
+    assert!(seen.contains(&Event::DropLink));
+    assert!(seen.contains(&Event::Ended(EndReason::LinkLost)));
+    assert_eq!(s.phase(), Phase::Idle);
+    assert!(!s.is_uplink_open());
+}
+
+#[test]
+fn a_bridge_with_another_protocol_version_gets_no_call() {
+    let (sent, seen, s) = refused_welcome(
+        r#"{"type":"welcome","protocol_version":2,"backend":"chatgpt-dot-call","session_state":"idle"}"#,
+    );
+    assert_refused(&sent, &seen, &s);
+}
+
+#[test]
+fn a_bridge_with_another_sample_rate_gets_no_call() {
+    let (sent, seen, s) = refused_welcome(
+        r#"{"type":"welcome","protocol_version":1,"backend":"chatgpt-dot-call","session_state":"idle","audio_format":{"encoding":"pcm_s16le","sample_rate":24000,"channels":1,"frame_ms":20}}"#,
+    );
+    assert_refused(&sent, &seen, &s);
+    let Some(Event::Failed(f)) = seen.iter().find(|e| matches!(e, Event::Failed(_))) else {
+        unreachable!()
+    };
+    assert!(f.message.contains("24000"), "{}", f.message);
+    assert!(f.message.contains("sample_rate = 16000"), "{}", f.message);
+}
+
+#[test]
+fn a_bridge_with_another_encoding_or_frame_length_gets_no_call() {
+    for format in [
+        r#"{"encoding":"pcm_f32le","sample_rate":16000,"channels":1,"frame_ms":20}"#,
+        r#"{"encoding":"pcm_s16le","sample_rate":16000,"channels":2,"frame_ms":20}"#,
+        r#"{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":10}"#,
+    ] {
+        let welcome = format!(
+            r#"{{"type":"welcome","protocol_version":1,"backend":"x","session_state":"idle","audio_format":{format}}}"#
+        );
+        let (sent, seen, s) = refused_welcome(&welcome);
+        assert_refused(&sent, &seen, &s);
+    }
+}
+
+#[test]
+fn a_welcome_with_the_expected_format_or_none_starts_the_waiting_call() {
+    for welcome in [
+        WELCOME.to_string(),
+        r#"{"type":"welcome","protocol_version":1,"backend":"chatgpt-dot-call","session_state":"idle","audio_format":{"encoding":"pcm_s16le","sample_rate":16000,"channels":1,"frame_ms":20}}"#.to_string(),
+    ] {
+        let (sent, seen, _) = refused_welcome(&welcome);
+        assert!(sent.iter().any(|m| matches!(
+            m,
+            ControlMessage::Trigger {
+                action: pinna_dots::protocol::TriggerAction::Start,
+                ..
+            }
+        )));
+        assert!(!seen.contains(&Event::DropLink));
+    }
+}

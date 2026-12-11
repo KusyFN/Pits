@@ -7,7 +7,7 @@ import type { DotsError, DotsStatus } from "../gen/pinna/v1/dots_pb.ts";
 // generated enums are TypeScript enums, which the unit tests' Node can't load.
 export const DOTS_LINK = { off: 1, connecting: 2, connected: 3, waiting: 4 } as const;
 export const DOTS_PHASE = { idle: 1, connecting: 2, listening: 3, speaking: 4 } as const;
-export const DOTS_ERROR = { loginNeeded: 1, unreachable: 2, tokenRejected: 3, bridge: 4, settings: 5 } as const;
+export const DOTS_ERROR = { loginNeeded: 1, unreachable: 2, tokenRejected: 3, bridge: 4, settings: 5, incompatible: 6 } as const;
 
 /** The wake word value that routes every active wake word. */
 export const EVERY_WAKE_WORD = "*";
@@ -73,6 +73,8 @@ export function errorAdvice(e: DotsError): string {
       return "Copy DOTDOT_TOKEN from the bridge's .env file into Token.";
     case DOTS_ERROR.unreachable:
       return "Check that the bridge runs (systemctl --user status dotdot-bridge) and that the address is right.";
+    case DOTS_ERROR.incompatible:
+      return "Update dotdot on the bridge's computer, or set its [pipewire] audio back to 16000 Hz, 1 channel, 20 ms frames.";
     case DOTS_ERROR.settings:
       return "Change the address: use wss://, or an address on your LAN or Tailscale network.";
     default:

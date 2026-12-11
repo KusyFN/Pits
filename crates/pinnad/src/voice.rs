@@ -270,6 +270,10 @@ pub enum ApiCommand {
     SwitchMode(Mode, ApiReply),
     StartConversation(ApiReply),
     StopConversation(ApiReply),
+    /// The dashboard's Start call: the same check as the wake word and Action (ADR 0050).
+    StartDotsCall(ApiReply),
+    /// The dashboard's End call, which also cancels a start that hasn't opened.
+    EndDotsCall(ApiReply),
     /// `cancel_request` from another member of the satellite group
     /// (ADR 0026): silence the alarm, end the request, or stop a message or
     /// `speak` that plays. Music plays on.
@@ -333,6 +337,8 @@ impl ApiCommand {
             | Self::SwitchMode(_, reply)
             | Self::StartConversation(reply)
             | Self::StopConversation(reply)
+            | Self::StartDotsCall(reply)
+            | Self::EndDotsCall(reply)
             | Self::CancelForGroup(reply)
             | Self::LedTest(reply)
             | Self::UpdateSettings(_, reply)
@@ -927,6 +933,8 @@ pub struct Brain {
     call_refusal: Option<crate::call::Refusal>,
     /// The current ChatGPT Dots call opened, and its connected tone played (ADR 0050).
     dots_connected_tone_played: bool,
+    /// A ChatGPT Dots start the task hasn't answered yet (`voice/dots.rs`).
+    dots_claim: Option<Instant>,
 }
 
 /// Held announcements kept at most. Another one drops the oldest.
@@ -1109,6 +1117,7 @@ impl Brain {
             call_end: None,
             call_refusal: None,
             dots_connected_tone_played: false,
+            dots_claim: None,
             opts,
         }
     }
@@ -1507,6 +1516,8 @@ impl Brain {
             ApiCommand::StartConversation(reply) => {
                 let result = if self.ringing.is_some() || self.phase != Phase::Idle {
                     Err("a conversation or timer alarm is already active".to_string())
+                } else if self.dots_busy() {
+                    Err("a ChatGPT Dots call is open".to_string())
                 } else if self.muted() {
                     Err("the microphone is muted".to_string())
                 } else if !self.assist_ready() {
@@ -1522,6 +1533,17 @@ impl Brain {
                     Ok(())
                 };
                 (result, reply)
+            }
+            ApiCommand::StartDotsCall(reply) => {
+                // The dashboard's button counts as a button for the bridge, which knows no other.
+                let result = self
+                    .dots_start(pinna_dots::TriggerSource::Button)
+                    .map_err(|why| why.sentence().to_string());
+                (result, reply)
+            }
+            ApiCommand::EndDotsCall(reply) => {
+                self.dots_stop("the dashboard");
+                (Ok(()), reply)
             }
             ApiCommand::StopConversation(reply) => {
                 if self.ringing.is_some() {
@@ -2245,6 +2267,7 @@ impl Brain {
     /// announcement or media playing.
     fn quiet(&self) -> bool {
         self.phase == Phase::Idle
+            && !self.dots_busy()
             && self.ringing.is_none()
             && self.playback.is_none()
             && !matches!(
@@ -2996,6 +3019,8 @@ impl Brain {
         if self.phase != Phase::Idle {
             self.abort_run(true).await;
         }
+        // The alarm comes first, as it does for a request (ADR 0050).
+        self.dots_stop("a timer alarm");
         self.reminders_yield_to_timer();
         self.ringing = Some(reminders::Ringing {
             id,
@@ -3214,7 +3239,11 @@ impl Brain {
     /// The Action hold's action decides whether it may.
     fn toggle_baby_monitor(&mut self) {
         let monitor = &self.shared.baby_monitor;
-        let pcm = if monitor.is_on() {
+        let pcm = if !monitor.is_on() && self.dots_busy() {
+            // Turning it on would send the call to the rooms that listen (ADR 0050).
+            self.error_feedback("The baby monitor can't start during a ChatGPT Dots call.");
+            return;
+        } else if monitor.is_on() {
             monitor.turn_off();
             tracing::info!("baby monitor: turned off with the Action button");
             tone::baby_monitor_off()
@@ -3751,6 +3780,9 @@ impl Brain {
         if self.ringing.is_some() || self.phase != Phase::Idle {
             return Err("a conversation or timer alarm is already active".to_string());
         }
+        if self.dots_busy() {
+            return Err("a ChatGPT Dots call is open".to_string());
+        }
         tracing::info!(
             "calibration: started at sensitivity {}",
             self.settings.wake_sensitivity
@@ -4184,6 +4216,11 @@ impl Brain {
     }
 
     async fn start_run(&mut self, wake_phrase: Option<String>) {
+        if self.dots_busy() {
+            // A ChatGPT Dots call holds the microphones and the speaker (ADR 0050).
+            tracing::info!("no request: a ChatGPT Dots call is open");
+            return;
+        }
         if self.mode() == Mode::Standalone {
             return self
                 .start_local_run(pinna_assist::run::RunKind::Request, wake_phrase)

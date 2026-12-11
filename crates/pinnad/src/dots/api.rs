@@ -1,7 +1,8 @@
 //! `pinna.v1.DotsService` for the dashboard (ADR 0050).
 //!
-//! The handlers only translate: `Dots` checks and saves the settings, and the connection
-//! task does the rest. The token comes in and never goes out: responses carry only
+//! The handlers only translate: `Dots` checks and saves the settings, the Brain decides
+//! whether a call may start or end (the same check as the wake word and Action), and the
+//! connection task does the rest. The token comes in and never goes out: responses carry only
 //! whether one is set and its last four characters.
 
 use std::sync::Arc;
@@ -15,12 +16,13 @@ use pinna_api::{
     SetDotsResponse, StartDotsCallRequest, StartDotsCallResponse, TestDotsRequest,
     TestDotsResponse,
 };
-use pinna_dots::{Phase, TriggerSource};
+use pinna_dots::Phase;
 use pinna_http::Secret;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 use super::config::{DotsFile, Edit, Refusal, TokenEdit};
-use super::{Command, Dots, EditError, ErrorKind, LastError, Link, Status, TestResult, unix_ms};
+use super::{Dots, EditError, ErrorKind, LastError, Link, Status, TestResult, unix_ms};
+use crate::voice::{ApiCommand, ApiReply, Input};
 
 /// The route on the dashboard's listener. Not public in the sign-in's classes, so it sits
 /// behind the dashboard password like every other service (ADR 0029).
@@ -31,11 +33,26 @@ const TEST_WAIT: Duration = Duration::from_secs(20);
 
 pub struct DotsApi {
     dots: Arc<Dots>,
+    /// The Brain, which starts and ends calls.
+    inputs: mpsc::Sender<Input>,
 }
 
 impl DotsApi {
-    pub fn new(dots: Arc<Dots>) -> Self {
-        Self { dots }
+    pub fn new(dots: Arc<Dots>, inputs: mpsc::Sender<Input>) -> Self {
+        Self { dots, inputs }
+    }
+
+    /// Asks the Brain and waits for its answer: a refusal becomes a sentence for the page.
+    async fn brain(&self, make: impl FnOnce(ApiReply) -> ApiCommand) -> Result<(), ConnectError> {
+        let (tx, rx) = oneshot::channel();
+        self.inputs
+            .send(Input::Api(make(tx)))
+            .await
+            .map_err(|_| ConnectError::unavailable("pinnad is shutting down"))?;
+        rx.await
+            .map_err(|_| ConnectError::unavailable("pinnad is shutting down"))?
+            .map(|_| ())
+            .map_err(ConnectError::failed_precondition)
     }
 }
 
@@ -68,6 +85,7 @@ fn error_message(e: &LastError) -> DotsError {
             ErrorKind::TokenRejected => DotsErrorKind::DOTS_ERROR_KIND_TOKEN_REJECTED,
             ErrorKind::Bridge => DotsErrorKind::DOTS_ERROR_KIND_BRIDGE,
             ErrorKind::Settings => DotsErrorKind::DOTS_ERROR_KIND_SETTINGS,
+            ErrorKind::Incompatible => DotsErrorKind::DOTS_ERROR_KIND_INCOMPATIBLE,
         }),
         code: e.code.clone(),
         message: e.message.clone(),
@@ -170,7 +188,7 @@ impl DotsService for DotsApi {
         _request: ServiceRequest<'_, TestDotsRequest>,
     ) -> ServiceResult<TestDotsResponse> {
         let (tx, rx) = oneshot::channel();
-        if !self.dots.send(Command::Test(tx)) {
+        if !self.dots.test(tx) {
             return Err(ConnectError::unavailable(
                 "The satellite is busy. Try again in a moment.",
             ));
@@ -207,23 +225,7 @@ impl DotsService for DotsApi {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, StartDotsCallRequest>,
     ) -> ServiceResult<StartDotsCallResponse> {
-        let f = self.dots.settings();
-        if f.link().is_none() {
-            return Err(ConnectError::failed_precondition(
-                "Turn ChatGPT Dots on and enter the bridge's address and token first.",
-            ));
-        }
-        if self.dots.is_muted() {
-            return Err(ConnectError::failed_precondition(
-                "The microphones are off. Turn them on to start a call.",
-            ));
-        }
-        // The dashboard's button counts as a button for the bridge, which knows no other.
-        if !self.dots.send(Command::Start(TriggerSource::Button)) {
-            return Err(ConnectError::unavailable(
-                "The satellite is busy. Try again in a moment.",
-            ));
-        }
+        self.brain(ApiCommand::StartDotsCall).await?;
         Response::ok(StartDotsCallResponse {
             status: MessageField::some(status(&self.dots.status())),
             ..Default::default()
@@ -235,7 +237,7 @@ impl DotsService for DotsApi {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, EndDotsCallRequest>,
     ) -> ServiceResult<EndDotsCallResponse> {
-        self.dots.send(Command::Stop);
+        self.brain(ApiCommand::EndDotsCall).await?;
         Response::ok(EndDotsCallResponse {
             status: MessageField::some(status(&self.dots.status())),
             ..Default::default()

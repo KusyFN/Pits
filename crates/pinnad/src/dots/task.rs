@@ -12,6 +12,11 @@
 //!
 //! A change of address or token ends the call and starts a new link. Turning ChatGPT Dots
 //! off ends the call and closes the link.
+//!
+//! A stop and a mute arrive as [`Controls`], which can't be dropped; only starts and
+//! checks wait in the bounded queue. Every write to the socket has a time limit
+//! ([`Timing`]): a bridge or a network that stops taking data loses the link, and the
+//! call with it, instead of holding the task.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -24,7 +29,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::config::{DotsFile, LinkSettings};
 use super::link::{self, ConnectError};
-use super::{Command, Dots, ErrorKind, LastError, Link, Note, Status, TestResult};
+use super::{Command, Controls, Dots, ErrorKind, LastError, Link, Note, Status, TestResult};
 use crate::call::tap::{CallSubscriber, Item};
 use crate::voice::Input;
 
@@ -33,6 +38,33 @@ const RECONNECT_INITIAL: Duration = Duration::from_secs(1);
 /// How long a round-trip check waits for the bridge's pong.
 const TEST_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The network's time limits. Not owner settings: the defaults are dotdot's own satellite
+/// values, and the tests shorten them.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// The longest a write may take: a message, a batch of audio frames, a ping. 20 ms
+    /// frames that can't leave for this long are no conversation any more.
+    pub send: Duration,
+    /// The longest the closing handshake may take before the socket is dropped anyway.
+    pub close: Duration,
+    /// A ping after this long without one.
+    pub ping_interval: Duration,
+    /// The link is dead after this long without a message from the bridge.
+    pub liveness: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        let session = pinna_dots::SessionConfig::default();
+        Timing {
+            send: Duration::from_secs(5),
+            close: Duration::from_secs(2),
+            ping_interval: session.ping_interval,
+            liveness: session.liveness_timeout,
+        }
+    }
+}
+
 pub struct Deps {
     pub dots: Arc<Dots>,
     /// The speaker's live lane; `None` on a computer without a speaker.
@@ -40,6 +72,7 @@ pub struct Deps {
     pub brain: mpsc::Sender<Input>,
     /// Sent in `hello`: the satellite's name, which the bridge logs.
     pub device_id: String,
+    pub timing: Timing,
 }
 
 pub async fn run(deps: Deps) {
@@ -47,6 +80,8 @@ pub async fn run(deps: Deps) {
         tracing::error!("dots: the task started twice");
         return;
     };
+    let notes = forward_notes(deps.brain.clone());
+    let mut controls = deps.dots.subscribe_controls();
     let mut settings = deps.dots.subscribe_settings();
     let mut status = Status::default();
     loop {
@@ -68,14 +103,24 @@ pub async fn run(deps: Deps) {
                         }
                         cmd = commands.recv() => match cmd {
                             None => return,
-                            Some(cmd) => refuse_while_off(cmd, &file),
+                            Some(cmd) => refuse_while_off(cmd, &file, &notes),
                         },
+                        changed = controls.changed() => {
+                            // Nothing to stop or mute without a link; keep the newest.
+                            if changed.is_err() {
+                                return;
+                            }
+                            controls.borrow_and_update();
+                        }
                     }
                 }
             }
             Some(link) => {
-                let mut runner = Runner::new(&deps, link, &mut status);
-                if !runner.run(&mut commands, &mut settings).await {
+                let mut runner = Runner::new(&deps, link, &mut status, &notes, &controls);
+                if !runner
+                    .run(&mut commands, &mut settings, &mut controls)
+                    .await
+                {
                     return;
                 }
             }
@@ -83,7 +128,22 @@ pub async fn run(deps: Deps) {
     }
 }
 
-fn refuse_while_off(cmd: Command, file: &DotsFile) {
+/// Hands the task's notes to the Brain in order, without ever making the task wait: the
+/// audio path keeps running while the Brain is busy, and no note is dropped, so an end
+/// always resets the ring, the tones and the live lane's gain.
+fn forward_notes(brain: mpsc::Sender<Input>) -> mpsc::UnboundedSender<Note> {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(note) = rx.recv().await {
+            if brain.send(Input::Dots(note)).await.is_err() {
+                return;
+            }
+        }
+    });
+    tx
+}
+
+fn refuse_while_off(cmd: Command, file: &DotsFile, notes: &mpsc::UnboundedSender<Note>) {
     match cmd {
         Command::Test(reply) => {
             let message = if file.enabled {
@@ -97,8 +157,10 @@ fn refuse_while_off(cmd: Command, file: &DotsFile) {
                 message,
             )));
         }
-        Command::Start(_) => tracing::info!("dots: no call: ChatGPT Dots is off"),
-        Command::Stop | Command::Mute(_) => {}
+        Command::Start { .. } => {
+            tracing::info!("dots: no call: ChatGPT Dots is off");
+            let _ = notes.send(Note::StartDropped);
+        }
     }
 }
 
@@ -125,6 +187,9 @@ struct Runner<'a> {
     deps: &'a Deps,
     link: LinkSettings,
     status: &'a mut Status,
+    notes: mpsc::UnboundedSender<Note>,
+    /// The stops this link has acted on.
+    stops_seen: u64,
     session: Session,
     backoff: Backoff,
     mic: Option<CallSubscriber>,
@@ -133,17 +198,23 @@ struct Runner<'a> {
 }
 
 impl<'a> Runner<'a> {
-    fn new(deps: &'a Deps, link: LinkSettings, status: &'a mut Status) -> Self {
-        let session = Session::new(
-            link.session(&deps.device_id),
-            deps.dots.is_muted(),
-            Instant::now(),
-        );
+    fn new(
+        deps: &'a Deps,
+        link: LinkSettings,
+        status: &'a mut Status,
+        notes: &mpsc::UnboundedSender<Note>,
+        controls: &watch::Receiver<Controls>,
+    ) -> Self {
+        let now = *controls.borrow();
+        let session = Session::new(session_config(deps, &link), now.muted, Instant::now());
         let backoff = Backoff::new(RECONNECT_INITIAL, link.reconnect_max);
         Runner {
             deps,
             link,
             status,
+            notes: notes.clone(),
+            // A stop from before this link has nothing to end.
+            stops_seen: now.stops,
             session,
             backoff,
             mic: None,
@@ -157,11 +228,18 @@ impl<'a> Runner<'a> {
         &mut self,
         commands: &mut mpsc::Receiver<Command>,
         settings: &mut watch::Receiver<DotsFile>,
+        controls: &mut watch::Receiver<Controls>,
     ) -> bool {
         loop {
             self.set_link(Link::Connecting, None);
             let connected = tokio::select! {
                 r = link::connect(&self.link.endpoint, &self.link.token) => Some(r),
+                changed = controls.changed() => {
+                    if changed.is_err() { return false; }
+                    // A stop or a mute while connecting: apply it, then connect again.
+                    self.apply_controls(controls);
+                    None
+                }
                 changed = settings.changed() => {
                     if changed.is_err() { return false; }
                     if self.settings_still_apply(settings) { None } else {
@@ -176,7 +254,7 @@ impl<'a> Runner<'a> {
                     let since = Instant::now();
                     self.status.last_connected = Some(SystemTime::now());
                     tracing::info!(bridge = %self.link.endpoint, "dots: connected");
-                    match self.pump(socket, commands, settings).await {
+                    match self.pump(socket, commands, settings, controls).await {
                         LinkEnd::Exit => return false,
                         LinkEnd::Settings => return true,
                         LinkEnd::Lost(why) => {
@@ -193,7 +271,7 @@ impl<'a> Runner<'a> {
             self.session.on_disconnected(Instant::now());
             self.drain();
             self.backoff.connection_ended(lasted);
-            match self.wait(commands, settings).await {
+            match self.wait(commands, settings, controls).await {
                 Some(LinkEnd::Exit) => return false,
                 Some(LinkEnd::Settings) => return true,
                 Some(LinkEnd::Lost(_)) | None => {}
@@ -206,7 +284,7 @@ impl<'a> Runner<'a> {
         let file = settings.borrow_and_update().clone();
         match file.link() {
             Some(next) if next.same_link(&self.link) => {
-                self.session.set_config(next.session(&self.deps.device_id));
+                self.session.set_config(session_config(self.deps, &next));
                 self.backoff = Backoff::new(RECONNECT_INITIAL, next.reconnect_max);
                 self.link = next;
                 true
@@ -237,6 +315,7 @@ impl<'a> Runner<'a> {
         &mut self,
         commands: &mut mpsc::Receiver<Command>,
         settings: &mut watch::Receiver<DotsFile>,
+        controls: &mut watch::Receiver<Controls>,
     ) -> Option<LinkEnd> {
         let jitter = Duration::from_millis(fastrand::u64(0..=500));
         let until = (self.link.reconnect || self.session.phase().in_call())
@@ -263,10 +342,14 @@ impl<'a> Runner<'a> {
                         return Some(LinkEnd::Settings);
                     }
                 }
+                changed = controls.changed() => {
+                    if changed.is_err() { return Some(LinkEnd::Exit); }
+                    self.apply_controls(controls);
+                    self.drain();
+                }
                 cmd = commands.recv() => {
                     let Some(cmd) = cmd else { return Some(LinkEnd::Exit) };
-                    let connect_now = matches!(cmd, Command::Start(_) | Command::Test(_));
-                    self.command(cmd);
+                    let connect_now = self.command(cmd, controls);
                     self.drain();
                     if connect_now {
                         self.backoff.reset();
@@ -282,7 +365,9 @@ impl<'a> Runner<'a> {
         socket: link::Socket,
         commands: &mut mpsc::Receiver<Command>,
         settings: &mut watch::Receiver<DotsFile>,
+        controls: &mut watch::Receiver<Controls>,
     ) -> LinkEnd {
+        let timing = self.deps.timing;
         let (mut sink, mut stream) = socket.split();
         self.session.on_connected(Instant::now());
         self.set_link(Link::Connecting, None);
@@ -317,17 +402,22 @@ impl<'a> Runner<'a> {
                     // Another subscriber took the tap; the session decides on the next event.
                     None => self.mic = None,
                 },
+                changed = controls.changed() => {
+                    if changed.is_err() { break LinkEnd::Exit; }
+                    self.apply_controls(controls);
+                }
                 cmd = commands.recv() => {
                     let Some(cmd) = cmd else { break LinkEnd::Exit };
                     if let Command::Test(reply) = cmd {
-                        if let Err(e) = sink.send(Message::Ping(Vec::new().into())).await {
+                        let ping = Message::Ping(Vec::new().into());
+                        if let Err(e) = timed(timing.send, sink.send(ping)).await {
                             let _ = reply.send(TestResult::Failed(error(
-                                ErrorKind::Unreachable, "link_lost", &e.to_string())));
-                            break LinkEnd::Lost(e.to_string());
+                                ErrorKind::Unreachable, "link_lost", &e)));
+                            break LinkEnd::Lost(e);
                         }
                         self.test = Some((Instant::now(), reply));
                     } else {
-                        self.command(cmd);
+                        self.command(cmd, controls);
                     }
                 }
                 _ = sleep_until(tick) => self.session.on_tick(Instant::now()),
@@ -348,7 +438,10 @@ impl<'a> Runner<'a> {
                 }
             }
         };
-        let _ = sink.send(Message::Close(None)).await;
+        // A bridge that stopped reading can't hold the task here.
+        if let Err(e) = timed(timing.close, sink.send(Message::Close(None))).await {
+            tracing::debug!("dots: closing: {e}");
+        }
         if let Some((_, reply)) = self.test.take() {
             let _ = reply.send(TestResult::Failed(error(
                 ErrorKind::Unreachable,
@@ -368,38 +461,53 @@ impl<'a> Runner<'a> {
         }
     }
 
-    fn command(&mut self, cmd: Command) {
+    /// Acts on a queued command. Returns true when it wants a connection now.
+    fn command(&mut self, cmd: Command, controls: &mut watch::Receiver<Controls>) -> bool {
         let now = Instant::now();
         match cmd {
-            Command::Start(source) => {
+            Command::Start {
+                source,
+                after_stops,
+            } => {
+                // The newest mute and stops first: a stop asked for after this start wins,
+                // even when its change is still waiting in the select.
+                self.apply_controls(controls);
+                if after_stops < self.stops_seen {
+                    tracing::info!("dots: a start was cancelled by a later stop");
+                    let _ = self.notes.send(Note::StartDropped);
+                    return false;
+                }
                 if !self.session.start_call(source, now) {
                     tracing::info!("dots: no call: one is in progress or the microphones are off");
+                    let _ = self.notes.send(Note::StartDropped);
+                    return false;
                 }
+                true
             }
-            Command::Stop => {
-                self.session.stop_call(EndReason::Local);
-            }
-            Command::Mute(muted) => self.session.set_muted(muted),
             Command::Test(reply) => {
                 // Not connected: the wait ends and a connection attempt answers it.
                 self.test = Some((now, reply));
+                true
             }
         }
     }
 
-    /// Sends what the session queued.
+    /// Applies the newest mute, and ends the call for a stop this link hasn't seen.
+    fn apply_controls(&mut self, controls: &mut watch::Receiver<Controls>) {
+        let c = *controls.borrow_and_update();
+        self.session.set_muted(c.muted);
+        if c.stops > self.stops_seen {
+            self.stops_seen = c.stops;
+            self.session.stop_call(EndReason::Local);
+        }
+    }
+
+    /// Sends what the session queued, within the send limit.
     async fn flush<S>(&mut self, sink: &mut S) -> Result<(), String>
     where
         S: futures::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
     {
-        while let Some(t) = self.session.poll_transmit() {
-            let msg = match t {
-                Transmit::Text(s) => Message::Text(s.into()),
-                Transmit::Binary(b) => Message::Binary(b.into()),
-            };
-            sink.feed(msg).await.map_err(|e| e.to_string())?;
-        }
-        sink.flush().await.map_err(|e| e.to_string())
+        send_queued(&mut self.session, sink, self.deps.timing.send).await
     }
 
     /// Acts on the session's events. Returns true when the link must be dropped.
@@ -501,11 +609,50 @@ impl<'a> Runner<'a> {
     }
 
     fn note(&self, note: Note) {
-        // try_send: the audio path never waits for the Brain. A lost note only delays the
-        // ring until the next one.
-        if self.deps.brain.try_send(Input::Dots(note)).is_err() {
-            tracing::debug!("dots: the Brain's queue is full; a note was dropped");
+        let _ = self.notes.send(note);
+    }
+}
+
+/// The session's limits from the owner's settings, with the network's timing.
+fn session_config(deps: &Deps, link: &LinkSettings) -> pinna_dots::SessionConfig {
+    pinna_dots::SessionConfig {
+        ping_interval: deps.timing.ping_interval,
+        liveness_timeout: deps.timing.liveness,
+        ..link.session(&deps.device_id)
+    }
+}
+
+/// Sends everything `session` queued, and gives up after `limit`: a socket whose peer
+/// stopped reading would otherwise block the task, and with it the stop and the mute.
+async fn send_queued<S>(session: &mut Session, sink: &mut S, limit: Duration) -> Result<(), String>
+where
+    S: futures::Sink<Message, Error = tokio_tungstenite::tungstenite::Error> + Unpin,
+{
+    timed(limit, async {
+        while let Some(t) = session.poll_transmit() {
+            let msg = match t {
+                Transmit::Text(s) => Message::Text(s.into()),
+                Transmit::Binary(b) => Message::Binary(b.into()),
+            };
+            sink.feed(msg).await?;
         }
+        sink.flush().await
+    })
+    .await
+}
+
+/// `write` within `limit`, as one sentence on failure.
+async fn timed<T>(
+    limit: Duration,
+    write: impl Future<Output = Result<T, tokio_tungstenite::tungstenite::Error>>,
+) -> Result<T, String> {
+    match tokio::time::timeout(limit, write).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err(format!(
+            "the bridge took more than {} s to take data",
+            limit.as_secs_f32()
+        )),
     }
 }
 
@@ -537,7 +684,55 @@ fn i16_samples(pcm: &[u8]) -> Vec<i16> {
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
     use super::*;
+
+    /// A socket whose peer stopped reading: it never takes another message.
+    struct Stuck;
+
+    impl futures::Sink<Message> for Stuck {
+        type Error = tokio_tungstenite::tungstenite::Error;
+        fn poll_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+        fn start_send(self: Pin<&mut Self>, _: Message) -> Result<(), Self::Error> {
+            unreachable!("poll_ready never said ready")
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+        fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_send_to_a_bridge_that_stopped_reading_gives_up_after_the_limit() {
+        let mut session = Session::new(pinna_dots::SessionConfig::default(), false, Instant::now());
+        session.on_connected(Instant::now()); // queues the hello
+        let limit = Duration::from_secs(5);
+        let started = tokio::time::Instant::now();
+        let result = send_queued(&mut session, &mut Stuck, limit).await;
+        let e = result.expect_err("a stuck socket must not count as sent");
+        assert!(e.contains("more than 5 s"), "{e}");
+        assert_eq!(started.elapsed(), limit);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closing_a_stuck_socket_gives_up_after_the_close_limit() {
+        let limit = Timing::default().close;
+        let started = tokio::time::Instant::now();
+        let mut sink = Stuck;
+        let result = timed(
+            limit,
+            futures::SinkExt::send(&mut sink, Message::Close(None)),
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(started.elapsed(), limit);
+    }
 
     #[test]
     fn samples_round_trip_through_little_endian_bytes() {

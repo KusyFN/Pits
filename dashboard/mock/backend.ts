@@ -1,4 +1,4 @@
-// A made-up satellite for `npm run dev:mock`: DeviceService, AssistantService and PeopleService
+// A made-up satellite for `npm run dev:mock`: DeviceService, AssistantService, PeopleService and DotsService
 // answered from memory, so the dashboard shows data with no satellite or
 // virtual Echo Dot. Reads and the settings a page changes work and push a new
 // Status; what needs real hardware answers that the mock doesn't do it. Every
@@ -10,6 +10,13 @@ import type { GenService, GenServiceMethods } from "@bufbuild/protobuf/codegenv2
 import { Code, ConnectError, type HandlerContext, type ServiceImpl } from "@connectrpc/connect";
 
 import { RING_PIXELS } from "../../design/ring.ts";
+import {
+  DotsCallPhase,
+  DotsLink,
+  DotsService,
+  DotsSettingsSchema,
+  DotsStatusSchema,
+} from "../src/gen/pinna/v1/dots_pb.ts";
 import {
   type Assistant,
   AssistantSchema,
@@ -1306,3 +1313,69 @@ function implement<S extends GenService<GenServiceMethods>>(
 export const deviceImpl = implement(DeviceService, device);
 export const assistantImpl = implement(AssistantService, assistant);
 export const peopleImpl = implement(PeopleService, people);
+
+// ChatGPT Dots (ADR 0050): a bridge that is always reachable. A call only
+// changes the phase; no audio flows. The token is kept as its last four
+// characters, as the satellite shows it.
+const dotsSettings = create(DotsSettingsSchema, {
+  url: "ws://100.64.0.5:8765/ws",
+  idleTimeoutS: 90,
+  maxCallS: 1800,
+  reconnect: true,
+  reconnectMaxS: 30,
+  revision: 1n,
+});
+const dotsStatus = create(DotsStatusSchema, { link: DotsLink.OFF, phase: DotsCallPhase.IDLE });
+
+function dotsLinkFollowsSettings() {
+  dotsStatus.link = dotsSettings.enabled ? DotsLink.CONNECTED : DotsLink.OFF;
+  dotsStatus.backend = dotsSettings.enabled ? "chatgpt-dot-call" : "";
+  if (dotsSettings.enabled) dotsStatus.lastConnectedMs = BigInt(Date.now());
+  else dotsStatus.phase = DotsCallPhase.IDLE;
+}
+
+const dots: Partial<ServiceImpl<typeof DotsService>> = {
+  getDots: () => ({ settings: dotsSettings, status: dotsStatus }),
+  setDots(req) {
+    if (req.revision !== dotsSettings.revision)
+      throw new ConnectError("The settings changed since you loaded them. Reload and try again.", Code.Aborted);
+    if (req.token !== undefined) {
+      dotsSettings.tokenSet = true;
+      dotsSettings.tokenLast4 = req.token.slice(-4);
+    }
+    if (req.clearToken) {
+      dotsSettings.tokenSet = false;
+      dotsSettings.tokenLast4 = "";
+    }
+    if (req.enabled && !dotsSettings.tokenSet)
+      throw new ConnectError("Set the bridge's token before you turn ChatGPT Dots on.", Code.FailedPrecondition);
+    Object.assign(dotsSettings, {
+      enabled: req.enabled,
+      url: req.url,
+      wakeWord: req.wakeWord,
+      actionButton: req.actionButton,
+      idleTimeoutS: req.idleTimeoutS,
+      maxCallS: req.maxCallS,
+      reconnect: req.reconnect,
+      reconnectMaxS: req.reconnectMaxS,
+      revision: dotsSettings.revision + 1n,
+    });
+    dotsLinkFollowsSettings();
+    return { settings: dotsSettings, status: dotsStatus };
+  },
+  testDots: () => ({ ok: dotsSettings.enabled, backend: dotsStatus.backend, roundTripMs: 12 }),
+  startDotsCall() {
+    if (!dotsSettings.enabled)
+      throw new ConnectError("ChatGPT Dots is off. Turn it on first.", Code.FailedPrecondition);
+    dotsStatus.phase = DotsCallPhase.LISTENING;
+    dotsStatus.callSinceMs = BigInt(Date.now());
+    return { status: dotsStatus };
+  },
+  endDotsCall() {
+    dotsStatus.phase = DotsCallPhase.IDLE;
+    dotsStatus.callSinceMs = 0n;
+    return { status: dotsStatus };
+  },
+};
+
+export const dotsImpl = implement(DotsService, dots);

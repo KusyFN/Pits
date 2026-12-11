@@ -6,8 +6,9 @@ import type { Plugin } from "vite";
 
 import { AssistantService } from "../src/gen/pinna/v1/assistant_pb.ts";
 import { DeviceService } from "../src/gen/pinna/v1/device_pb.ts";
+import { DotsService } from "../src/gen/pinna/v1/dots_pb.ts";
 import { PeopleService } from "../src/gen/pinna/v1/people_pb.ts";
-import { assistantImpl, deviceImpl, peopleImpl } from "./backend.ts";
+import { assistantImpl, deviceImpl, dotsImpl, peopleImpl } from "./backend.ts";
 
 export function mockBackend(): Plugin {
   return {
@@ -18,6 +19,7 @@ export function mockBackend(): Plugin {
           router.service(DeviceService, deviceImpl);
           router.service(AssistantService, assistantImpl);
           router.service(PeopleService, peopleImpl);
+          router.service(DotsService, dotsImpl);
         },
       });
       // Not `use(path, ...)`: it strips the prefix, and the adapter routes on the full path.

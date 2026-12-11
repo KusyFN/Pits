@@ -21,6 +21,7 @@
   import SatelliteGroupPage from "./pages/assistant/SatelliteGroupPage.svelte";
   import Reminders from "./pages/assistant/Reminders.svelte";
   import Services from "./pages/assistant/Services.svelte";
+  import Dots from "./pages/assistant/Dots.svelte";
   import Tools from "./pages/assistant/Tools.svelte";
   import LightRing from "./pages/LightRing.svelte";
   import Logs from "./pages/Logs.svelte";
@@ -252,6 +253,7 @@
         {:else if page.path === "/voice/ring"}<LightRing />
         {:else if page.path === "/assistant"}<Assistant />
         {:else if page.path === "/assistant/services"}<Services />
+        {:else if page.path === "/assistant/dots"}<Dots />
         {:else if page.path === "/assistant/conversation"}<Conversation />
         {:else if page.path === "/assistant/tools"}<Tools />
         {:else if page.path === "/assistant/reminders"}<Reminders />

@@ -110,6 +110,11 @@ const SUBPAGES: Omit<Page, "section">[] = [
     description: "Turn a satellite in a room into a baby monitor, and play that room on another satellite.",
   },
   {
+    path: "/assistant/dots",
+    title: "ChatGPT Dots",
+    description: "Calls to ChatGPT Dots through a dotdot bridge in your home: the bridge, the wake word and the limits.",
+  },
+  {
     path: "/system/password",
     title: "Password and tokens",
     description: "Who can use the dashboard: its password, signing out, and tokens for Prometheus and agents.",

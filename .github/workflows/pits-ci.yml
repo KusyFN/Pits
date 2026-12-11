@@ -1,0 +1,64 @@
+name: pits-ci
+
+# Pits's own checks (docs/pits.md). Pinna's ci.yml builds the flake on
+# nixbuild.net with a token that this fork doesn't have, so the fork turns
+# that workflow off and runs the same checks here on GitHub's runners:
+# `just check` (fmt, clippy, the workspace's tests) and the dashboard's checks
+# and build. Nothing here needs a secret, so pull requests from forks run too.
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pits-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      # rustup is on the runner; rust-toolchain.toml names the version and the
+      # components, and the first cargo call installs them.
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  dashboard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install
+        working-directory: dashboard
+        run: npm ci
+
+      # Design tokens, the generated API code (fails when it is stale), the
+      # unit tests and svelte-check.
+      - name: Check
+        working-directory: dashboard
+        run: npm run check
+
+      - name: Build
+        working-directory: dashboard
+        run: npm run build

@@ -1,0 +1,172 @@
+name: pits-image
+
+# Builds the Pits image for the Echo Dot (2nd gen): the signed root, the boot
+# image, the signed update manifest, flash-gen2.sh and SHA256SUMS
+# (docs/pits.md, "Image and signing").
+#
+# Pits signs with its own key, never with Pinna's (keys/release.pub):
+# - A pits-v* tag signs with PITS_RELEASE_KEY (a secret in the protected
+#   "pits-release" environment) and PITS_RELEASE_PUB (a variable there), and
+#   uploads the files to a draft release. Pinna's release.yml takes v* tags,
+#   so the two never start on the same tag.
+# - Started by hand, it builds the same with a throwaway key and keeps the
+#   files as a workflow artifact for 7 days: for testing this workflow, never
+#   for devices.
+# A build that would compile in keys/release.pub stops: such an image would
+# accept Pinna's updates and replace Pits.
+#
+# It follows Pinna's release.yml, without nixbuild.net (this fork has no
+# token): Nix builds every part on the runner, which takes hours the first
+# time.
+on:
+  push:
+    tags: ["pits-v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: pits-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    environment: ${{ github.event_name == 'push' && 'pits-release' || 'pits-dry-run' }}
+    permissions:
+      contents: write
+    env:
+      PINNA_RELEASE: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner's preinstalled SDKs take most of its disk; the Nix store
+      # needs it for the cross GCC, the kernel and the Rust builds.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # The same as release.yml: mkosi needs user namespaces, and the armhf
+      # packages' maintainer scripts run under QEMU.
+      - name: Let mkosi use user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y uidmap
+          grep -q "^$USER:" /etc/subuid || echo "$USER:100000:65536" | sudo tee -a /etc/subuid
+          grep -q "^$USER:" /etc/subgid || echo "$USER:100000:65536" | sudo tee -a /etc/subgid
+
+      - name: Run ARM binaries under QEMU
+        run: |
+          sudo apt-get install -y qemu-user-static
+          grep -q '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-arm || {
+            cat /proc/sys/fs/binfmt_misc/qemu-arm || true
+            echo "QEMU for ARM is not registered with the F flag" >&2
+            exit 1
+          }
+
+      - uses: nixbuild/nix-quick-install-action@v35
+        with:
+          nix_conf: |
+            experimental-features = nix-command flakes
+
+      # A tag pits-v<major>.<minor>.<patch>[-beta.<n>] gives the version.
+      - name: Version
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            [[ $GITHUB_REF_NAME =~ ^pits-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$ ]] || {
+              echo "$GITHUB_REF_NAME is not a Pits release tag: pits-v<major>.<minor>.<patch> or pits-v<major>.<minor>.<patch>-beta.<n>" >&2
+              exit 1
+            }
+            v=${GITHUB_REF_NAME#pits-v}
+          else
+            v=0.0.0-dryrun.${GITHUB_RUN_NUMBER}.g${GITHUB_SHA::7}
+          fi
+          echo "PINNA_VERSION=$v" >> "$GITHUB_ENV"
+          echo "PINNA_NOTES_URL=https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          echo "PINNA_SUMMARY=Pits $v: Pinna with ChatGPT Dots calls." >> "$GITHUB_ENV"
+
+      - name: Signing key
+        if: github.event_name == 'push'
+        env:
+          KEY: ${{ secrets.PITS_RELEASE_KEY }}
+          PUB: ${{ vars.PITS_RELEASE_PUB }}
+        run: |
+          [ -n "$KEY" ] || { echo "PITS_RELEASE_KEY is not set in the pits-release environment" >&2; exit 1; }
+          [ -n "$PUB" ] || { echo "PITS_RELEASE_PUB is not set in the pits-release environment" >&2; exit 1; }
+          umask 077
+          mkdir -p secrets
+          printf '%s\n' "$KEY" > secrets/release.key
+          printf '%s\n' "$PUB" > secrets/release.pub
+
+      - name: Throwaway key (dry run)
+        if: github.event_name != 'push'
+        run: |
+          PINNA_IMAGE=$(nix build --no-link --print-out-paths .#rust-x86)/bin/pinna-image nix develop .#release -c just keygen
+
+      # Every part but the root, from the flake, with secrets/release.pub
+      # compiled in (--impure: the version and the key come from the
+      # environment).
+      - name: Parts
+        run: |
+          export PINNA_RELEASE_PUB=$PWD/secrets/release.pub
+          pub=$(tr -d '[:space:]' < secrets/release.pub)
+          [ "$pub" != "$(tr -d '[:space:]' < keys/release.pub)" ] || {
+            echo "secrets/release.pub is Pinna's project key: Pits signs with its own key" >&2
+            exit 1
+          }
+          nix build --impure --print-build-logs .#release-parts -o build/parts
+          compiled=$(build/parts/pinna-image key | head -n1)
+          [ "$compiled" = "$pub" ] || { echo "the build does not compile in secrets/release.pub" >&2; exit 1; }
+          echo "PINNA_IMAGE=$PWD/build/parts/pinna-image" >> "$GITHUB_ENV"
+          mkdir -p build/rootfs-extra build/debs target/armv7-unknown-linux-musleabihf/release
+          cp -r build/parts/rootfs-extra/. build/rootfs-extra/
+          chmod -R u+w build/rootfs-extra
+          install -m0644 -t build/debs build/parts/debs/*.deb
+          install -m0644 -t build build/parts/pinna-boot.img build/parts/pinna-boot-mt8519.itb
+          install -m0755 build/parts/pinna-bootctl target/armv7-unknown-linux-musleabihf/release/pinna-bootctl
+
+      - name: Root
+        run: nix develop .#release -c scripts/build-root.sh
+
+      # Pits is made for the Echo Dot (2nd gen) only.
+      - name: Release files
+        env:
+          PINNA_MODELS: echo-dot-2
+        run: nix develop .#release -c just --no-deps release
+
+      - name: Check the files
+        run: |
+          cd build/release
+          sha256sum -c SHA256SUMS
+          "$PINNA_IMAGE" verify pinna-*.root.img
+          ls -l
+
+      - name: Draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(mktemp)
+          {
+            echo "Pits $PINNA_VERSION for the Echo Dot (2nd gen)."
+            echo
+            echo "Install and recovery: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/pits.md"
+            echo "Signed with: $(tr -d '[:space:]' < secrets/release.pub)"
+            echo
+            echo '```'
+            cat build/release/SHA256SUMS
+            echo '```'
+          } > "$notes"
+          prerelease=()
+          [[ $PINNA_VERSION != *-* ]] || prerelease=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${prerelease[@]}" \
+            --title "Pits $PINNA_VERSION" --notes-file "$notes" build/release/*
+
+      - name: Keep the dry run's files
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pits-${{ env.PINNA_VERSION }}-throwaway-key-not-for-devices
+          path: build/release/
+          retention-days: 7

@@ -265,6 +265,10 @@ In the release folder, `flash-gen2.sh` checks each file against
 `SHA256SUMS` before it writes it. `check` reads the device and writes
 nothing.
 
+For a first install, follow [the device test checklist](pits-device-test.md):
+it puts the backup and the recovery steps first, and records what to check
+on the satellite.
+
 ### Recover
 
 - **The satellite boots, but Pits misbehaves.** Turn **ChatGPT Dots** off on
@@ -279,18 +283,20 @@ nothing.
 
 ## Tests
 
-| Test | Where it runs | Result (2026-12-11) |
+| Test | Where it runs | Result (2026-12-11, 2026-12-12) |
 | --- | --- | --- |
 | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` | Docker, `rust:1.95-bookworm` (aarch64) | Clean |
 | `cargo test --workspace` | Docker, as above | All crates but one passed. `pinna-dots`: 11 unit tests and 26 session tests. `pinnad`: 1454 passed, 1 failed, 1 ignored. The failure is `sendspin::tests::a_session_from_the_handshake_to_audio_in_the_lane`, which fails the same way on upstream's `main` (d04dd15) in this container, without any Pits change: see "Known issues" |
-| `pinnad`'s `dots` module: 24 tests | A mock dotdot bridge on loopback, and unit tests | Passed. Besides the earlier ones: a stop and a mute while the start queue is full, a bridge that goes silent during a call (the link drops after the liveness timeout, the call ends with `link_lost`, no audio follows, the satellite reconnects), a bridge with another audio format (no start, an `incompatible` error), and the send and close time limits against a socket that never takes data |
+| `pinnad`'s `dots` module: 29 tests | A mock dotdot bridge on loopback, and unit tests | Passed. Besides the earlier ones: a stop and a mute while the start queue is full, a bridge that goes silent during a call (the link drops after the liveness timeout, the call ends with `link_lost`, no audio follows, the satellite reconnects), a bridge with another audio format (no start, an `incompatible` error), and the send and close time limits against a socket that never takes data |
 | Brain tests for ChatGPT Dots: 14 | Unit tests, no task | Passed: the dashboard's start refused like a wake word's (alarm, open call, request), no request from the dashboard during a call, the start claim keeping Home Assistant out, a press right after a start cancelling it, a timer alarm ending the call, the dashboard's end, and a dropped start releasing the claim |
 | `pinna-dots` compatibility | Session tests | Passed: protocol version 2, 24 kHz, and another encoding, channel count or frame length are refused; the expected format or none starts the call |
 | Compatibility with dotdot's own bridge | dotdot's `BridgeServer` at `e02bb08`, unmodified, with an echo backend instead of Chrome, in a throwaway harness | Passed: a wrong token gets 401, `hello` and `welcome`, a start, 10 frames there and back, a stop. Not repeated after the compatibility check, which accepts dotdot's `welcome` as the session tests show |
 | Dashboard: `npm run check` (design tokens, generated code, unit tests, `svelte-check --fail-on-warnings`) | macOS | Passed |
 | Dashboard in a browser | `npm run dev:mock` | Saving the token, turning ChatGPT Dots on, starting and ending a call, a refused public `ws://` address, unsaved text surviving a switch |
 | `pits-ci.yml` | GitHub Actions, `ubuntu-24.04` | Passed (run 48794099827): fmt, clippy, every test of the workspace, the dashboard's check and build |
-| `pits-image.yml` | GitHub Actions | Not run yet: GitHub starts a workflow by hand only when it is on the default branch, `main` |
+| `pits-image.yml`, a dry run | GitHub Actions, `ubuntu-24.04` (run 48813827565, 1 h 13 min) | Passed: every part built on the runner, the root and the boot image, `SHA256SUMS` checked (`OK` for every file), the root's signature and dm-verity hash checked by `pinna-image verify`. The signed manifest names only `echo-dot-2`. Signed with a throwaway key, nothing uploaded. The release files also hold `install-echo-dot-5.sh` and `pinna-boot-mt8519.itb`, which upstream's `just release` always copies; no Echo Dot (5th gen) uses them, because the manifest doesn't name that model |
+| Start expiry | Mock bridge on loopback | Passed: a start older than 10 s is dropped with `StartDropped`, no trigger reaches the bridge, and a start asked for afterwards opens a call. Without the expiry check the test fails (5 of 5 runs) |
+| Stop and mute on a stalled link | The task's pump against a stand-in bridge over an in-memory pipe of 4 KiB, which fills when the bridge stops reading; send limit 500 ms, close limit 200 ms | Passed, 20 runs each. A stop or a mute during a stall that clears reaches the bridge first, about 50 ms after it was asked for (the rest of the stall), and no frame captured after it is sent. During a stall that doesn't clear, the link drops about 0.6 s after the stop (the blocked send's limit, then the close's), and no frame from after the stop is sent. Without the fix that applies a stop or a mute before the next microphone frame, the first test failed in 4 of 5 runs |
 
 Not run:
 
@@ -303,8 +309,10 @@ Not run:
   (`just models`), which weren't fetched.
 - `just esphome-conformance`: Pits adds no entity, but the suite wasn't run.
 - `just web-check` as a whole: its parts ran one by one, as above.
-- A Pits image signed with your own key: only you can create the key and
-  add it to the `pits-release` environment.
+- A Pits image signed with the Pits key: the key is in the `pits-release`
+  environment, which only a `pits-v*` tag can use. No tag was pushed yet.
+- The device test: [pits-device-test.md](pits-device-test.md) lists every
+  step, with what passes. None has run.
 - A "Hey Dot" model: none exists yet; see "Hey Dot" above.
 - The virtual machine tests (`just vm-test-x86` and the others).
 

@@ -104,6 +104,13 @@ and from the socket to the live lane.
   task reports the call or its end, no wake word, request, local run, call
   between satellites or calibration starts. The task reports a start it
   drops (`StartDropped`), which releases the claim.
+- **Starts expire.** A start carries the time it was asked for. The task
+  drops a start that waited in the queue for 10 s or longer
+  (`START_REQUEST_TTL`), for example behind a connection attempt. The claim
+  (30 s) outlasts that, and the build fails if it doesn't: a start the task
+  takes in time shows as a call before the claim lapses, and no call opens
+  after the claim lapsed, when another voice path may have the speaker and
+  the microphones.
 - **Ends and mutes are never queued.** Starts and connection tests go
   through a bounded queue, which refuses a start when it is full. A stop and
   a mute don't: they change a value the task watches (a count of stops and
@@ -115,7 +122,12 @@ and from the socket to the live lane.
   5 s, and a close that doesn't finish within 2 s, drop the link. A link on
   which nothing arrives for longer than the liveness timeout is dropped too.
   A dropped link ends the call (`link_lost`) and closes the uplink before
-  the reconnect starts.
+  the reconnect starts. While a send waits on a stalled link, the task
+  can't act on a stop or a mute; when the send goes through, the task
+  applies the newest stop and mute before it takes another microphone
+  frame, so no frame captured after a stop or a mute is sent. On the
+  satellite a mute also stops the capture loop from feeding the call at
+  once, whatever the link does.
 - **Compatibility.** The `welcome` must name protocol version 1 and the
   audio format the satellite sends, 16 kHz mono `pcm_s16le` in 20 ms frames,
   or have no format (dotdot's default). Otherwise the satellite drops the

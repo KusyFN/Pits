@@ -139,11 +139,18 @@ Pits signs with a key of its own, never with Pinna's `keys/release.pub`. The
 workflow stops if the key it would compile in is Pinna's: a satellite that
 trusts Pinna's key would install Pinna's updates and lose Pits.
 
-Started by hand (**Actions > pits-image > Run workflow**), it signs with a
-throwaway key and keeps the files as a workflow artifact for 7 days. Those
-files are for testing the workflow, never for a device. Without nixbuild.net
-the runner builds the cross compiler and the kernel itself, so the first run
-takes hours.
+The source of Pits is public; its images are not. The root contains
+Amazon's Wi-Fi and Bluetooth firmware and the microphone FPGA bitstream
+(`scripts/fetch-firmware.sh`), which carry no license. So the workflow never
+uploads a workflow artifact, which anyone with a GitHub account could download
+from a public repository. A release build goes to a draft release, which only
+people who can push to KusyFN/Pits see.
+
+Started by hand (**Actions > pits-image > Run workflow**), it is a dry run: it
+signs with a throwaway key, checks the files and uploads nothing. It can't
+read `PITS_RELEASE_KEY`, because the `pits-release` environment admits only
+`pits-v*` tags. Without nixbuild.net the runner builds the cross compiler and
+the kernel itself, so the first run takes hours.
 
 To build a release that you install:
 
@@ -169,11 +176,16 @@ To build a release that you install:
    git push origin pits-v0.1.0
    ```
 
-The workflow uploads the files to a draft release. Before you publish it,
-note that the root contains Amazon's Wi-Fi and Bluetooth firmware and the
-microphone FPGA bitstream (`scripts/fetch-firmware.sh`), which carry no
-license. Pinna publishes them in its releases; decide whether you do the same
-for Pits, or keep the release a draft and download the files yourself.
+The workflow uploads the files to a draft release. Keep it a draft and
+download the files from the release page while you're signed in to GitHub, or
+on your computer:
+
+```sh
+gh release download pits-v0.1.0 --repo KusyFN/Pits --dir pits-v0.1.0
+```
+
+Don't publish the release: publishing makes the images, with Amazon's
+firmware, public.
 
 To check downloaded files, in the folder that holds them:
 

@@ -9,9 +9,12 @@ name: pits-image
 #   "pits-release" environment) and PITS_RELEASE_PUB (a variable there), and
 #   uploads the files to a draft release. Pinna's release.yml takes v* tags,
 #   so the two never start on the same tag.
-# - Started by hand, it builds the same with a throwaway key and keeps the
-#   files as a workflow artifact for 7 days: for testing this workflow, never
-#   for devices.
+# - Started by hand, it builds the same with a throwaway key, checks the
+#   files and uploads nothing: for testing this workflow, never for devices.
+# Images stay private: the source is public, but a workflow artifact of a
+# public repository is downloadable by anyone with a GitHub account, and the
+# root contains Amazon's firmware (docs/pits.md, "Image and signing"). A draft
+# release is visible only to people who can push to the repository.
 # A build that would compile in keys/release.pub stops: such an image would
 # accept Pinna's updates and replace Pits.
 #
@@ -162,11 +165,3 @@ jobs:
           [[ $PINNA_VERSION != *-* ]] || prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag "${prerelease[@]}" \
             --title "Pits $PINNA_VERSION" --notes-file "$notes" build/release/*
-
-      - name: Keep the dry run's files
-        if: github.event_name != 'push'
-        uses: actions/upload-artifact@v7
-        with:
-          name: pits-${{ env.PINNA_VERSION }}-throwaway-key-not-for-devices
-          path: build/release/
-          retention-days: 7

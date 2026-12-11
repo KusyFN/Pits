@@ -3,6 +3,7 @@
 //! light entity and volume. Single task, all inputs arrive on one channel.
 
 mod call;
+mod dots;
 mod gesture;
 mod local;
 pub(crate) mod messages;
@@ -95,6 +96,8 @@ pub struct Shared {
     /// The room this satellite plays for another member, once the satellite
     /// group is up. Home Assistant's stop button uses it (ADR 0046).
     pub listener: std::sync::OnceLock<crate::monitor::play::Player>,
+    /// ChatGPT Dots calls (ADR 0050): their microphone tap, settings and state.
+    pub dots: Arc<crate::dots::Dots>,
 }
 
 /// The listener's room and whether its link is lost, for Home Assistant: an
@@ -174,6 +177,8 @@ pub enum Input {
     /// A call between members rings, is answered, carries audio or ends
     /// (ADR 0037).
     Call(crate::call::Event),
+    /// What the ChatGPT Dots connection task reports (ADR 0050).
+    Dots(crate::dots::Note),
     /// The dashboard waits for a press of Action (ADR 0029).
     Presence(Presence),
     /// A recording from the microphones started (ADR 0030). The Brain shows
@@ -920,6 +925,8 @@ pub struct Brain {
     call_last: Option<crate::call::machine::View>,
     call_end: Option<crate::call::Ended>,
     call_refusal: Option<crate::call::Refusal>,
+    /// The current ChatGPT Dots call opened, and its connected tone played (ADR 0050).
+    dots_connected_tone_played: bool,
 }
 
 /// Held announcements kept at most. Another one drops the oldest.
@@ -1101,6 +1108,7 @@ impl Brain {
             call_last: None,
             call_end: None,
             call_refusal: None,
+            dots_connected_tone_played: false,
             opts,
         }
     }
@@ -1288,7 +1296,9 @@ impl Brain {
                 // for the claim: no level to measure a request against.
                 self.last_wake_level = Some(level).filter(|&dbfs| dbfs > -120.0);
                 self.last_wake = Some((id.clone(), score));
-                if self.call.is_busy() {
+                if self.dots_takes_wake(&id) {
+                    // A ChatGPT Dots call starts, or one is running (ADR 0050).
+                } else if self.call.is_busy() {
                     self.call_wake(&id, level, score);
                 } else if self.wake_armed() && !self.muted() {
                     self.record_wake(WakeRecord::now(true, score, false, phrase.clone()));
@@ -1405,6 +1415,7 @@ impl Brain {
             Input::Message(delivery) => self.take_message(delivery, Instant::now()),
             Input::Monitor(note) => self.baby_monitor_note(note),
             Input::Call(event) => self.call_event(event),
+            Input::Dots(note) => self.dots_note(note),
             Input::Claim(claim) => {
                 let sink = self.claims.clone().filter(|sink| sink.on());
                 if let Some(sink) = sink
@@ -3148,6 +3159,8 @@ impl Brain {
                     tracing::info!("timer alarm dismissed");
                     self.end_ring(reminders::Ending::Heard);
                 } else if self.call_press(now) {
+                } else if self.dots_press() {
+                    // The press ended a ChatGPT Dots call (ADR 0050).
                 } else if self.calibration.is_some() {
                     self.end_calibration().await;
                 } else if self.phase != Phase::Idle {
@@ -3170,6 +3183,8 @@ impl Brain {
                     self.queue_missed_for_action();
                 } else if self.press_clears_notification() {
                     self.clear_notification().await;
+                } else if self.dots_free_press() {
+                    // The owner chose Action for ChatGPT Dots (ADR 0050).
                 } else {
                     // Muted too: the action says what it does then.
                     self.action_free_press(pending, Instant::now()).await;
@@ -4441,6 +4456,8 @@ impl Brain {
         if m {
             self.call_hang_up(crate::call::machine::EndReason::Muted);
         }
+        // The task closes a ChatGPT Dots call's microphone at once (ADR 0050).
+        self.shared.dots.set_muted(m);
         if m && self.calibration.is_some() {
             self.end_calibration().await;
         }
@@ -4834,6 +4851,8 @@ impl Brain {
         {
             tracing::info!("enrollment ended: {why}");
         }
+        // Idempotent: keeps the ChatGPT Dots task's mute in step from the first input on.
+        self.shared.dots.set_muted(self.muted());
         let phase = self.api_phase();
         if phase != std::mem::replace(&mut self.was_phase, phase) {
             crate::timeline::phase(phase);
@@ -4871,6 +4890,9 @@ impl Brain {
             // The wake word was heard: the ring shows Listening while the
             // others' claims are awaited, as for a request.
             Effect::Listening
+        } else if let Some(effect) = self.dots_base() {
+            // A ChatGPT Dots call: Thinking, Listening or Speaking (ADR 0050).
+            effect
         } else if self.bt_pairing_until.is_some() && self.phase == Phase::Idle {
             Effect::Pairing
         } else {

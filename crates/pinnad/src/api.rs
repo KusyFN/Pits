@@ -135,6 +135,8 @@ pub struct DeviceApi {
     /// The reminders and alarms, for the missed count and the next one in
     /// Status (ADR 0047).
     reminders: Option<Arc<Reminders>>,
+    /// ChatGPT Dots, served beside this service (ADR 0050).
+    dots: Option<Arc<crate::dots::api::DotsApi>>,
 }
 
 /// WatchRing sends at most one frame per this interval.
@@ -169,10 +171,21 @@ impl DeviceApi {
             recorder: None,
             timeline: None,
             reminders: None,
+            dots: None,
         }
     }
 
     /// Show the missed reminders and the next one in Status (ADR 0047).
+    /// Serve `DotsService` on the dashboard's listener (ADR 0050).
+    pub fn with_dots(mut self, dots: Arc<crate::dots::Dots>) -> Self {
+        self.dots = Some(Arc::new(crate::dots::api::DotsApi::new(dots)));
+        self
+    }
+
+    pub fn dots_api(&self) -> Option<Arc<crate::dots::api::DotsApi>> {
+        self.dots.clone()
+    }
+
     pub fn with_reminders(mut self, reminders: Arc<Reminders>) -> Self {
         self.reminders = Some(reminders);
         self

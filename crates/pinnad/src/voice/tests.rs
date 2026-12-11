@@ -2913,3 +2913,162 @@ async fn a_new_ring_replaces_the_ended_call() {
     assert!(snapshot.call_end.is_none());
     assert!(d.brain.call_end.is_none());
 }
+
+// ChatGPT Dots (ADR 0050): which wake words and presses go to a call.
+
+/// A device whose ChatGPT Dots is on with `wake_word` and the Action button, and the queue
+/// of what it asks the connection task, which doesn't run here.
+fn with_dots(
+    d: &mut Device,
+    wake_word: &str,
+) -> (Arc<crate::dots::Dots>, mpsc::Receiver<crate::dots::Command>) {
+    use crate::dots::config::{Edit, TokenEdit};
+    let dots = Arc::new(crate::dots::Dots::open(
+        &d._dir.path().join("settings.toml"),
+        0.0,
+    ));
+    dots.edit(Edit {
+        revision: 0,
+        enabled: true,
+        url: "ws://127.0.0.1:8765/ws".into(),
+        token: TokenEdit::Set(pinna_http::Secret::new("token")),
+        wake_word: wake_word.into(),
+        action_button: true,
+        idle_timeout_s: 90,
+        max_call_s: 1800,
+        reconnect: true,
+        reconnect_max_s: 30,
+    })
+    .unwrap();
+    let commands = dots.take_receiver().unwrap();
+    d.brain.shared = Arc::new(Shared {
+        dots: dots.clone(),
+        ..Shared::default()
+    });
+    (dots, commands)
+}
+
+fn in_dots_call(dots: &crate::dots::Dots, phase: pinna_dots::Phase) {
+    dots.publish(crate::dots::Status {
+        phase,
+        ..crate::dots::Status::default()
+    });
+}
+
+#[tokio::test]
+async fn the_dots_wake_word_starts_a_call_and_no_home_assistant_request() {
+    let mut d = Device::new();
+    let (_dots, mut commands) = with_dots(&mut d, "alexa_v0.1");
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.wake().await;
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::dots::Command::Start(
+            pinna_dots::TriggerSource::WakeWord
+        ))
+    ));
+    assert_eq!(d.brain.phase, Phase::Idle);
+    assert!(!d.brain.shared.streaming.load(Ordering::SeqCst));
+    d.expect(&[]);
+}
+
+#[tokio::test]
+async fn another_wake_word_goes_to_home_assistant_as_before() {
+    let mut d = Device::new();
+    let (_dots, mut commands) = with_dots(&mut d, "hey_dot");
+    d.listen().await;
+    assert!(commands.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_wake_word_during_a_dots_call_starts_nothing() {
+    let mut d = Device::new();
+    let (dots, mut commands) = with_dots(&mut d, "hey_dot");
+    in_dots_call(&dots, pinna_dots::Phase::Speaking);
+    d.ha(HaCommand::VoiceSubscribed(true)).await;
+    d.wake().await;
+    assert!(commands.try_recv().is_err());
+    assert_eq!(d.brain.phase, Phase::Idle);
+    d.expect(&[]);
+}
+
+#[tokio::test]
+async fn a_muted_satellite_starts_no_dots_call() {
+    let mut d = Device::new();
+    let (_dots, mut commands) = with_dots(&mut d, "alexa_v0.1");
+    d.brain.sw_muted = true;
+    d.brain.apply_mute().await;
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::dots::Command::Mute(true))
+    ));
+    d.wake().await;
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    while let Ok(c) = commands.try_recv() {
+        assert!(
+            !matches!(c, crate::dots::Command::Start(_)),
+            "a muted satellite started a call: {c:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn action_starts_a_dots_call_and_a_press_during_it_ends_it() {
+    let mut d = Device::new();
+    let (dots, mut commands) = with_dots(&mut d, "");
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::dots::Command::Start(
+            pinna_dots::TriggerSource::Button
+        ))
+    ));
+    in_dots_call(&dots, pinna_dots::Phase::Listening);
+    d.brain
+        .handle(Input::Button(ButtonEvent::Press(Button::Action)))
+        .await;
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::dots::Command::Stop)
+    ));
+    assert!(d.brain.local.run.is_none());
+}
+
+#[tokio::test]
+async fn the_ring_shows_the_dots_call() {
+    let mut d = Device::new();
+    let (dots, _commands) = with_dots(&mut d, "");
+    d.brain.boot_done = true;
+    for (phase, effect) in [
+        (pinna_dots::Phase::Connecting, Effect::Thinking),
+        (pinna_dots::Phase::Listening, Effect::Listening),
+        (pinna_dots::Phase::Speaking, Effect::Speaking),
+        (pinna_dots::Phase::Idle, Effect::Idle),
+    ] {
+        in_dots_call(&dots, phase);
+        d.brain.refresh();
+        assert_eq!(d.brain.leds.borrow().base, effect, "{phase:?}");
+    }
+    in_dots_call(&dots, pinna_dots::Phase::Listening);
+    d.brain.sw_muted = true;
+    d.brain.apply_mute().await;
+    d.brain.refresh();
+    assert_eq!(d.brain.leds.borrow().base, Effect::Muted);
+}
+
+#[tokio::test]
+async fn a_failed_dots_call_shows_the_error() {
+    let mut d = Device::new();
+    let _ = with_dots(&mut d, "");
+    d.brain
+        .handle(Input::Dots(crate::dots::Note::Ended {
+            reason: "link_lost".into(),
+            failed: true,
+        }))
+        .await;
+    assert_eq!(overlay(&d), Some(Effect::Error));
+}

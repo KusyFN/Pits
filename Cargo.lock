@@ -2288,6 +2288,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pinna-dots"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "url",
+]
+
+[[package]]
 name = "pinna-esphome"
 version = "0.1.0"
 dependencies = [
@@ -2501,6 +2511,7 @@ dependencies = [
  "pinna-audio",
  "pinna-bootctl",
  "pinna-calendar",
+ "pinna-dots",
  "pinna-esphome",
  "pinna-hal",
  "pinna-http",

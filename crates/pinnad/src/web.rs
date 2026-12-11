@@ -164,6 +164,12 @@ pub fn app(
             auth::layer::LOGOUT,
             axum::routing::post(auth::layer::logout).with_state(routes),
         );
+    if let Some(dots) = api.dots_api() {
+        router = router.route_service(
+            crate::dots::api::ROUTE,
+            crate::dots::api::router(dots).into_axum_service(),
+        );
+    }
     if let Some(v) = virt {
         router = router.route(
             virtual_device::ROUTE,

@@ -21,6 +21,7 @@ pinna-image = { path = "../pinna-image" }
 pinna-sendspin = { path = "../pinna-sendspin" }
 pinna-speaker = { path = "../pinna-speaker" }
 pinna-calendar = { path = "../pinna-calendar" }
+pinna-dots = { path = "../pinna-dots" }
 anyhow.workspace = true
 clap.workspace = true
 libc.workspace = true
@@ -62,6 +63,9 @@ rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 # the handshake's signature. Already in the build under rustls.
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
 hyper = { version = "1", default-features = false, features = ["server", "client", "http1", "http2"] }
+# The WebSocket client for the dotdot bridge (ADR 0050): already in the build
+# under axum's `ws`. pinnad does TLS itself with tokio-rustls, so no TLS feature.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "server-auto", "service"] }
 
 # musl's malloc grows pinnad until the satellite runs out of memory; see the

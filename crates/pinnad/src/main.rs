@@ -15,6 +15,7 @@ mod call;
 mod checks;
 mod clock;
 mod config;
+mod dots;
 mod group;
 mod hotspot;
 mod identity;
@@ -485,6 +486,7 @@ async fn capture_loop(
                 shared.baby_monitor.muted_frame();
             }
             shared.calls.tap.muted_frame();
+            shared.dots.tap.muted_frame();
             continue;
         }
         // The baby monitor hears the frame before the AGC (ADR 0046). So does
@@ -494,6 +496,7 @@ async fn capture_loop(
             shared.baby_monitor.frame(&frame);
         }
         shared.calls.tap.frame(&frame);
+        shared.dots.tap.frame(&frame);
         let pre_gain = pinna_audio::agc::mean_square(&frame);
         // The recording hears the frame before and after the gain (ADR 0030).
         let before_gain = shared.recording.active().then_some(frame);
@@ -802,7 +805,7 @@ async fn main() -> Result<()> {
         wake_sound: cfg.audio.wake_sound,
         update_channel: default_channel,
     };
-    let mut dc = DeviceConfig::new(name, mac);
+    let mut dc = DeviceConfig::new(name.clone(), mac);
     dc.friendly_name = initial
         .friendly_name
         .clone()
@@ -1007,6 +1010,11 @@ async fn main() -> Result<()> {
         )),
         // A call takes the same fixed gain as the monitor (ADR 0037).
         calls: Arc::new(call::Calls::new(
+            board.map_or(0.0, |b| b.mics.monitor_gain_db),
+        )),
+        // A ChatGPT Dots call takes the same fixed gain (ADR 0050).
+        dots: Arc::new(dots::Dots::open(
+            &cli.settings,
             board.map_or(0.0, |b| b.mics.monitor_gain_db),
         )),
         ..Shared::default()
@@ -1307,8 +1315,16 @@ async fn main() -> Result<()> {
             }) as Arc<dyn recording::DebugCapture>
         }),
     );
+    // ChatGPT Dots (ADR 0050): the link to the dotdot bridge, idle while it is off.
+    tokio::spawn(dots::task::run(dots::task::Deps {
+        dots: shared.dots.clone(),
+        live: speaker.as_ref().map(|s| s.live()),
+        brain: in_tx.clone(),
+        device_id: name.clone(),
+    }));
     let device_api = Arc::new(
         device_api
+            .with_dots(shared.dots.clone())
             .with_auth(auth.clone())
             .with_recorder(recorder.clone())
             .with_timeline(timeline)

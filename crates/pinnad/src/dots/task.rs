@@ -29,7 +29,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::config::{DotsFile, LinkSettings};
 use super::link::{self, ConnectError};
-use super::{Command, Controls, Dots, ErrorKind, LastError, Link, Note, Status, TestResult};
+use super::{
+    Command, Controls, Dots, ErrorKind, LastError, Link, Note, START_REQUEST_TTL, Status,
+    TestResult,
+};
 use crate::call::tap::{CallSubscriber, Item};
 use crate::voice::Input;
 
@@ -396,6 +399,11 @@ impl<'a> Runner<'a> {
                 },
                 frame = next_frame(&mut self.mic) => match frame {
                     Some(Item::Audio(samples)) => {
+                        // A stop or a mute that came while a send was stuck goes first:
+                        // this frame may have been captured after it.
+                        if controls.has_changed().unwrap_or(false) {
+                            self.apply_controls(controls);
+                        }
                         self.session.on_mic_frame(&le_bytes(&samples), Instant::now());
                     }
                     Some(Item::Gap(_)) => {}
@@ -468,12 +476,22 @@ impl<'a> Runner<'a> {
             Command::Start {
                 source,
                 after_stops,
+                requested_at,
             } => {
                 // The newest mute and stops first: a stop asked for after this start wins,
                 // even when its change is still waiting in the select.
                 self.apply_controls(controls);
                 if after_stops < self.stops_seen {
                     tracing::info!("dots: a start was cancelled by a later stop");
+                    let _ = self.notes.send(Note::StartDropped);
+                    return false;
+                }
+                let age = now.saturating_duration_since(requested_at);
+                if age >= START_REQUEST_TTL {
+                    tracing::info!(
+                        age_ms = age.as_millis() as u64,
+                        "dots: a start expired in the queue"
+                    );
                     let _ = self.notes.send(Note::StartDropped);
                     return false;
                 }
@@ -732,6 +750,323 @@ mod tests {
         .await;
         assert!(result.is_err());
         assert_eq!(started.elapsed(), limit);
+    }
+
+    // A bridge that stops reading, end to end: the task's pump on one side of an
+    // in-memory pipe, a stand-in bridge on the other. The pipe holds a few frames, so
+    // once the bridge stops reading the satellite's writes block, as on a stalled
+    // network. The microphone is fed directly; frames carry a marker in their samples
+    // that says whether they were captured before or after the stop or the mute.
+
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicI16, Ordering};
+
+    use futures::{SinkExt, StreamExt};
+    use pinna_dots::protocol::{AudioFrame, ControlMessage, TriggerAction};
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    use super::super::config::{Edit, TokenEdit};
+
+    type Bridge = WebSocketStream<tokio::io::DuplexStream>;
+
+    /// Bytes the pipe holds: about six frames.
+    const PIPE: usize = 4096;
+    /// The send limit in these tests.
+    const SEND_LIMIT: Duration = Duration::from_millis(500);
+    const CLOSE_LIMIT: Duration = Duration::from_millis(200);
+    const BEFORE: i16 = 1000;
+    const AFTER: i16 = 2000;
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn stall_timing() -> Timing {
+        Timing {
+            send: SEND_LIMIT,
+            close: CLOSE_LIMIT,
+            ping_interval: Duration::from_secs(30),
+            liveness: Duration::from_secs(60),
+        }
+    }
+
+    fn turned_on(dir: &std::path::Path) -> Arc<Dots> {
+        let dots = Arc::new(Dots::open(&dir.join("settings.toml"), 0.0));
+        let revision = dots.settings().revision;
+        dots.edit(Edit {
+            revision,
+            enabled: true,
+            url: "ws://127.0.0.1:9/ws".into(),
+            token: TokenEdit::Set(pinna_http::Secret::new("test-token-0123456789")),
+            wake_word: "hey_dot".into(),
+            action_button: true,
+            idle_timeout_s: 90,
+            max_call_s: 1800,
+            reconnect: true,
+            reconnect_max_s: 5,
+        })
+        .unwrap();
+        dots
+    }
+
+    async fn piped() -> (link::Socket, Bridge) {
+        let (ours, theirs) = tokio::io::duplex(PIPE);
+        let ours: Box<dyn link::Io> = Box::new(ours);
+        (
+            WebSocketStream::from_raw_socket(ours, Role::Client, None).await,
+            WebSocketStream::from_raw_socket(theirs, Role::Server, None).await,
+        )
+    }
+
+    /// What the bridge reads next: a control message, or the marker of an uplink frame.
+    #[derive(Debug)]
+    enum Read {
+        Control(ControlMessage),
+        Frame(i16),
+        Closed,
+    }
+
+    async fn read(bridge: &mut Bridge, within: Duration) -> Option<Read> {
+        loop {
+            let msg = match tokio::time::timeout(within, bridge.next()).await {
+                Err(_) => return None,
+                Ok(None) | Ok(Some(Err(_))) => return Some(Read::Closed),
+                Ok(Some(Ok(m))) => m,
+            };
+            match msg {
+                Message::Text(t) => match ControlMessage::from_json(t.as_str()).unwrap() {
+                    ControlMessage::Ping { .. } => {}
+                    m => return Some(Read::Control(m)),
+                },
+                Message::Binary(b) => {
+                    let f = AudioFrame::decode(&b).unwrap();
+                    return Some(Read::Frame(i16::from_le_bytes([f.pcm[0], f.pcm[1]])));
+                }
+                Message::Close(_) => return Some(Read::Closed),
+                _ => {}
+            }
+        }
+    }
+
+    async fn control(bridge: &mut Bridge) -> ControlMessage {
+        loop {
+            match read(bridge, WAIT).await.expect("the bridge got nothing") {
+                Read::Control(m) => return m,
+                Read::Frame(_) => {}
+                Read::Closed => panic!("the link closed"),
+            }
+        }
+    }
+
+    async fn say(bridge: &mut Bridge, json: &str) {
+        bridge.send(Message::Text(json.into())).await.unwrap();
+    }
+
+    /// Feeds the microphone a frame every 20 ms, marked with `marker`'s value.
+    fn microphone(dots: &Arc<Dots>, marker: &Arc<AtomicI16>) -> tokio::task::JoinHandle<()> {
+        let (dots, marker) = (dots.clone(), marker.clone());
+        tokio::spawn(async move {
+            loop {
+                dots.tap.frame(&[marker.load(Ordering::Relaxed); 320]);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+    }
+
+    /// Opens a call over `bridge` and waits until audio marked BEFORE arrives.
+    async fn open_call(dots: &Dots, bridge: &mut Bridge) {
+        assert!(matches!(
+            control(bridge).await,
+            ControlMessage::Hello { .. }
+        ));
+        say(
+            bridge,
+            r#"{"type":"welcome","protocol_version":1,"backend":"chatgpt-dot-call","session_state":"idle"}"#,
+        )
+        .await;
+        dots.start(pinna_dots::TriggerSource::Button).unwrap();
+        assert!(matches!(
+            control(bridge).await,
+            ControlMessage::Trigger {
+                action: TriggerAction::Start,
+                ..
+            }
+        ));
+        say(bridge, r#"{"type":"state","state":"listening"}"#).await;
+        loop {
+            if let Some(Read::Frame(BEFORE)) = read(bridge, WAIT).await {
+                return;
+            }
+        }
+    }
+
+    /// The bridge stops reading: long enough to fill the pipe and block the satellite,
+    /// shorter than the send limit.
+    const STALL: Duration = Duration::from_millis(300);
+
+    /// Runs `driver` against the task's pump on a fresh link. Returns the pump's end and
+    /// when it came.
+    async fn with_pump<F: Future<Output = ()>>(
+        dots: &Arc<Dots>,
+        driver: impl FnOnce(Bridge) -> F,
+    ) -> (LinkEnd, tokio::time::Instant) {
+        let deps = Deps {
+            dots: dots.clone(),
+            live: None,
+            brain: mpsc::channel(1).0,
+            device_id: "test".into(),
+            timing: stall_timing(),
+        };
+        let mut status = Status::default();
+        let (notes, _notes_rx) = mpsc::unbounded_channel();
+        let mut controls = dots.subscribe_controls();
+        let mut settings = dots.subscribe_settings();
+        let mut commands = dots.take_receiver().unwrap();
+        let link = dots.settings().link().unwrap();
+        let mut runner = Runner::new(&deps, link, &mut status, &notes, &controls);
+        let (socket, bridge) = piped().await;
+        let pump = async {
+            let end = runner
+                .pump(socket, &mut commands, &mut settings, &mut controls)
+                .await;
+            (end, tokio::time::Instant::now())
+        };
+        let (ended, ()) = tokio::join!(pump, driver(bridge));
+        ended
+    }
+
+    #[tokio::test]
+    async fn a_stop_during_a_stall_reaches_the_bridge_first_and_no_later_audio_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let dots = turned_on(dir.path());
+        let marker = Arc::new(AtomicI16::new(BEFORE));
+        let mic = microphone(&dots, &marker);
+        let latency = Cell::new(Duration::ZERO);
+        let (dots_, marker, latency_) = (&dots, &marker, &latency);
+        with_pump(&dots, move |mut bridge| async move {
+            let (dots, latency) = (dots_, latency_);
+            open_call(dots, &mut bridge).await;
+            tokio::time::sleep(STALL - Duration::from_millis(50)).await;
+            let stopped = tokio::time::Instant::now();
+            dots.stop();
+            // Every frame captured from here on comes after the stop.
+            marker.store(AFTER, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            // The network recovers: the bridge reads again.
+            loop {
+                match read(&mut bridge, WAIT).await.expect("no stop came") {
+                    Read::Frame(m) => assert_ne!(m, AFTER, "audio from after the stop was sent"),
+                    Read::Control(ControlMessage::Trigger {
+                        action: TriggerAction::Stop,
+                        ..
+                    }) => break,
+                    Read::Control(_) => {}
+                    Read::Closed => panic!("the link closed before the stop"),
+                }
+            }
+            latency.set(stopped.elapsed());
+            while let Some(r) = read(&mut bridge, Duration::from_millis(300)).await {
+                assert!(
+                    !matches!(r, Read::Frame(AFTER)),
+                    "audio from after the stop was sent"
+                );
+                if matches!(r, Read::Closed) {
+                    break;
+                }
+            }
+        })
+        .await;
+        mic.abort();
+        // The stop waits only for the stall: a stalled send finishes, and the stop goes
+        // next, well within the send limit.
+        eprintln!(
+            "stop reached the bridge {:?} after it was asked for",
+            latency.get()
+        );
+        assert!(latency.get() < SEND_LIMIT, "{:?}", latency.get());
+    }
+
+    #[tokio::test]
+    async fn a_mute_during_a_stall_reaches_the_bridge_first_and_no_later_audio_follows() {
+        let dir = tempfile::tempdir().unwrap();
+        let dots = turned_on(dir.path());
+        let marker = Arc::new(AtomicI16::new(BEFORE));
+        let mic = microphone(&dots, &marker);
+        let latency = Cell::new(Duration::ZERO);
+        let (dots_, marker, latency_) = (&dots, &marker, &latency);
+        with_pump(&dots, move |mut bridge| async move {
+            let (dots, latency) = (dots_, latency_);
+            open_call(dots, &mut bridge).await;
+            tokio::time::sleep(STALL - Duration::from_millis(50)).await;
+            // On a satellite the capture loop stops feeding the tap at a mute; here the
+            // microphone keeps going, to show the task drops what comes after it.
+            let muted = tokio::time::Instant::now();
+            dots.set_muted(true);
+            marker.store(AFTER, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            loop {
+                match read(&mut bridge, WAIT).await.expect("no mute came") {
+                    Read::Frame(m) => assert_ne!(m, AFTER, "audio from after the mute was sent"),
+                    Read::Control(ControlMessage::Mute { muted: true }) => break,
+                    Read::Control(_) => {}
+                    Read::Closed => panic!("the link closed before the mute"),
+                }
+            }
+            latency.set(muted.elapsed());
+            while let Some(r) = read(&mut bridge, Duration::from_millis(300)).await {
+                assert!(
+                    !matches!(r, Read::Frame(AFTER)),
+                    "audio from after the mute was sent"
+                );
+                if matches!(r, Read::Closed) {
+                    break;
+                }
+            }
+        })
+        .await;
+        mic.abort();
+        eprintln!(
+            "mute reached the bridge {:?} after it was asked for",
+            latency.get()
+        );
+        assert!(latency.get() < SEND_LIMIT, "{:?}", latency.get());
+    }
+
+    #[tokio::test]
+    async fn a_stop_during_a_stall_that_lasts_drops_the_link_within_the_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let dots = turned_on(dir.path());
+        let marker = Arc::new(AtomicI16::new(BEFORE));
+        let mic = microphone(&dots, &marker);
+        let stopped = Cell::new(None);
+        let (dots_, marker, stopped_) = (&dots, &marker, &stopped);
+        let (end, ended) = with_pump(&dots, move |mut bridge| async move {
+            let (dots, stopped) = (dots_, stopped_);
+            open_call(dots, &mut bridge).await;
+            // The bridge never reads again until the satellite gave up.
+            tokio::time::sleep(STALL - Duration::from_millis(50)).await;
+            stopped.set(Some(tokio::time::Instant::now()));
+            dots.stop();
+            marker.store(AFTER, Ordering::Relaxed);
+            tokio::time::sleep(SEND_LIMIT + CLOSE_LIMIT + Duration::from_millis(500)).await;
+            while let Some(r) = read(&mut bridge, Duration::from_millis(300)).await {
+                assert!(
+                    !matches!(r, Read::Frame(AFTER)),
+                    "audio from after the stop was sent"
+                );
+                if matches!(r, Read::Closed) {
+                    break;
+                }
+            }
+        })
+        .await;
+        mic.abort();
+        assert!(matches!(end, LinkEnd::Lost(_)));
+        let took = ended - stopped.get().unwrap();
+        eprintln!("the link dropped {took:?} after the stop");
+        // The blocked send gives up at the send limit, the close at the close limit.
+        assert!(
+            took <= SEND_LIMIT + CLOSE_LIMIT + Duration::from_millis(100),
+            "{took:?}"
+        );
     }
 
     #[test]

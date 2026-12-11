@@ -23,7 +23,7 @@ pub mod task;
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use pinna_dots::{Phase, TriggerSource};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -36,16 +36,24 @@ use config::{DotsFile, Edit, FILE_MODE, FILE_NAME, Refusal};
 /// hears why; a stop or a mute never waits here (see [`Controls`]).
 const COMMAND_QUEUE: usize = 16;
 
+/// How long a start stays valid in the queue. The task drops an older one unstarted:
+/// past this the Brain may have stopped holding the satellite for the call
+/// (`voice::dots::START_CLAIM` is longer), and a request, an alarm or another call may
+/// have the speaker and the microphones by then.
+pub const START_REQUEST_TTL: Duration = Duration::from_secs(10);
+
 /// What the task does when it gets to it. Only requests that may be refused go through
 /// this bounded queue.
 #[derive(Debug)]
 pub enum Command {
     /// Start a call (wake word, Action, dashboard). `after_stops` is [`Controls::stops`]
     /// when it was asked for: a stop asked for later cancels it, even if the task sees
-    /// the stop first.
+    /// the stop first. `requested_at` is when it was asked for: the task drops a start
+    /// older than [`START_REQUEST_TTL`].
     Start {
         source: TriggerSource,
         after_stops: u64,
+        requested_at: Instant,
     },
     /// Check the link and measure a round trip.
     Test(oneshot::Sender<TestResult>),
@@ -81,8 +89,8 @@ pub enum Note {
     },
     /// Something failed outside a call, for example a start that never connected.
     Failed(ErrorKind),
-    /// The task didn't start the call it was asked for: off, muted, or cancelled by a
-    /// later stop. No call follows.
+    /// The task didn't start the call it was asked for: off, muted, cancelled by a later
+    /// stop, or older than [`START_REQUEST_TTL`]. No call follows.
     StartDropped,
 }
 
@@ -242,6 +250,7 @@ impl Dots {
             .try_send(Command::Start {
                 source,
                 after_stops,
+                requested_at: Instant::now(),
             })
             .map_err(|e| match e {
                 mpsc::error::TrySendError::Full(_) => StartError::QueueFull,

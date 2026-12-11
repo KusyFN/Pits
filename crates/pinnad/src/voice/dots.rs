@@ -29,6 +29,10 @@ use crate::dots::{Note, StartError};
 /// this, a lost task can't keep the satellite busy.
 const START_CLAIM: Duration = Duration::from_secs(30);
 
+// The task drops a start older than START_REQUEST_TTL, so no call opens after the claim
+// lapsed: a start it takes in time shows as a call in its status before the claim ends.
+const _: () = assert!(START_CLAIM.as_secs() > crate::dots::START_REQUEST_TTL.as_secs());
+
 /// Why a call can't start now. Each says what to do, for the dashboard and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DotsRefusal {

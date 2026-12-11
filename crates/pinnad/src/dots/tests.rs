@@ -623,3 +623,41 @@ async fn an_incompatible_bridge_gets_no_call_and_the_owner_sees_why() {
     }
     assert_ne!(sat.dots.status().link, Link::Connected);
 }
+
+#[tokio::test]
+async fn a_start_older_than_its_time_to_live_opens_no_call() {
+    let mut bridge = bridge().await;
+    let mut sat = satellite();
+    let (mut seen, out) = linked(&sat, &mut bridge).await;
+    // A start that waited in the queue past its time to live, for example behind a
+    // connection attempt: the Brain no longer holds the satellite for it.
+    let stale = std::time::Instant::now()
+        .checked_sub(super::START_REQUEST_TTL + Duration::from_millis(1))
+        .unwrap();
+    sat.dots
+        .commands
+        .try_send(super::Command::Start {
+            source: pinna_dots::TriggerSource::WakeWord,
+            after_stops: 0,
+            requested_at: stale,
+        })
+        .unwrap();
+    expect_note(&mut sat.notes, |n| *n == Note::StartDropped).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    while let Ok(Some(item)) = tokio::time::timeout_at(deadline, seen.recv()).await {
+        if let Seen::Text(ControlMessage::Trigger { .. }) = item {
+            panic!("an expired start reached the bridge");
+        }
+    }
+    assert_eq!(sat.dots.status().phase, Phase::Idle);
+    // A start asked for now still opens a call.
+    sat.dots.start(pinna_dots::TriggerSource::Button).unwrap();
+    assert!(matches!(
+        next_text(&mut seen).await,
+        ControlMessage::Trigger {
+            action: TriggerAction::Start,
+            ..
+        }
+    ));
+    drop(out);
+}

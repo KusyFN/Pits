@@ -1,5 +1,10 @@
 # Pinna
 
+> **Pits.** This repository is Pits, a fork of Pinna that adds voice calls
+> to ChatGPT Dots through a [dotdot](https://github.com/buddyh/dotdot) bridge.
+> See [docs/pits.md](docs/pits.md) for what it adds, how to build and install
+> it, and how it follows upstream.
+
 An open, local-first voice satellite OS for Echo smart speakers: the
 **Echo (2nd gen)** and **Echo Dot (2nd gen)** (MediaTek MT8163), and the
 **Echo Dot (5th gen)** (MediaTek MT8519). More Echo models are planned.

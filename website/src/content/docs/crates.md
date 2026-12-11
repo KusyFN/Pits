@@ -36,6 +36,7 @@ This page helps you find your way around the
 | --- | --- |
 | `pinnad` | The voice satellite: wake word, buttons, light ring, requests to Home Assistant or, in standalone mode, to your own services, timers, announcements, media playback, the Sendspin player, mute and volume. Also serves the control API, the dashboard and the MCP server, and checks the update channel |
 | `pinna-esphome` | The server side of the ESPHome native API, with or without encryption |
+| `pinna-dots` | The client side of the dotdot bridge's protocol for ChatGPT Dots calls: its messages and audio frames, the bridge address rules, and the call's rules, without any I/O (ADR 0050) |
 | `pinna-wakeword` | Wake word detection for `.onnx` and `.tflite` models (the openWakeWord words and compatible classifiers), run on the `tract` inference library |
 | `pinna-audio` | Microphone capture and speaker playback, through ALSA or PipeWire, with mixing, ducking and audio decoding, and timed sources that play each sample at the time a server's clock sets |
 | `pinna-ladspa` | The microphone stream (the microphones averaged, the echo canceller, the talker's direction) as a LADSPA plugin for PipeWire, `pinna_wake`, and `pinna_beam`, a beamformer plugin that the Echos' graph no longer loads |

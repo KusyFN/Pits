@@ -51,6 +51,7 @@ export const DOCS_NAV: DocGroup[] = [
       { slug: "satellite-groups", title: "Satellite groups" },
       { slug: "baby-monitor", title: "Use a satellite as a baby monitor" },
       { slug: "calls", title: "Call another satellite" },
+      { slug: "chatgpt-dots", title: "Talk to ChatGPT Dots" },
     ],
   },
   {

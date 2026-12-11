@@ -103,6 +103,125 @@ the repository's root folder:
 docker run --rm -v "$PWD":/src -v pits-cargo:/usr/local/cargo/registry -v pits-target:/src/target -w /src rust:1.95-bookworm bash -c 'cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace'
 ```
 
+## Continuous integration
+
+Pinna's own workflows don't run on this fork: `ci.yml` needs a nixbuild.net
+token, `release.yml` signs with Pinna's key, and `deploy-site.yml` publishes
+getpinna.dev. They are turned off in the fork's Actions settings, not edited,
+so that rebases on upstream don't conflict. To check, on your computer:
+
+```sh
+gh workflow list --all --repo KusyFN/Pits
+```
+
+Pits has two workflows of its own:
+
+- `.github/workflows/pits-ci.yml` runs on every push to `main`, `feat/**` and
+  `fix/**`, and on pull requests: `cargo fmt --all --check`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and
+  the dashboard's `npm run check` and `npm run build`.
+- `.github/workflows/pits-image.yml` builds the image. See the next section.
+
+## Image and signing
+
+`pits-image.yml` builds the files for the Echo Dot (2nd gen) on a GitHub
+runner, with the same Nix parts and scripts as Pinna's `release.yml`:
+
+| File | What it is |
+| --- | --- |
+| `pinna-<version>.root.img` | The root filesystem, signed, with a dm-verity hash tree |
+| `pinna-boot.img` | The boot image |
+| `manifest.json`, `manifest.json.sig` | The signed update manifest |
+| `flash-gen2.sh` | The script that writes the files over fastboot |
+| `SHA256SUMS` | The SHA-256 checksum of every file above |
+
+Pits signs with a key of its own, never with Pinna's `keys/release.pub`. The
+workflow stops if the key it would compile in is Pinna's: a satellite that
+trusts Pinna's key would install Pinna's updates and lose Pits.
+
+Started by hand (**Actions > pits-image > Run workflow**), it signs with a
+throwaway key and keeps the files as a workflow artifact for 7 days. Those
+files are for testing the workflow, never for a device. Without nixbuild.net
+the runner builds the cross compiler and the kernel itself, so the first run
+takes hours.
+
+To build a release that you install:
+
+1. Create the key, on your computer, in the repository. It writes
+   `secrets/release.key` and `secrets/release.pub`, which git ignores:
+
+   ```sh
+   just keygen
+   ```
+
+   Keep `secrets/release.key` safe, offline as well. A satellite installed
+   with this key accepts only images signed with it. If you lose the key,
+   the next install is a key change: `flash-gen2.sh root` and `boot`
+   together, which erase `userdata`.
+2. On GitHub, open **Settings > Environments**, create the environment
+   `pits-release`, and limit it to the tags `pits-v*`. Add the secret
+   `PITS_RELEASE_KEY` with the content of `secrets/release.key`, and the
+   variable `PITS_RELEASE_PUB` with the content of `secrets/release.pub`.
+3. Tag and push, on your computer:
+
+   ```sh
+   git tag pits-v0.1.0
+   git push origin pits-v0.1.0
+   ```
+
+The workflow uploads the files to a draft release. Before you publish it,
+note that the root contains Amazon's Wi-Fi and Bluetooth firmware and the
+microphone FPGA bitstream (`scripts/fetch-firmware.sh`), which carry no
+license. Pinna publishes them in its releases; decide whether you do the same
+for Pits, or keep the release a draft and download the files yourself.
+
+To check downloaded files, in the folder that holds them:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+`flash-gen2.sh` runs the same check before it writes anything.
+
+## Updates stay separate from Pinna's
+
+- A Pits image is a development build in Pinna's terms (ADR 0022): it
+  compiles in a key other than `keys/release.pub`, so **Updates** starts on
+  **Off**.
+- If you switch **Updates** to **Stable** or **Beta**, the satellite asks
+  Pinna's release service, and every Pinna release fails the signature check:
+  "The release's signature doesn't match the key this satellite trusts, so it
+  isn't installed." Nothing is written.
+- Pits has no release service. Install a new Pits release the way you
+  installed the first: with `flash-gen2.sh`, or by URL under **Updates** if
+  you host the files over HTTPS.
+- Pits tags are `pits-v*`, Pinna's are `v*`: Pinna's `release.yml` never
+  starts on a Pits tag, even if it is turned on again.
+- `renovate.json` comes from upstream. Renovate runs only where its GitHub
+  app is installed, which isn't the case for this fork.
+
+## "Hey Dot"
+
+No published openWakeWord model says "Hey Dot". The
+[Home Assistant Wake Word Collection](https://github.com/fwartner/home-assistant-wakewords-collection)
+has none (checked on 2026-12-11), and Pinna has none built in. Train one:
+
+1. Open [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
+   in the Home Assistant documentation, and follow it in Google Colab, in
+   your browser. As the wake word, enter `hey dot`.
+2. Listen to the sample the notebook plays. If it doesn't sound like the way
+   you say it, try another spelling, such as `hey dott`, and listen again.
+3. Download the `.tflite` or the `.onnx` file. Skip the guide's last steps,
+   which add the word to Home Assistant.
+4. On the satellite's dashboard, add it under **Voice & sound > Wake words**
+   with the phrase `Hey Dot`, and choose it on **Assistant > ChatGPT Dots**
+   under **Wake word**.
+
+The notebook trains on synthetic English voices. Whether it hears Japanese
+speakers say "Hey Dot" well enough is untested: try it from where you usually
+speak, and watch **Recent wakes** (see
+[Tune the wake word](../website/src/content/docs/wake-words.md#tune-the-wake-word)).
+
 ## Install on the Echo Dot (2nd gen)
 
 Pits isn't a Pinna release, so the browser installer and `pinnactl update`
@@ -120,28 +239,45 @@ Before you start:
 - `scripts/flash-gen2.sh root` erases `userdata`: the satellite's settings,
   including `dots.toml`, are gone, and you set it up again on the dashboard.
 
-Then, on your computer, with the device in fastboot:
+Then, on your computer, with the device in fastboot (hold Volume Down while
+you plug it in), in the folder with the release files, or in the repository
+after `just all`:
 
 ```sh
-scripts/flash-gen2.sh check
-scripts/flash-gen2.sh root
-scripts/flash-gen2.sh boot
+./flash-gen2.sh check
+./flash-gen2.sh root
+./flash-gen2.sh boot
 ```
 
-To undo it, restore your backup with `scripts/flash-gen2.sh restore`, or
-install a Pinna release the same way. See
-[Recover a device](../website/src/content/docs/recovery.md).
+In the release folder, `flash-gen2.sh` checks each file against
+`SHA256SUMS` before it writes it. `check` reads the device and writes
+nothing.
+
+### Recover
+
+- **The satellite boots, but Pits misbehaves.** Turn **ChatGPT Dots** off on
+  the dashboard. The satellite then runs as Pinna does.
+- **A new Pits image doesn't come up.** The satellite has two slots and
+  falls back to the one that booted before (ADR 0019). See
+  [Recover a device](../website/src/content/docs/recovery.md).
+- **Back to Pinna.** Install a Pinna release the same way, `root` and
+  `boot` together: it is a key change and erases `userdata`.
+- **Back to Amazon's firmware.** Restore your backup with
+  `./flash-gen2.sh restore`.
 
 ## Tests
 
 | Test | Where it runs | Result (2026-12-11) |
 | --- | --- | --- |
 | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` | Docker, `rust:1.95-bookworm` (aarch64) | Clean |
-| `cargo test --workspace` | Docker, as above | Passed. `pinna-dots`: 15 unit tests and 22 session tests. `pinnad`: 1442 tests, among them 18 for the `dots` module and 7 Brain tests |
-| `pinnad`'s `dots` tests | A mock dotdot bridge on loopback | Passed: a refused token (401 Unauthorized), the uplink opening only after a local start and closing on mute and stop, a second start, a bridge crash and the reconnect, the ping round trip, turning off during a call, a start while off, and the settings file's mode |
-| Compatibility with dotdot's own bridge | dotdot's `BridgeServer` at `e02bb08`, unmodified, with an echo backend instead of Chrome, in a throwaway harness | Passed: a wrong token gets 401, `hello` and `welcome`, a start, 10 frames there and back, a stop |
-| Dashboard: `node --test src/lib/dots.test.ts`, `svelte-check --fail-on-warnings` | macOS | Passed |
+| `cargo test --workspace` | Docker, as above | All crates but one passed. `pinna-dots`: 11 unit tests and 26 session tests. `pinnad`: 1454 passed, 1 failed, 1 ignored. The failure is `sendspin::tests::a_session_from_the_handshake_to_audio_in_the_lane`, which fails the same way on upstream's `main` (d04dd15) in this container, without any Pits change: see "Known issues" |
+| `pinnad`'s `dots` module: 24 tests | A mock dotdot bridge on loopback, and unit tests | Passed. Besides the earlier ones: a stop and a mute while the start queue is full, a bridge that goes silent during a call (the link drops after the liveness timeout, the call ends with `link_lost`, no audio follows, the satellite reconnects), a bridge with another audio format (no start, an `incompatible` error), and the send and close time limits against a socket that never takes data |
+| Brain tests for ChatGPT Dots: 14 | Unit tests, no task | Passed: the dashboard's start refused like a wake word's (alarm, open call, request), no request from the dashboard during a call, the start claim keeping Home Assistant out, a press right after a start cancelling it, a timer alarm ending the call, the dashboard's end, and a dropped start releasing the claim |
+| `pinna-dots` compatibility | Session tests | Passed: protocol version 2, 24 kHz, and another encoding, channel count or frame length are refused; the expected format or none starts the call |
+| Compatibility with dotdot's own bridge | dotdot's `BridgeServer` at `e02bb08`, unmodified, with an echo backend instead of Chrome, in a throwaway harness | Passed: a wrong token gets 401, `hello` and `welcome`, a start, 10 frames there and back, a stop. Not repeated after the compatibility check, which accepts dotdot's `welcome` as the session tests show |
+| Dashboard: `npm run check` (design tokens, generated code, unit tests, `svelte-check --fail-on-warnings`) | macOS | Passed |
 | Dashboard in a browser | `npm run dev:mock` | Saving the token, turning ChatGPT Dots on, starting and ending a call, a refused public `ws://` address, unsaved text surviving a switch |
+| `pits-ci.yml`, `pits-image.yml` | GitHub Actions | See the runs on the repository's **Actions** tab |
 
 Not run:
 
@@ -154,6 +290,9 @@ Not run:
   (`just models`), which weren't fetched.
 - `just esphome-conformance`: Pits adds no entity, but the suite wasn't run.
 - `just web-check` as a whole: its parts ran one by one, as above.
+- A Pits image signed with your own key: only you can create the key and
+  add it to the `pits-release` environment.
+- A "Hey Dot" model: none exists yet; see "Hey Dot" above.
 - The virtual machine tests (`just vm-test-x86` and the others).
 
 ## Known issues and next steps
@@ -163,5 +302,10 @@ Not run:
 - The bridge keeps one client. Two satellites on one bridge take the link
   from each other. One bridge per satellite works.
 - A sign-in that expires is reported when a call starts, not before.
+- `sendspin::tests::a_session_from_the_handshake_to_audio_in_the_lane` fails
+  in the `rust:1.95-bookworm` container on an Apple silicon Mac, on Pits and
+  on upstream's `main` alike: the timed source doesn't reach Playing within
+  the test's wait. It passed in the same container earlier the same day.
+  Pits doesn't change Sendspin. Compare with the result of `pits-ci.yml`.
 - Next: one assistant per wake word (ADR 0050, "Later"), and a "Hey Dot"
   model trained for the satellite's microphones.

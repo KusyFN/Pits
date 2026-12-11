@@ -92,11 +92,35 @@ and from the socket to the live lane.
   starts a call. It comes after everything ADR 0048 lists, so a confirmation,
   an alarm or a running request takes the press first. During a call a press
   always ends it, whether or not the switch is on.
-- **One conversation at a time.** A start is refused while the microphones
-  are off, while a request, a call between satellites or another Dots call
-  runs, while an alarm rings, and during a calibration. A call between
-  satellites can't ring in during a Dots call. A second start during a call
-  does nothing.
+- **One conversation at a time.** Every start, from a wake word, Action or
+  the dashboard, goes through the Brain and one check
+  (`Brain::dots_refusal`). A start is refused while the microphones are off,
+  while a request, a local run, a call between satellites or another Dots
+  call runs, while an alarm rings, and while a calibration, a recording, a
+  presence check or the baby monitor uses the microphones. The dashboard
+  gets the reason as its error; a wake word or a press gets the error tone.
+- **The start claim.** An accepted start marks the satellite busy at once,
+  before the connection task reports the call, for at most 30 s. Until the
+  task reports the call or its end, no wake word, request, local run, call
+  between satellites or calibration starts. The task reports a start it
+  drops (`StartDropped`), which releases the claim.
+- **Ends and mutes are never queued.** Starts and connection tests go
+  through a bounded queue, which refuses a start when it is full. A stop and
+  a mute don't: they change a value the task watches (a count of stops and
+  the mute flag), so a full queue can't hold them back or lose them. A
+  start carries the count of stops when it was asked for, and the task
+  drops a start that an end has overtaken. An alarm or a reminder that
+  starts ringing ends the call first.
+- **Timeouts.** A message to the bridge that the socket doesn't take within
+  5 s, and a close that doesn't finish within 2 s, drop the link. A link on
+  which nothing arrives for longer than the liveness timeout is dropped too.
+  A dropped link ends the call (`link_lost`) and closes the uplink before
+  the reconnect starts.
+- **Compatibility.** The `welcome` must name protocol version 1 and the
+  audio format the satellite sends, 16 kHz mono `pcm_s16le` in 20 ms frames,
+  or have no format (dotdot's default). Otherwise the satellite drops the
+  link, starts no call and reports an `incompatible` error that names what
+  the bridge sent.
 
 ### The ring and the tones
 

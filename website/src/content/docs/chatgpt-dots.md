@@ -150,7 +150,10 @@ didn't enter it for.
 
 Pinna has no built-in "Hey Dot". Add it as a wake word of your own:
 
-1. Get an openWakeWord model for "Hey Dot". See
+1. Get an openWakeWord model for "Hey Dot". No published model says it, so
+   train one with
+   [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/),
+   with `hey dot` as the wake word. See
    [Add your own wake word](/docs/wake-words/#add-your-own-wake-word).
 2. Add it on **Voice & sound > Wake words**.
 3. On **Assistant > ChatGPT Dots**, choose it under **Wake word**.
@@ -221,6 +224,7 @@ do:
 | The token is refused | Copy `DOTDOT_TOKEN` from the bridge's `.env` into **Token** again |
 | The bridge can't be reached | Check that the service runs, the address and the port, and the firewall |
 | The bridge reports an error | Read the bridge's log. If ChatGPT changed its web app, update dotdot and run `dotdot doctor --check-selectors` |
+| The bridge isn't compatible | The bridge speaks another protocol version than 1, or another audio format than 16 kHz, mono, 16-bit, 20 ms frames. Update dotdot on the bridge's computer, or set its `[pipewire]` audio back to 16000 Hz, 1 channel, 20 ms frames |
 
 The bridge keeps one satellite at a time: a second satellite that connects
 takes over the link from the first.

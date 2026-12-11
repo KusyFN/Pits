@@ -295,6 +295,7 @@ on the satellite.
 | Dashboard in a browser | `npm run dev:mock` | Saving the token, turning ChatGPT Dots on, starting and ending a call, a refused public `ws://` address, unsaved text surviving a switch |
 | `pits-ci.yml` | GitHub Actions, `ubuntu-24.04` | Passed (runs 48794099827 and, after the start expiry and the stall tests, 48834215078 on 64db9e5): fmt, clippy, every test of the workspace, the dashboard's check and build |
 | `pits-image.yml`, a dry run | GitHub Actions, `ubuntu-24.04` (run 48813827565, 1 h 13 min) | Passed: every part built on the runner, the root and the boot image, `SHA256SUMS` checked (`OK` for every file), the root's signature and dm-verity hash checked by `pinna-image verify`. The signed manifest names only `echo-dot-2`. Signed with a throwaway key, nothing uploaded. The release files also hold `install-echo-dot-5.sh` and `pinna-boot-mt8519.itb`, which upstream's `just release` always copies; no Echo Dot (5th gen) uses them, because the manifest doesn't name that model |
+| `pits-image.yml`, release `pits-v0.1.0` | GitHub Actions, `ubuntu-24.04` (run 48838215081, 1 h 8 min) | Passed: built from 70ba606, signed with the Pits key `269d6dad…81022`, the same as `PITS_RELEASE_PUB`. `SHA256SUMS` and `pinna-image verify` passed (root hash `c594d81e…6e5a05`), and the manifest names only `echo-dot-2`. The files are in a draft release, which GitHub answers with 404 to a request without sign-in. Not installed on a device |
 | Start expiry | Mock bridge on loopback | Passed: a start older than 10 s is dropped with `StartDropped`, no trigger reaches the bridge, and a start asked for afterwards opens a call. Without the expiry check the test fails (5 of 5 runs) |
 | Stop and mute on a stalled link | The task's pump against a stand-in bridge over an in-memory pipe of 4 KiB, which fills when the bridge stops reading; send limit 500 ms, close limit 200 ms | Passed, 20 runs each. A stop or a mute during a stall that clears reaches the bridge first, about 50 ms after it was asked for (the rest of the stall), and no frame captured after it is sent. During a stall that doesn't clear, the link drops about 0.6 s after the stop (the blocked send's limit, then the close's), and no frame from after the stop is sent. Without the fix that applies a stop or a mute before the next microphone frame, the first test failed in 4 of 5 runs |
 
@@ -309,8 +310,8 @@ Not run:
   (`just models`), which weren't fetched.
 - `just esphome-conformance`: Pits adds no entity, but the suite wasn't run.
 - `just web-check` as a whole: its parts ran one by one, as above.
-- A Pits image signed with the Pits key: the key is in the `pits-release`
-  environment, which only a `pits-v*` tag can use. No tag was pushed yet.
+- Installing `pits-v0.1.0`: the signed image exists as a draft release, and
+  no device has run it.
 - The device test: [pits-device-test.md](pits-device-test.md) lists every
   step, with what passes. None has run.
 - A "Hey Dot" model: none exists yet; see "Hey Dot" above.

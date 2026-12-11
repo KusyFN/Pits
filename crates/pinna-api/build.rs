@@ -7,6 +7,7 @@ const FILES: &[&str] = &[
     "pinna/v1/assistant.proto",
     "pinna/v1/peer.proto",
     "pinna/v1/people.proto",
+    "pinna/v1/dots.proto",
 ];
 
 fn main() -> anyhow::Result<()> {

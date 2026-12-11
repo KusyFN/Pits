@@ -1436,6 +1436,128 @@ Request:
 
 The response is empty.
 
+## DotsService
+
+Calls to ChatGPT Dots through a dotdot bridge on a computer in your home. The dashboard's **Assistant > ChatGPT Dots** page uses it. The
+satellite serves it on port 80 with the dashboard, behind the same sign-in
+as `DeviceService`, in either mode.
+
+The bridge's token is write-only: no response contains it. The settings
+show only whether a token is set and its last four characters. A new bridge
+address without a new token removes the stored token, so that a token never
+goes to an address it wasn't entered for.
+
+A refused change changes nothing. Its message is one sentence for the
+owner, with one of these codes:
+- `invalid_argument`: a value is wrong in itself, for example an address
+  that isn't `ws://` or `wss://`, or a time limit out of range.
+- `aborted`: the request names a `revision` that changed meanwhile. Read
+  the settings again with `GetDots`, then retry.
+- `failed_precondition`: the satellite refuses now, for example a call
+  while ChatGPT Dots is off or the microphones are off.
+
+### GetDots
+
+Returns the settings and the state of the link and the call.
+
+Asks for the settings and the state.
+
+The settings and the state.
+
+The request is empty.
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `settings` | [`DotsSettings`](#dotssettings) | The settings. |
+| `status` | [`DotsStatus`](#dotsstatus) | The state. |
+
+### SetDots
+
+Saves the settings and applies them at once. Turning ChatGPT Dots off,
+or changing the address or the token, ends a call in progress and closes
+the link.
+
+Changes the settings. Every field but the token is set as sent.
+
+The settings as saved.
+
+Request:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `revision` | `uint64` | The revision this edit starts from, from `DotsSettings.revision`. |
+| `enabled` | `bool` | Turns ChatGPT Dots on or off. |
+| `url` | `string` | The bridge's address. Required while `enabled`. |
+| `token` | optional `string` | A new token. Unset keeps the stored token, unless the address changes. |
+| `clear_token` | `bool` | Removes the token; refused together with `token`. |
+| `wake_word` | `string` | The wake word that starts a call, as in `DotsSettings.wake_word`. |
+| `action_button` | `bool` | Whether a press of the Action button starts a call. |
+| `idle_timeout_s` | `uint32` | As in `DotsSettings.idle_timeout_s`. |
+| `max_call_s` | `uint32` | As in `DotsSettings.max_call_s`. |
+| `reconnect` | `bool` | As in `DotsSettings.reconnect`. |
+| `reconnect_max_s` | `uint32` | As in `DotsSettings.reconnect_max_s`. |
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `settings` | [`DotsSettings`](#dotssettings) | The settings. |
+| `status` | [`DotsStatus`](#dotsstatus) | The state. |
+
+### TestDots
+
+Checks the link to the bridge with the saved settings: it connects now
+if the link is down, and measures a round trip.
+
+Asks for a check of the link.
+
+The result of the check.
+
+The request is empty.
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `ok` | `bool` | The bridge answered. |
+| `backend` | `string` | The bridge's voice backend; empty if it didn't answer. |
+| `round_trip_ms` | `uint32` | The round trip to the bridge in milliseconds; 0 if it didn't answer. |
+| `error` | [`DotsError`](#dotserror) | What went wrong; unset when `ok`. |
+
+### StartDotsCall
+
+Starts a call, as the Action button does.
+
+Asks for a call.
+
+The call is being opened.
+
+The request is empty.
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status` | [`DotsStatus`](#dotsstatus) | The state. |
+
+### EndDotsCall
+
+Ends the call in progress. Succeeds and changes nothing without one.
+
+Asks to end the call.
+
+The call ended.
+
+The request is empty.
+
+Response:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status` | [`DotsStatus`](#dotsstatus) | The state. |
+
 ## PeopleService
 
 The people the satellite recognizes by voice: their names, the
@@ -2292,6 +2414,49 @@ One of the satellite's own tools.
 | `mcp` | `bool` | Pinna's MCP server offers it. |
 | `off_by_default` | `bool` | It is off until the owner turns it on: a tool without an entry in `Assistant.tools` is on only when this is false. |
 | `topic` | [`ToolTopic`](#tooltopic) | What it is about. The dashboard groups the switches by topic. |
+
+### DotsError
+
+The last error, kept until a call succeeds.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `kind` | [`DotsErrorKind`](#dotserrorkind) | What it means for you. |
+| `code` | `string` | The bridge's code, or the satellite's, for example `auth_required`. |
+| `message` | `string` | One sentence that says what happened. |
+| `at_ms` | `int64` | When it happened, in milliseconds since 1970 (UTC). |
+
+### DotsSettings
+
+The owner's settings for ChatGPT Dots.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `enabled` | `bool` | ChatGPT Dots is on: the satellite keeps a link to the bridge. |
+| `url` | `string` | The bridge's address: `wss://`, or `ws://` to an address on your LAN or Tailscale network. An empty path means `/ws`. |
+| `token_set` | `bool` | A token is stored for this address. The token itself is never returned. |
+| `token_last4` | `string` | The token's last four characters, to tell tokens apart; empty without one. |
+| `wake_word` | `string` | The wake word that starts a call: a wake word id, `*` for every active wake word, or empty for none. |
+| `action_button` | `bool` | A press of the Action button starts a call when nothing else is going on. A press during a call always ends it. |
+| `idle_timeout_s` | `uint32` | A call in which nobody speaks for this many seconds ends, 15 to 600. |
+| `max_call_s` | `uint32` | A call ends after this many seconds, 60 to 7,200. |
+| `reconnect` | `bool` | The satellite reconnects after the link drops. |
+| `reconnect_max_s` | `uint32` | The longest wait between attempts to reconnect, in seconds, 5 to 600. |
+| `revision` | `uint64` | Changes with every saved change. `SetDots` names the revision it edits. |
+
+### DotsStatus
+
+The link and the call now.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `link` | [`DotsLink`](#dotslink) | The link to the bridge. |
+| `phase` | [`DotsCallPhase`](#dotscallphase) | The call. |
+| `backend` | `string` | The bridge's voice backend, as it names it, for example `chatgpt-dot-call`; empty while not connected. |
+| `last_connected_ms` | `int64` | When the link last connected, in milliseconds since 1970 (UTC); 0 if never since the satellite started. |
+| `retry_in_s` | `uint32` | The seconds until the next attempt while `link` is waiting; 0 otherwise. |
+| `call_since_ms` | `int64` | When the call opened, in milliseconds since 1970 (UTC); 0 without one. |
+| `last_error` | [`DotsError`](#dotserror) | The last error; unset if none. |
 
 ### EnrollDone
 
@@ -3580,6 +3745,43 @@ Who runs the tools.
 | `DELEGATION_UNSPECIFIED` | The preset's choice. |
 | `DELEGATION_TOOL_LOOP` | The satellite offers its tools and runs the ones the brain calls. |
 | `DELEGATION_HAND_OFF` | The brain is an agent with its own tools and memory: it gets the request and answers it. |
+
+### DotsCallPhase
+
+What the call is doing.
+
+| Value | Description |
+| --- | --- |
+| `DOTS_CALL_PHASE_UNSPECIFIED` | Not set. |
+| `DOTS_CALL_PHASE_IDLE` | No call. |
+| `DOTS_CALL_PHASE_CONNECTING` | The call is being opened. |
+| `DOTS_CALL_PHASE_LISTENING` | The call is open and the Dot listens. |
+| `DOTS_CALL_PHASE_SPEAKING` | The Dot is speaking. |
+
+### DotsErrorKind
+
+What the last error means for you.
+
+| Value | Description |
+| --- | --- |
+| `DOTS_ERROR_KIND_UNSPECIFIED` | Not set. |
+| `DOTS_ERROR_KIND_LOGIN_NEEDED` | The ChatGPT sign-in on the bridge's computer expired. Sign in again there with `dotdot login`. |
+| `DOTS_ERROR_KIND_UNREACHABLE` | The bridge can't be reached, or didn't answer in time. |
+| `DOTS_ERROR_KIND_TOKEN_REJECTED` | The bridge refused the token. |
+| `DOTS_ERROR_KIND_BRIDGE` | The bridge or its browser reported an error. |
+| `DOTS_ERROR_KIND_SETTINGS` | The settings can't be used, for example `ws://` to a public address. |
+
+### DotsLink
+
+The state of the link to the bridge.
+
+| Value | Description |
+| --- | --- |
+| `DOTS_LINK_UNSPECIFIED` | Not set. |
+| `DOTS_LINK_OFF` | ChatGPT Dots is off, or no bridge is set. |
+| `DOTS_LINK_CONNECTING` | Connecting to the bridge. |
+| `DOTS_LINK_CONNECTED` | Connected: a call starts at once. |
+| `DOTS_LINK_WAITING` | Waiting before the next attempt, or not reconnecting. |
 
 ### EnrollFailure
 

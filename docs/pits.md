@@ -277,7 +277,8 @@ nothing.
 | Compatibility with dotdot's own bridge | dotdot's `BridgeServer` at `e02bb08`, unmodified, with an echo backend instead of Chrome, in a throwaway harness | Passed: a wrong token gets 401, `hello` and `welcome`, a start, 10 frames there and back, a stop. Not repeated after the compatibility check, which accepts dotdot's `welcome` as the session tests show |
 | Dashboard: `npm run check` (design tokens, generated code, unit tests, `svelte-check --fail-on-warnings`) | macOS | Passed |
 | Dashboard in a browser | `npm run dev:mock` | Saving the token, turning ChatGPT Dots on, starting and ending a call, a refused public `ws://` address, unsaved text surviving a switch |
-| `pits-ci.yml`, `pits-image.yml` | GitHub Actions | See the runs on the repository's **Actions** tab |
+| `pits-ci.yml` | GitHub Actions, `ubuntu-24.04` | Passed (run 48794099827): fmt, clippy, every test of the workspace, the dashboard's check and build |
+| `pits-image.yml` | GitHub Actions | Not run yet: GitHub starts a workflow by hand only when it is on the default branch, `main` |
 
 Not run:
 
@@ -306,6 +307,7 @@ Not run:
   in the `rust:1.95-bookworm` container on an Apple silicon Mac, on Pits and
   on upstream's `main` alike: the timed source doesn't reach Playing within
   the test's wait. It passed in the same container earlier the same day.
-  Pits doesn't change Sendspin. Compare with the result of `pits-ci.yml`.
+  Pits doesn't change Sendspin. On GitHub's runners (`pits-ci.yml`, run
+  48794099827) the whole workspace, this test included, passed.
 - Next: one assistant per wake word (ADR 0050, "Later"), and a "Hey Dot"
   model trained for the satellite's microphones.

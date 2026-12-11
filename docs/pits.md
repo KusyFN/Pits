@@ -42,7 +42,7 @@ Upstream files with small hooks. These are where a merge can conflict:
 | `website/src/lib/site.ts`, `website/src/content/docs/crates.md` | The page in the sidebar, the crate in the map |
 | `website/src/content/docs/api-reference.md` | Generated from the proto |
 | `THIRD-PARTY-NOTICES.md` | dotdot's license |
-| `README.md` | Rewritten in Japanese for Pits, with the install steps. On a rebase, keep Pits's README and read upstream's change for anything that applies to Pits |
+| `README.md`, `README.ja.md` | Rewritten for Pits with the install steps, in English and in Japanese. Change both together. On a rebase, keep Pits's README and read upstream's change for anything that applies to Pits |
 
 ## Follow upstream
 

@@ -1,92 +1,129 @@
 # Pits
 
-Pits は [Pinna](https://github.com/elsbrock/pinna) をもとに、ChatGPT Dots との音声通話を加えたフォークです。Echo Dot（第2世代）で起動ワードを話すかアクションボタンを押すと、自分の ChatGPT アカウントの Dot と音声で会話できます。通話は自宅のサーバーで動かす [dotdot](https://github.com/buddyh/dotdot) のブリッジを通ります。
+English | [日本語](README.ja.md)
 
-Dots との通話のほかは Pinna と同じです。Home Assistant との連携、Standalone モード（自分で選んだ音声サービスと言語モデル、AI エージェント）、タイマーとアラーム、音楽の再生、ダッシュボードはそのまま使えます。
+Pits is a fork of [Pinna](https://github.com/elsbrock/pinna) that adds voice
+calls to ChatGPT Dots. On an Echo Dot (2nd gen), you say a wake word or press
+Action, and you talk to the Dot of your own ChatGPT account. The call goes
+through a [dotdot](https://github.com/buddyh/dotdot) bridge on a server in
+your home.
 
-## 現在の状態
+Everything else is Pinna. Home Assistant, standalone mode (the speech
+services, language model or AI agent you choose), timers and alarms, music
+and the dashboard work as before.
 
-Pits は開発の初期段階です。自動テストとイメージのビルドは通っていますが、Echo Dot（第2世代）の実機で動かしたことはまだなく、本物の ChatGPT Dot と通話したこともありません。実機で確かめる項目は [docs/pits-device-test.md](docs/pits-device-test.md) にまとめてあります。
+## Status
 
-Pits は Pinna の公式リリースではなく、Pinna のプロジェクトとは関係のない個人のフォークです。Pinna への質問や不具合の報告に、Pits の動作を含めないでください。
+Pits is in early development. Its automated tests pass and its image builds,
+but it has not run on an Echo Dot (2nd gen), and no call has reached a real
+ChatGPT Dot. [docs/pits-device-test.md](docs/pits-device-test.md) lists what
+to check on a device.
 
-## 仕組み
+Pits isn't a Pinna release. It is a personal fork, not affiliated with the
+Pinna project. Don't bring Pits's behaviour into questions or bug reports for
+Pinna.
+
+## How it works
 
 ```
-Echo Dot（第2世代）: Pits
-  起動ワード、マイク、エコーキャンセル、スピーカー、リング、ボタン
-        │  WebSocket（dotdot のプロトコル）、16 kHz モノラルの音声
+Echo Dot (2nd gen): Pits
+  wake word, microphones, echo canceller, speaker, ring, buttons
+        │  WebSocket (dotdot's protocol), 16 kHz mono audio
         ▼
-自宅のサーバー: dotdot のブリッジ
-  ChatGPT にログインしたブラウザ
+Server in your home: dotdot's bridge
+  a browser signed in to ChatGPT
         │
         ▼
 ChatGPT Dots
 ```
 
-- Echo Dot はブリッジと音声を直接やり取りします。途中で文字起こしや音声合成は行いません。
-- ブラウザはサーバーで動かし、Echo Dot では動かしません。
-- ChatGPT へのログインは、利用者本人がサーバーで `dotdot login` を実行して行います。
-- ブリッジへの接続にはトークンが必要です。暗号化しない `ws://` で接続できるのは、LAN や Tailscale のようなプライベートなアドレスだけです。それ以外のアドレスには証明書を検証する `wss://` で接続します。
+- The satellite and the bridge exchange audio directly. Nothing transcribes
+  or synthesizes speech on the way.
+- The browser runs on the server, never on the Echo Dot.
+- You sign in to ChatGPT yourself, on the server, with `dotdot login`.
+- The satellite needs a token to connect to the bridge. It connects over
+  unencrypted `ws://` only to private addresses, such as your LAN or
+  Tailscale. Any other address needs `wss://`, and the satellite checks the
+  certificate.
 
-## 音声を送る条件
+## When audio leaves the satellite
 
-マイクの音声がブリッジに送られるのは、次の3つがそろったときだけです。
+The satellite sends its microphones to the bridge only when all three are
+true:
 
-- Echo Dot で通話を始めた（起動ワード、アクションボタン、ダッシュボードのいずれか）。
-- ブリッジが通話中になった。
-- マイクがオンになっている。
+- A call started on the satellite: with the wake word, Action or the
+  dashboard.
+- The bridge reports the call as open.
+- The microphones are on.
 
-起動ワードを検知する前の音声は送りません。ミュート、通話の終了、接続の切断では、送信をすぐに止めます。Echo Dot もブリッジも音声を録音しません。
+Nothing from before the wake word is sent. A mute, the end of a call or a
+lost link stops the audio at once. Neither the satellite nor the bridge
+records audio.
 
-起動ワードを話せば、Echo Dot の近くにいる人は誰でも、あなたの ChatGPT アカウント（メモリや過去の会話を含む）と話せます。Pinna の話者識別はこれを防ぎません。起動ワードとアクションボタンの設定は、このことを踏まえて決めてください。
+Anyone near the satellite who says the wake word talks to your ChatGPT
+account, with its memory and past conversations. Pinna's speaker recognition
+doesn't prevent this. Choose the wake word and the Action switch with that in
+mind.
 
-## 導入手順
+## Install
 
-導入は次の順に進めます。各手順のコマンドをどのコンピューターで実行するかを見出しの下に書いています。
+You install Pits in this order. Each step says on which computer its commands
+run.
 
-1. サーバーにブリッジを用意する
-2. Echo Dot に書き込むイメージを用意する
-3. Echo Dot のバックアップを取る
-4. Echo Dot に書き込む
-5. Echo Dot を Wi-Fi につなぐ
-6. Echo Dot をブリッジにつなぐ
-7. 起動ワードとアクションボタンを設定する
-8. 通話を試す
+1. Set up the bridge on the server.
+2. Get the image for the Echo Dot.
+3. Back up the Echo Dot.
+4. Write Pits to the Echo Dot.
+5. Connect the Echo Dot to Wi-Fi.
+6. Connect the Echo Dot to the bridge.
+7. Set up the wake word and Action.
+8. Make a call.
 
-初めて導入するときは、[実機検証のチェックリスト](docs/pits-device-test.md) も手元に置き、結果を書き込みながら進めてください。
+For a first install, keep the [device test checklist](docs/pits-device-test.md)
+at hand and record the results as you go.
 
-### 必要なもの
+### What you need
 
-- Echo Dot（第2世代）。ブートローダーが amonet でアンロックされ、Kaeru が入っている必要があります。Kaeru はシステムの求めに応じて fastboot を開く、ブートローダーへの小さな追加です。アンロックの方法は [Pinna の What you need](website/src/content/docs/requirements.md) にあります。
-- 常時起動している Linux のサーバー。手順は Ubuntu の例です。ChatGPT への最初のログインでブラウザの画面を開くため、デスクトップの画面を使えるようにしておきます。ログインのあとは画面がなくても動きます。
-- Dots を使える ChatGPT のアカウント。
-- 書き込みに使うコンピューター。`fastboot`、`adb`、`sha256sum` を使える必要があります。
-- Echo Dot とコンピューターをつなぐ micro-USB ケーブル。Echo Dot（第2世代）はこのケーブルで給電とコンピューターとの接続を両方行います。
+- An Echo Dot (2nd gen) whose bootloader is unlocked with amonet and has
+  Kaeru, a small addition to the bootloader that opens fastboot when the
+  system asks for it. Pinna's
+  [What you need](website/src/content/docs/requirements.md) says how to
+  unlock it.
+- A Linux server that stays on. The steps use Ubuntu. The first sign-in to
+  ChatGPT opens a browser window, so the server needs a desktop session for
+  that once. After that, it runs without one.
+- A ChatGPT account with access to Dots.
+- A computer to write the device from, with `fastboot`, `adb` and
+  `sha256sum`.
+- A micro-USB cable. On the Echo Dot (2nd gen), it powers the device and
+  connects it to the computer.
 
-### 1. サーバーにブリッジを用意する
+### 1. Set up the bridge on the server
 
-ここのコマンドはすべてサーバーで、ブリッジを動かすユーザーとして実行します。手順は dotdot の README に沿っています。dotdot の README が変わっていないかも確かめてください。
+Run these commands on the server, as the user that will run the bridge. They
+follow dotdot's README; check it for changes.
 
-1. PipeWire の道具を入れます。Google Chrome か Chromium も必要なので、入っていなければ入れます。
+1. Install the PipeWire tools. dotdot also needs Google Chrome or Chromium;
+   install one if neither is there.
 
    ```sh
    sudo apt install pipewire pipewire-pulse pulseaudio-utils
    ```
 
-2. dotdot を入れます。ビルド済みのものを使う場合は次のとおりです。
+2. Install dotdot, either the prebuilt release:
 
    ```sh
    curl -fsSL https://github.com/buddyh/dotdot/releases/latest/download/install.sh | sh
    ```
 
-   Rust の Cargo で入れる場合は次のとおりです。
+   or with Rust's Cargo:
 
    ```sh
    cargo install dotdot-bridge
    ```
 
-3. 設定用のフォルダを作り、設定ファイルを作って、ほかのユーザーが読めないようにします。
+3. Create the configuration in a folder of its own, and make its files
+   readable only by you:
 
    ```sh
    mkdir -p ~/.config/dotdot && cd ~/.config/dotdot
@@ -94,89 +131,113 @@ ChatGPT Dots
    chmod 600 .env config.local.toml
    ```
 
-   `dotdot init` は `config.local.toml` と `.env` を作ります。`.env` の `DOTDOT_TOKEN` は、Echo Dot がブリッジに接続するためのトークンです。あとで使うので控えておき、ほかの人には見せないでください。
+   `dotdot init` writes `config.local.toml` and `.env`. `DOTDOT_TOKEN` in
+   `.env` is the token the Echo Dot connects with. Note it for later, and
+   keep it secret.
 
-4. 同じフォルダで、デスクトップの画面から ChatGPT にログインします。
+4. In the same folder, from the desktop session, sign in to ChatGPT:
 
    ```sh
    dotdot login
    ```
 
-   ブラウザの画面が開きます。ChatGPT にログインして Dot を開き、画面を閉じます。ログインの情報（Cookie）は `.chromium-profile/` に保存されるので、ほかのユーザーが読めないようにします。
+   A browser window opens. Sign in to ChatGPT, open your Dot, then close the
+   window. Your session cookies are in `.chromium-profile/`; make it readable
+   only by you:
 
    ```sh
    chmod 700 .chromium-profile
    ```
 
-5. 設定を確かめます。
+5. Check the setup:
 
    ```sh
    dotdot doctor --check-selectors
    ```
 
-   画面を出さずにブラウザを起動し、ログインが有効か、通話のボタンを見つけられるかを確かめます。
+   It starts the browser without a window and checks that your sign-in works
+   and that dotdot still finds the call buttons.
 
-6. ブリッジをサービスとして登録し、サーバーの起動時に自動で始まるようにします。
+6. Run the bridge as a service that starts with the server:
 
    ```sh
    dotdot install-service
    sudo loginctl enable-linger "$USER"
    ```
 
-   `dotdot install-service` は、systemd のユーザーサービス `dotdot-bridge` を登録して起動します。`enable-linger` を設定すると、ログアウトしてもサービスが動き続け、サーバーの再起動後にも自動で始まります。
+   `dotdot install-service` installs and starts the systemd user unit
+   `dotdot-bridge`. `enable-linger` keeps it running when you log out and
+   starts it after the server restarts.
 
-7. ブリッジが動いていることを確かめます。
+7. Check that the bridge runs:
 
    ```sh
    systemctl --user status dotdot-bridge
    ```
 
-   ログは次のコマンドで見られます。
+   To follow its log:
 
    ```sh
    journalctl --user -u dotdot-bridge -f
    ```
 
-ブリッジはサーバーのすべてのアドレスのポート 8765 で接続を待ちます（`config.local.toml` の `host = "0.0.0.0"`）。来客も使うネットワークでは、`host` を Echo Dot から届くアドレスに変え、ファイアウォールで Echo Dot だけを通します。次の例の `192.168.1.42` は Echo Dot のアドレスに置き換えてください。
+The bridge listens on port 8765 of every address of the server
+(`host = "0.0.0.0"` in `config.local.toml`). On a network that guests use,
+set `host` to the address that the Echo Dot reaches, and let only the Echo Dot
+through the firewall. Replace `192.168.1.42` with the Echo Dot's address:
 
 ```sh
 sudo ufw allow from 192.168.1.42 to any port 8765 proto tcp
 ```
 
-ポート 8765 をインターネットに公開しないでください。ブリッジは暗号化しない `ws://` で通信します。
+Don't open port 8765 to the internet: the bridge speaks unencrypted `ws://`.
 
-#### Echo Dot とサーバーが別のネットワークにある場合
+#### When the Echo Dot and the server are on different networks
 
-Echo Dot では Tailscale は動きません。次のどれかの方法でブリッジに届くようにします。
+The Echo Dot doesn't run Tailscale. It reaches the bridge in one of these
+ways:
 
-- 同じネットワークにある場合は、サーバーの LAN のアドレスを使います（例: `ws://192.168.1.20:8765/ws`）。
-- Echo Dot のネットワークにあるコンピューターを Tailscale のサブネットルーターにし、ルーターが Tailscale のアドレス範囲あての通信をそのコンピューターに送る場合は、サーバーの Tailscale のアドレスを使います（例: `ws://100.64.0.5:8765/ws`）。
-- 有効な証明書を持つリバースプロキシをブリッジの前に置く場合は、その `wss://` のアドレスを使います。Echo Dot は証明書を検証し、有効でない証明書は受け付けません。
+- On the same network, use the server's LAN address, for example
+  `ws://192.168.1.20:8765/ws`.
+- If a computer on the Echo Dot's network runs Tailscale as a subnet router,
+  and your router sends traffic for the Tailscale range to it, use the
+  server's Tailscale address, for example `ws://100.64.0.5:8765/ws`.
+- With a reverse proxy that has a valid certificate in front of the bridge,
+  use its `wss://` address. The Echo Dot checks the certificate and refuses
+  one that isn't valid.
 
-### 2. Echo Dot に書き込むイメージを用意する
+### 2. Get the image for the Echo Dot
 
-Pits のイメージは公開していません。このリポジトリに push できる人だけが、下書きのリリースからダウンロードできます。
+Pits's images aren't public. Only people who can push to this repository can
+download them, from a draft release.
 
-ブラウザで GitHub にログインし、このリポジトリの **Releases** から `pits-v0.1.0` のような下書きを開いて、すべてのファイルを1つのフォルダにダウンロードします。GitHub CLI を使う場合は、書き込みに使うコンピューターで次を実行します。
+Sign in to GitHub in a browser, open **Releases** in this repository, open the
+draft such as `pits-v0.1.0`, and download all its files into one folder. With
+the GitHub CLI, on the computer you write the device from:
 
 ```sh
 gh release download pits-v0.1.0 --repo KusyFN/Pits --dir pits-v0.1.0
 ```
 
-ダウンロードしたフォルダで、ファイルが壊れていないかを確かめます。すべての行に `OK` と出れば問題ありません。
+In that folder, check the files. Every line must say `OK`:
 
 ```sh
 cd pits-v0.1.0
 sha256sum -c SHA256SUMS
 ```
 
-イメージを自分でビルドすることもできます。その方法は「[ビルド](#ビルド)」にあります。
+You can also build the image yourself: see [Build](#build).
 
-### 3. Echo Dot のバックアップを取る
+### 3. Back up the Echo Dot
 
-書き込みのあとで元のファームウェアに戻したい場合は、先にバックアップを取ります。Pits を書き込むと、Echo Dot のファームウェアは置き換わり、データの領域（`userdata`）は消えます。
+Back up the Echo Dot first if you want to go back to the firmware it runs now.
+Writing Pits replaces that firmware and erases the data partition
+(`userdata`).
 
-- Amazon のファームウェアのまま使っている場合は、Pinna のリポジトリにあるスクリプトでバックアップを取ります。Amazon のファームウェアに戻せるのは、このバックアップだけです。Echo Dot で Amazon のファームウェアが動いていて、`adb` から接続できる状態で、書き込みに使うコンピューターで次を実行します。空き容量が約 8 GB 必要です。
+- If it runs Amazon's firmware, back it up with the script in Pinna's
+  repository. Only this backup brings Amazon's firmware back. With Amazon's
+  firmware running and `adb` able to reach the device, run this on the
+  computer you write the device from. It needs about 8 GB of free space:
 
   ```sh
   git clone https://github.com/elsbrock/pinna.git
@@ -184,179 +245,251 @@ sha256sum -c SHA256SUMS
   scripts/backup-gen2.sh ~/echo-backups/echodot2-$(date +%F)
   ```
 
-  バックアップのフォルダは別のディスクにも写しておいてください。
-- Pinna が入っている場合は、Pinna のリリースを同じ手順で書き込めば Pinna に戻せます。Pits から Pinna に戻すときも、ルートファイルシステムとブートイメージを両方書き込み、`userdata` は消えます。
+  Copy the backup folder to a second disk as well.
+- If it runs Pinna, you go back by writing a Pinna release the same way.
+  Going from Pits back to Pinna also writes the root filesystem and the boot
+  image together and erases `userdata`.
 
-### 4. Echo Dot に書き込む
+### 4. Write Pits to the Echo Dot
 
-ここのコマンドは書き込みに使うコンピューターで、手順 2 のイメージのフォルダで実行します。
+Run these commands on the computer you write the device from, in the folder
+of step 2.
 
-1. Echo Dot の電源ケーブルを抜きます。
-2. 音量ダウンのボタンを押したまま、micro-USB ケーブルで Echo Dot をコンピューターにつなぎます。
-3. リングの表示が変わったら、ボタンを放します。これで Echo Dot が fastboot の状態になります。
-4. コンピューターが Echo Dot を認識しているかを確かめます。
+1. Unplug the Echo Dot.
+2. Hold **Volume Down** and connect the Echo Dot to the computer with the
+   micro-USB cable.
+3. When the light ring changes, release the button. The Echo Dot is now in
+   fastboot.
+4. Check that the computer sees it:
 
    ```sh
    fastboot devices
    ```
 
-5. Echo Dot とイメージを確かめます。このコマンドは何も書き込みません。
+5. Check the device and the images. This writes nothing:
 
    ```sh
    ./flash-gen2.sh check
    ```
 
-   製品名に `BISCUIT`（Echo Dot（第2世代））と表示され、パーティションの大きさと2つのイメージのチェックサムが出ることを確かめます。
+   The output shows the product name, `BISCUIT` for the Echo Dot (2nd gen),
+   the partition sizes and the checksums of the two images.
 
-6. ルートファイルシステムを書き込みます。スクリプトは `SHA256SUMS` でファイルを確かめ、確認を求めてから `system_a` に書き込みます。このとき `userdata` は消えます。
+6. Write the root filesystem. The script checks the files against
+   `SHA256SUMS`, asks you to confirm, and writes `system_a`. This erases
+   `userdata`.
 
    ```sh
    ./flash-gen2.sh root
    ```
 
-7. 続けてブートイメージを書き込みます。スクリプトは確認を求めてから `boot_a` と `boot_b` に書き込み、Echo Dot を再起動します。
+7. Write the boot image. The script asks you to confirm, writes `boot_a` and
+   `boot_b`, and restarts the Echo Dot.
 
    ```sh
    ./flash-gen2.sh boot
    ```
 
-8. 約 20 秒待ちます。コンピューターに **Pinna (Echo Dot 2nd gen)** という USB 機器が現れれば、Pits が起動しています。**Pinna rescue** と表示された場合は、起動できるものが見つかっていません。ブラウザで `http://10.42.0.1` を開くと理由が表示されます。「[元に戻す](#元に戻す)」も見てください。
+8. Wait about 20 seconds. When the computer shows a new USB device named
+   **Pinna (Echo Dot 2nd gen)**, Pits is running. If it is named
+   **Pinna rescue**, the device found nothing it can boot: open
+   `http://10.42.0.1` in a browser to see why, and see [Go back](#go-back).
 
-### 5. Echo Dot を Wi-Fi につなぐ
+### 5. Connect the Echo Dot to Wi-Fi
 
-Wi-Fi の設定は Echo Dot のダッシュボードで行います。USB ケーブルでつないだままなら、コンピューターのブラウザで `http://10.42.0.1/` を開きます。
+You set up Wi-Fi on the Echo Dot's dashboard. With the USB cable still
+connected, open `http://10.42.0.1/` in a browser on the computer.
 
-1. **Network** を開き、**Join a network** の **Scan** を選びます。
-2. 自宅のネットワークを選び、パスワードを入力して **Join** を選びます。名前を表示しないネットワークは、**Join a hidden network** を選んで名前を入力します。
-3. つながると、**Keep** とネットワークの名前、Echo Dot の新しいアドレスが表示されます。**Keep it** を選びます。選ばないと、5 分後か再起動したときに元の設定に戻ります。
+1. Open **Network**. Under **Join a network**, select **Scan**.
+2. Select your network, enter its password, and select **Join**. For a
+   network that doesn't show its name, select **Join a hidden network** and
+   type the name.
+3. When the Echo Dot is on the network, the page shows **Keep** followed by
+   the network's name, and the Echo Dot's new address. Select **Keep it**.
+   Until you do, the device goes back after 5 minutes, or when it restarts.
 
-ケーブルを使わない場合は、Echo Dot が出す **Pinna setup** で始まる名前の Wi-Fi（パスワードは `pinnasetup`）に、スマートフォンからつないで設定することもできます。この方法はまだ実機で確かめられていません。手順は [Pinna の Connect to Wi-Fi](website/src/content/docs/flash.md#connect-to-wi-fi) にあります。
+Without a cable, you can join the Echo Dot's own Wi-Fi network, whose name
+starts with **Pinna setup** (password `pinnasetup`), from a phone and set it
+up there. That way hasn't been tested on a device yet. Pinna's
+[Connect to Wi-Fi](website/src/content/docs/flash.md#connect-to-wi-fi) has the
+steps.
 
-Echo Dot（第2世代）は WPA3 だけを許可するネットワーク、エンタープライズ（802.1X）のネットワーク、WEP のネットワークにはつながりません。
+The Echo Dot (2nd gen) can't join networks that allow only WPA3, enterprise
+(802.1X) networks or WEP networks.
 
-### 6. Echo Dot をブリッジにつなぐ
+### 6. Connect the Echo Dot to the bridge
 
-ここからは、Echo Dot の新しいアドレス（例: `http://pinna-2a914e.local/`）をブラウザで開いて操作します。
+From here, open the Echo Dot's new address in a browser, for example
+`http://pinna-2a914e.local/`.
 
-1. **Assistant > ChatGPT Dots** を開きます。
-2. **Bridge** の **Bridge address** に、ブリッジのアドレスを入力します（例: `ws://192.168.1.20:8765/ws`）。
-3. **Token** に、サーバーの `~/.config/dotdot/.env` にある `DOTDOT_TOKEN` の値を入力し、**Save** を選びます。
-4. **Assistant** の **ChatGPT Dots** をオンにします。接続すると **Connected to chatgpt-dot-call** と表示されます。
-5. **Call** の **Check** を選びます。「The bridge answered in … ms」と表示されれば、ブリッジまでの往復ができています。
+1. Go to **Assistant > ChatGPT Dots**.
+2. Under **Bridge**, enter the **Bridge address**, for example
+   `ws://192.168.1.20:8765/ws`.
+3. In **Token**, enter the value of `DOTDOT_TOKEN` from
+   `~/.config/dotdot/.env` on the server, and select **Save**.
+4. Under **Assistant**, turn on **ChatGPT Dots**. When the link is up, the
+   page shows **Connected to chatgpt-dot-call**.
+5. Under **Call**, select **Check**. "The bridge answered in … ms" means a
+   round trip to the bridge works.
 
-保存したトークンは末尾の4文字しか表示されません。アドレスを変えると、保存していたトークンは消えます。新しいアドレスで使うトークンを、もう一度入力してください。
+The dashboard shows only the last four characters of the saved token. A new
+address removes the stored token: enter the token again for the new address.
 
-### 7. 起動ワードとアクションボタンを設定する
+### 7. Set up the wake word and Action
 
-「Hey Dot」の起動ワードモデルは、Pinna にも公開されているモデル集にもありません。次の手順で自分で作ります。
+No "Hey Dot" wake word model exists in Pinna or in the published collections.
+Make one:
 
-1. Home Assistant の文書の [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/) を開き、その手順どおりにブラウザの Google Colab で学習します。起動ワードには `hey dot` と入力します。
-2. ノートブックが再生する見本を聞きます。自分の言い方と違って聞こえる場合は、`hey dott` のように綴りを変えて、もう一度聞きます。
-3. `.tflite` か `.onnx` のファイルをダウンロードします。Home Assistant にモデルを追加する最後の手順は行いません。
-4. Echo Dot のダッシュボードの **Voice & sound > Wake words** で、フレーズを `Hey Dot` としてファイルを追加します。
-5. **Assistant > ChatGPT Dots** の **Wake word** で、追加した起動ワードを選びます。
+1. Open [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
+   in the Home Assistant documentation, and follow it in Google Colab, in
+   your browser. As the wake word, enter `hey dot`.
+2. Listen to the sample the notebook plays. If it doesn't sound like the way
+   you say it, try another spelling, such as `hey dott`, and listen again.
+3. Download the `.tflite` or the `.onnx` file. Skip the guide's last steps,
+   which add the model to Home Assistant.
+4. On the Echo Dot's dashboard, add the file under
+   **Voice & sound > Wake words**, with the phrase `Hey Dot`.
+5. On **Assistant > ChatGPT Dots**, choose it under **Wake word**.
 
-この学習は英語の合成音声で行うため、日本語を話す人の「Hey Dot」をどこまで聞き取れるかは確かめていません。ふだん話す場所から試し、ダッシュボードの **Recent wakes** で検知の様子を見てください。
+The notebook trains on synthetic English voices. Whether it hears Japanese
+speakers say "Hey Dot" well enough is untested: try it from where you usually
+speak, and watch **Recent wakes** on the dashboard.
 
-アクションボタンで通話を始めたい場合は、**Assistant > ChatGPT Dots** の **Action button** をオンにします。
+To start calls with Action, turn on **Action button** on
+**Assistant > ChatGPT Dots**.
 
-### 8. 通話を試す
+### 8. Make a call
 
-「Hey Dot」と話すか、アクションボタンを押します。ダッシュボードの **Start call** でも始められます。
+Say "Hey Dot" or press Action. **Start call** on the dashboard works too.
 
-| 見えるもの、聞こえるもの | 意味 |
+| You see or hear | It means |
 | --- | --- |
-| リングが Thinking になる | ブリッジが通話を開いています |
-| 接続音のあと、リングが Listening になる | 通話がつながりました。話してください |
-| リングが Speaking になる | ChatGPT が話しています。途中で話しかけて割り込めます |
-| 終了音のあと、待機中のリングに戻る | 通話が終わりました |
-| エラーのリングとエラー音 | 通話に失敗しました。理由はダッシュボードに表示されます |
-| 赤いリング | マイクがオフです。音声は送られません |
+| The ring shows Thinking | The bridge is opening the call |
+| The call-connected tone, then the ring shows Listening | The call is open. Talk |
+| The ring shows Speaking | ChatGPT is speaking. You can interrupt it |
+| The call-ended tone, then the idle ring | The call ended |
+| The error ring and the error tone | The call failed. The dashboard says why |
+| The red ring | The microphones are off. Nothing is sent |
 
-通話は、アクションボタンを押したとき、ダッシュボードで **End call** を選んだとき、**Idle time** のあいだ誰も話さなかったとき、**Longest call** に達したとき、接続が切れたときに終わります。通話中に起動ワードを話しても何も起きません。
+A call ends when you press Action, when you select **End call**, when nobody
+speaks for the **Idle time**, when it reaches the **Longest call**, or when the
+link drops. A wake word during a call does nothing.
 
-## 使い方
+## Use
 
-| 操作 | 動作 |
+| You do | It does |
 | --- | --- |
-| 起動ワード（例: 「Hey Dot」） | 通話を始めます |
-| アクションボタン | 待機中なら通話を始め、通話中なら終えます |
-| マイクオフボタン | マイクを切ります。通話中は音声の送信が止まります |
-| 音量ボタン | 音量を変えます |
-| ダッシュボードの **Assistant > ChatGPT Dots** | 有効化、ブリッジの接続先とトークン、接続の確認、通話の開始と終了、起動ワード、無操作で終わるまでの時間、最長の通話時間、再接続の設定 |
+| Say the wake word, such as "Hey Dot" | Starts a call |
+| Press Action | Starts a call when idle, ends it during a call |
+| Press the microphone button | Turns the microphones off. During a call, no audio is sent |
+| Press the volume buttons | Changes the volume |
+| Open **Assistant > ChatGPT Dots** on the dashboard | Turn it on, the bridge's address and token, the link check, starting and ending a call, the wake word, the idle time, the longest call, reconnecting |
 
-Dots に振り分けていない起動ワードは、これまでどおり Home Assistant か Standalone モードに届きます。
+A wake word that you don't route to ChatGPT Dots goes to Home Assistant or
+standalone mode, as before.
 
-## うまくいかないとき
+## Troubleshooting
 
-**Assistant > ChatGPT Dots** の **Call** に、最後のエラーと対処が表示されます。
+**Assistant > ChatGPT Dots** shows the last error under **Call**, with what to
+do:
 
-| エラー | 対処 |
+| Error | Do this |
 | --- | --- |
-| ChatGPT needs a sign-in | ChatGPT からログアウトされています。サーバーの `~/.config/dotdot` で `dotdot login` を実行します。ブラウザのプロファイルが使用中と出たら、先に `systemctl --user stop dotdot-bridge` でブリッジを止め、ログインのあとで `systemctl --user start dotdot-bridge` で起動します |
-| The token is refused | サーバーの `.env` の `DOTDOT_TOKEN` を、**Token** にもう一度入力します |
-| The bridge can't be reached | ブリッジのサービスが動いているか、アドレスとポート、ファイアウォールを確かめます |
-| The bridge reports an error | ブリッジのログを見ます。ChatGPT のウェブアプリが変わった場合は、dotdot を更新して `dotdot doctor --check-selectors` を実行します |
-| The bridge isn't compatible | ブリッジのプロトコルのバージョンが 1 でないか、音声の形式が 16 kHz、モノラル、16 ビット、20 ms のフレームではありません。dotdot を更新するか、`config.local.toml` の `[pipewire]` を 16000 Hz、1 チャンネル、20 ms のフレームに戻します |
+| ChatGPT needs a sign-in | ChatGPT signed you out. On the server, in `~/.config/dotdot`, run `dotdot login`. If the browser reports that the profile is in use, stop the bridge first with `systemctl --user stop dotdot-bridge`, and start it again afterwards with `systemctl --user start dotdot-bridge` |
+| The token is refused | Enter `DOTDOT_TOKEN` from the server's `.env` in **Token** again |
+| The bridge can't be reached | Check that the service runs, the address and the port, and the firewall |
+| The bridge reports an error | Read the bridge's log. If ChatGPT changed its web app, update dotdot and run `dotdot doctor --check-selectors` |
+| The bridge isn't compatible | The bridge speaks another protocol version than 1, or another audio format than 16 kHz, mono, 16-bit, 20 ms frames. Update dotdot, or set `[pipewire]` in `config.local.toml` back to 16000 Hz, 1 channel, 20 ms frames |
 
-ブリッジがつなぐ Echo Dot は1台だけです。2台目が接続すると、1台目の接続が切れます。
+A bridge serves one Echo Dot at a time: a second one that connects takes over
+the link from the first.
 
-## 元に戻す
+## Go back
 
-- Pits の動作がおかしいときは、ダッシュボードで **ChatGPT Dots** をオフにします。Echo Dot は Pinna と同じように動きます。
-- 新しいイメージが起動しないときは、Echo Dot が前に起動できた側の領域に戻ります。詳しくは [Pinna の Recover a device](website/src/content/docs/recovery.md) にあります。
-- Pinna に戻すときは、Pinna のリリースを「[4. Echo Dot に書き込む](#4-echo-dot-に書き込む)」と同じ手順で書き込みます。`root` と `boot` を両方書き込み、`userdata` は消えます。
-- Amazon のファームウェアに戻すときは、Echo Dot を fastboot の状態にし、手順 3 のバックアップの中の `partitions` フォルダを指定して実行します。
+- If Pits misbehaves, turn **ChatGPT Dots** off on the dashboard. The Echo
+  Dot then runs as Pinna does.
+- If a new image doesn't come up, the Echo Dot falls back to the slot that
+  booted before. See Pinna's
+  [Recover a device](website/src/content/docs/recovery.md).
+- To go back to Pinna, write a Pinna release as in
+  [step 4](#4-write-pits-to-the-echo-dot): `root` and `boot` together, which
+  erases `userdata`.
+- To go back to Amazon's firmware, put the Echo Dot in fastboot and run this
+  with the `partitions` folder of your backup from step 3. Replace the date
+  with the day you made the backup:
 
   ```sh
   ./flash-gen2.sh restore ~/echo-backups/echodot2-2026-12-12/partitions
   ```
 
-  フォルダ名の日付はバックアップを取った日に置き換えてください。
+## Images and signing
 
-## イメージと署名
+- The source is public; the images for the Echo Dot are not. They contain
+  Amazon's Wi-Fi and Bluetooth firmware and the microphone FPGA bitstream,
+  which carry no license.
+- A pushed `pits-v*` tag makes GitHub Actions build the image, sign it with
+  the Pits key, and put it in a draft release. Only people who can push to
+  this repository see a draft release. Don't publish it.
+- A Pits image doesn't accept releases signed with Pinna's key
+  (`keys/release.pub`), so Pinna's updates can't replace Pits. **System >
+  Updates** on the dashboard starts on **Off**.
+- To install a newer Pits, write it the same way as the first.
 
-- ソースコードは公開していますが、Echo Dot に書き込むイメージは公開していません。イメージには、ライセンスの表記がない Amazon の Wi-Fi と Bluetooth のファームウェアと、マイクの FPGA ビットストリームが入っているためです。
-- `pits-v*` のタグを push すると、GitHub Actions がイメージをビルドして Pits の署名鍵で署名し、下書きのリリースに置きます。下書きのリリースはこのリポジトリに push できる人にしか見えません。リリースを公開しないでください。
-- Pits のイメージは Pinna の署名鍵（`keys/release.pub`）で署名されたリリースを受け付けません。そのため、Pinna の更新が Pits を上書きすることはありません。ダッシュボードの **System > Updates** は、初めは **Off** になっています。
-- Pits を新しいバージョンにするときも、最初と同じ手順で書き込みます。
+## Build
 
-## ビルド
-
-イメージは x86_64 の Linux（ブリッジを動かす Ubuntu サーバーなど）でビルドします。Nix を推奨しますが、必須ではありません。リポジトリのフォルダで次を実行します。
+The image builds on x86_64 Linux, such as the server that runs the bridge.
+Nix is recommended, not required. In the repository:
 
 ```sh
-just keygen      # 自分の署名鍵を作る（secrets/release.key と secrets/release.pub）
-just all         # カーネル、起動ワードのモデル、ルートファイルシステム、ブートイメージ
-just check       # Rust の書式、Clippy、テスト
-just web-check   # ダッシュボードとサイトの検査
+just keygen      # your own signing key (secrets/release.key and secrets/release.pub)
+just all         # kernel, wake word models, root filesystem, boot image
+just check       # Rust formatting, Clippy, tests
+just web-check   # the dashboard and the website
 ```
 
-自分の鍵でビルドしたイメージは、その鍵で署名したイメージしか受け付けません。Pits の署名鍵で署名したイメージとは、互いに更新できません。`secrets/` の中身はコミットしないでください。詳しくは [docs/pits.md の "Build"](docs/pits.md#build) にあります。
+An image built with your own key accepts only images signed with that key:
+it and an image signed with the Pits key can't update each other. Never
+commit `secrets/`. See [Build in docs/pits.md](docs/pits.md#build).
 
-GitHub Actions の `pits-ci` は push のたびに Rust の書式、Clippy、テストと、ダッシュボードの検査とビルドを実行します。
+GitHub Actions' `pits-ci` runs Rust formatting, Clippy and the tests, and the
+dashboard's check and build, on every push.
 
-## 文書
+## Documentation
 
-| 文書 | 内容 |
+| Document | What it covers |
 | --- | --- |
-| [docs/pits.md](docs/pits.md) | Pits が加えたもの、ビルド、イメージと署名、本家への追従、テスト結果、既知の問題 |
-| [docs/pits-device-test.md](docs/pits-device-test.md) | 実機で確かめる項目のチェックリスト |
-| [docs/adr/0050-chatgpt-dots.md](docs/adr/0050-chatgpt-dots.md) | 設計の判断とその理由 |
-| [website/src/content/docs/chatgpt-dots.md](website/src/content/docs/chatgpt-dots.md) | ブリッジの導入とダッシュボードの操作（英語） |
+| [docs/pits.md](docs/pits.md) | What Pits adds, the build, images and signing, following upstream, test results, known issues |
+| [docs/pits-device-test.md](docs/pits-device-test.md) | The checklist for a device |
+| [docs/adr/0050-chatgpt-dots.md](docs/adr/0050-chatgpt-dots.md) | The design and its reasons |
+| [website/src/content/docs/chatgpt-dots.md](website/src/content/docs/chatgpt-dots.md) | Setting up the bridge, and the dashboard |
 
-docs/ と website/ の文書は英語です。Pinna 本体の使い方は [Pinna の公式サイト](https://getpinna.dev/) を見てください。
+For Pinna itself, see [getpinna.dev](https://getpinna.dev/).
 
-## 本家 Pinna への追従
+## Following upstream
 
-`upstream` が本家（elsbrock/pinna）、`origin` がこのフォークです。本家の更新は `git rebase upstream/main` で取り込みます。Pits の変更はなるべく新しいファイルに置き、本家のファイルへの変更は数行のフックにとどめています。本家のワークフロー（`ci.yml`、`release.yml`、`deploy-site.yml`）は、ファイルを書き換えずに、このフォークの GitHub の設定で無効にしています。手順は [docs/pits.md の "Follow upstream"](docs/pits.md#follow-upstream) にあります。
+`upstream` is Pinna (elsbrock/pinna), `origin` is this fork. Upstream's
+changes come in with `git rebase upstream/main`. Pits keeps its changes in
+new files where it can, and touches upstream's files only with hooks of a few
+lines. Upstream's workflows (`ci.yml`, `release.yml`, `deploy-site.yml`) are
+turned off in this fork's GitHub settings, not edited. See
+[Follow upstream in docs/pits.md](docs/pits.md#follow-upstream).
 
-本家への変更の提案やプルリクエストは送っていません。
+Pits sends no changes or pull requests to upstream.
 
-## ライセンス
+## License
 
-MIT ライセンスです（`LICENSE`）。Pinna の著作権表示はそのまま残しています。例外として、`kernel/patches/` と `tools/wmt/` は、もとのコードと同じ GPL-2.0 です。Amazon のファームウェアとマイクの FPGA ビットストリームはリポジトリに含まず、`just firmware` が変更せずに取得します。これらには MIT ライセンスは適用されません。
+MIT, see `LICENSE`. Pinna's copyright notice stays as it is. Exceptions:
+`kernel/patches/` and `tools/wmt/` are GPL-2.0, like the code they patch or
+come from. Amazon's firmware and the microphone FPGA bitstream aren't in the
+repository: `just firmware` fetches them, unmodified, and the MIT license
+doesn't cover them.
 
-Pinna の一部は [LibreEcho](https://github.com/aslater3/LibreEcho) から移植されています。ChatGPT Dots のクライアントは、[dotdot](https://github.com/buddyh/dotdot)（MIT）の一部を移植しています。dotdot のブリッジ本体は含みません。移植したコードの表記は `THIRD-PARTY-NOTICES.md` にあります。
+Parts of Pinna are ported from [LibreEcho](https://github.com/aslater3/LibreEcho).
+The ChatGPT Dots client ports parts of [dotdot](https://github.com/buddyh/dotdot)
+(MIT); dotdot's bridge isn't included. The notices for ported code are in
+`THIRD-PARTY-NOTICES.md`.
 
-Pits と Pinna と dotdot は、OpenAI とも Amazon とも関係のない独立したプロジェクトです。Echo と Echo Dot は Amazon の商標です。ChatGPT の利用規約を守るのは利用者の責任です。ChatGPT がウェブアプリを変えると、dotdot が更新されるまで通話できなくなることがあります。
+Pits, Pinna and dotdot are independent projects, not affiliated with OpenAI
+or Amazon. Echo and Echo Dot are Amazon's trademarks. You are responsible for
+following ChatGPT's terms of use. When ChatGPT changes its web app, calls can
+stop working until dotdot is updated.

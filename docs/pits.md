@@ -298,6 +298,9 @@ on the satellite.
 | `pits-image.yml`, release `pits-v0.1.0` | GitHub Actions, `ubuntu-24.04` (run 48838215081, 1 h 8 min) | Passed: built from 70ba606, signed with the Pits key `269d6dad…81022`, the same as `PITS_RELEASE_PUB`. `SHA256SUMS` and `pinna-image verify` passed (root hash `c594d81e…6e5a05`), and the manifest names only `echo-dot-2`. The files are in a draft release, which GitHub answers with 404 to a request without sign-in. Not installed on a device |
 | Start expiry | Mock bridge on loopback | Passed: a start older than 10 s is dropped with `StartDropped`, no trigger reaches the bridge, and a start asked for afterwards opens a call. Without the expiry check the test fails (5 of 5 runs) |
 | Stop and mute on a stalled link | The task's pump against a stand-in bridge over an in-memory pipe of 4 KiB, which fills when the bridge stops reading; send limit 500 ms, close limit 200 ms | Passed, 20 runs each. A stop or a mute during a stall that clears reaches the bridge first, about 50 ms after it was asked for (the rest of the stall), and no frame captured after it is sent. During a stall that doesn't clear, the link drops about 0.6 s after the stop (the blocked send's limit, then the close's), and no frame from after the stop is sent. Without the fix that applies a stop or a mute before the next microphone frame, the first test failed in 4 of 5 runs |
+| `just wakeword-parity` | Docker, a `rust:1.95-bookworm` image with `uv` (aarch64), after `just models` on 2026-12-12 | Passed: tract and onnxruntime agree on all 7 fixtures (worst score difference 2.77e-6) |
+| `just e2e` | Docker, as above, with the models | Passed: 18 tests, none skipped, with the real wake word models on the WAV fixtures |
+| `just esphome-conformance` | Docker, as above | Passed: 67 tests with aioesphomeapi 46.30.0 |
 
 Not run:
 
@@ -306,16 +309,16 @@ Not run:
   conversations, several turns in a row, CPU and memory over hours, and the
   return after the bridge restarts are untested on hardware.
 - Against ChatGPT: no call reached a real ChatGPT Dot.
-- `just e2e` and `just wakeword-parity`: they need the wake word models
-  (`just models`), which weren't fetched.
-- `just esphome-conformance`: Pits adds no entity, but the suite wasn't run.
 - `just web-check` as a whole: its parts ran one by one, as above.
 - Installing `pits-v0.1.0`: the signed image exists as a draft release, and
   no device has run it.
 - The device test: [pits-device-test.md](pits-device-test.md) lists every
   step, with what passes. None has run.
 - A "Hey Dot" model: none exists yet; see "Hey Dot" above.
-- The virtual machine tests (`just vm-test-x86` and the others).
+- The virtual machine tests (`just vm-test`, `just vm-test-x86`,
+  `just vm-update-test`, `just vm-rescue-test` and the others). They build
+  the kernel and the image with mkosi and boot them in QEMU, with KVM for
+  x86_64, so they need an x86_64 Linux host. The Mac used for Pits has none.
 
 ## Known issues and next steps
 

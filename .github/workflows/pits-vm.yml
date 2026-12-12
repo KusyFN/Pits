@@ -39,7 +39,7 @@ jobs:
             build: just kernel-x86 image-x86
             test: just vm-test-x86 vm-rescue-test-x86
           - arch: armhf
-            build: just kernel-qemu image
+            build: just kernel kernel-qemu image
             test: just vm-test vm-rescue-test vm-update-test
     steps:
       - uses: actions/checkout@v7

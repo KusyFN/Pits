@@ -292,7 +292,7 @@ on the satellite.
 
 ## Tests
 
-| Test | Where it runs | Result (2026-12-11, 2026-12-12) |
+| Test | Where it runs | Result (2026-12-11 to 2026-12-12) |
 | --- | --- | --- |
 | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` | Docker, `rust:1.95-bookworm` (aarch64) | Clean |
 | `cargo test --workspace` | Docker, as above | All crates but one passed. `pinna-dots`: 11 unit tests and 26 session tests. `pinnad`: 1454 passed, 1 failed, 1 ignored. The failure is `sendspin::tests::a_session_from_the_handshake_to_audio_in_the_lane`, which fails the same way on upstream's `main` (d04dd15) in this container, without any Pits change: see "Known issues" |
@@ -310,6 +310,8 @@ on the satellite.
 | `just wakeword-parity` | Docker, a `rust:1.95-bookworm` image with `uv` (aarch64), after `just models` on 2026-12-12 | Passed: tract and onnxruntime agree on all 7 fixtures (worst score difference 2.77e-6) |
 | `just e2e` | Docker, as above, with the models | Passed: 18 tests, none skipped, with the real wake word models on the WAV fixtures |
 | `just esphome-conformance` | Docker, as above | Passed: 67 tests with aioesphomeapi 46.30.0 |
+| `pits-vm.yml`: `just vm-test-x86`, `just vm-rescue-test-x86` | GitHub Actions, `ubuntu-24.04` with KVM (run 49013161164 on d0e1de5, 1 h 17 min) | Passed: the image boots from slot a on a dm-verity root, pinnad answers the ESPHome API, the virtual Echo Dot (ADR 0014) starts a run from the wake word and its microphone reaches Home Assistant, the dashboard answers on port 80, AirPlay and Sendspin turn on and off, no unit fails, and the health check marks slot a good. Rescue mode: a disk without a root and one without slots stay in rescue, without a reboot after 30 s |
+| `pits-vm.yml`: `just vm-test`, `just vm-rescue-test`, `just vm-update-test` | GitHub Actions, `ubuntu-24.04`, armhf under QEMU's TCG (same run, 1 h 2 min) | Passed: the armhf image boots the same way (ESPHome API, dashboard, dm-verity root, `/var` formatted on first boot, slot a marked good, no failed units), rescue mode as for x86_64, and the update test over 4 boots: N+1 downloaded, verified and installed into slot b, a trial boot of slot b marked good, then a broken N+2 in slot a whose pinnad never starts, and the fall back to slot b |
 
 Not run:
 
@@ -324,10 +326,9 @@ Not run:
 - The device test: [pits-device-test.md](pits-device-test.md) lists every
   step, with what passes. None has run.
 - A "Hey Dot" model: none exists yet; see "Hey Dot" above.
-- The virtual machine tests (`just vm-test`, `just vm-test-x86`,
-  `just vm-update-test`, `just vm-rescue-test` and the others). They build
-  the kernel and the image with mkosi and boot them in QEMU, with KVM for
-  x86_64, so they need an x86_64 Linux host. The Mac used for Pits has none.
+- `just vm-hotspot-test`: it needs an image with an SSH key built in, which
+  `pits-vm.yml` doesn't make. `just vm-test-arm64` covers the MT8516 kernel
+  (ADR 0031), which the Echo Dot (2nd gen) doesn't use.
 
 ## Known issues and next steps
 

@@ -114,13 +114,22 @@ so that rebases on upstream don't conflict. To check, on your computer:
 gh workflow list --all --repo KusyFN/Pits
 ```
 
-Pits has two workflows of its own:
+Pits has three workflows of its own:
 
 - `.github/workflows/pits-ci.yml` runs on every push to `main`, `feat/**` and
   `fix/**`, and on pull requests: `cargo fmt --all --check`, `cargo clippy
   --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and
   the dashboard's `npm run check` and `npm run build`.
 - `.github/workflows/pits-image.yml` builds the image. See the next section.
+- `.github/workflows/pits-vm.yml`, started by hand, runs the virtual machine
+  tests on GitHub's runners: `just vm-test-x86` and `just vm-rescue-test-x86`
+  under KVM, and `just vm-test`, `just vm-rescue-test` and
+  `just vm-update-test` for armhf under QEMU's emulated CPU. It signs with a
+  throwaway key and uploads nothing. To start it, on your computer:
+
+  ```sh
+  gh workflow run pits-vm.yml --repo KusyFN/Pits --ref main
+  ```
 
 ## Image and signing
 

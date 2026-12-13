@@ -225,20 +225,19 @@ sha256sum -c SHA256SUMS
 
 No published openWakeWord model says "Hey Dot". The
 [Home Assistant Wake Word Collection](https://github.com/fwartner/home-assistant-wakewords-collection)
-has none (checked on 2026-12-11), and Pinna has none built in. Train one:
+has none (checked on 2026-12-11), and Pinna has none built in. dotdot has no
+model either: its satellite spots the phrase with a general keyword model
+(ADR 0050 says why Pits doesn't take that engine).
 
-1. Open [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
-   in the Home Assistant documentation, and follow it in Google Colab, in
-   your browser. As the wake word, enter `hey dot`.
-2. Listen to the sample the notebook plays. If it doesn't sound like the way
-   you say it, try another spelling, such as `hey dott`, and listen again.
-3. Download the `.tflite` or the `.onnx` file. Skip the guide's last steps,
-   which add the word to Home Assistant.
-4. On the satellite's dashboard, add it under **Voice & sound > Wake words**
-   with the phrase `Hey Dot`, and choose it on **Assistant > ChatGPT Dots**
-   under **Wake word**.
+[Train the "Hey Dot" wake word](pits-hey-dot.md) trains one with
+openWakeWord's training script, in a container on a computer with an NVIDIA
+GPU, and adds it to the satellite. Without a GPU, Home Assistant's
+[Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
+trains one in Google Colab, with `hey dot` as the wake word; skip its last
+steps, which add the word to Home Assistant, and add the file on the
+dashboard as the guide shows.
 
-The notebook trains on synthetic English voices. Whether it hears Japanese
+Both train on synthetic English voices. Whether the model hears Japanese
 speakers say "Hey Dot" well enough is untested: try it from where you usually
 speak, and watch **Recent wakes** (see
 [Tune the wake word](../website/src/content/docs/wake-words.md#tune-the-wake-word)).
@@ -310,6 +309,7 @@ on the satellite.
 | `just wakeword-parity` | Docker, a `rust:1.95-bookworm` image with `uv` (aarch64), after `just models` on 2026-12-12 | Passed: tract and onnxruntime agree on all 7 fixtures (worst score difference 2.77e-6) |
 | `just e2e` | Docker, as above, with the models | Passed: 18 tests, none skipped, with the real wake word models on the WAV fixtures |
 | `just esphome-conformance` | Docker, as above | Passed: 67 tests with aioesphomeapi 46.30.0 |
+| "Hey Dot" training container (`scripts/hey-dot/`) | Docker on this Mac, built with torch 2.8.0 for the CPU instead of CUDA (linux/arm64), 6 GB of memory | The whole run passed at tiny sizes (300 clips, 500 steps, 1 AudioSet shard, the validation set as negatives): the downloads and their hashes, clip generation with piper-sample-generator v2.0.0, augmentation, training, the ONNX export, and `check_model.py` (input `[1, 16, 96]`, 205430 bytes). Pinna's own engine loaded the model and ran it over `no-wake-word.wav` (`wakebench`, no detection). Two fixes came out of it: the patch for train.py's `--convert_to_tflite` default, and the memory need: with the full validation set the training was killed at 6 GB, so the smoke run used its first 60,000 frames. Not run on a GPU or at full size; the model of this run wakes on nothing and isn't for use |
 | `pits-vm.yml`: `just vm-test-x86`, `just vm-rescue-test-x86` | GitHub Actions, `ubuntu-24.04` with KVM (run 49013161164 on d0e1de5, 1 h 17 min) | Passed: the image boots from slot a on a dm-verity root, pinnad answers the ESPHome API, the virtual Echo Dot (ADR 0014) starts a run from the wake word and its microphone reaches Home Assistant, the dashboard answers on port 80, AirPlay and Sendspin turn on and off, no unit fails, and the health check marks slot a good. Rescue mode: a disk without a root and one without slots stay in rescue, without a reboot after 30 s |
 | `pits-vm.yml`: `just vm-test`, `just vm-rescue-test`, `just vm-update-test` | GitHub Actions, `ubuntu-24.04`, armhf under QEMU's TCG (same run, 1 h 2 min) | Passed: the armhf image boots the same way (ESPHome API, dashboard, dm-verity root, `/var` formatted on first boot, slot a marked good, no failed units), rescue mode as for x86_64, and the update test over 4 boots: N+1 downloaded, verified and installed into slot b, a trial boot of slot b marked good, then a broken N+2 in slot a whose pinnad never starts, and the fall back to slot b |
 

@@ -338,20 +338,24 @@ address removes the stored token: enter the token again for the new address.
 ### 7. Set up the wake word and Action
 
 No "Hey Dot" wake word model exists in Pinna or in the published collections.
-Make one:
+Train one on a computer with an NVIDIA GPU, as
+[Train the "Hey Dot" wake word](docs/pits-hey-dot.md) shows. It runs
+openWakeWord's training in a container and takes hours; it hasn't been
+timed on a GPU yet. Then:
 
-1. Open [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
-   in the Home Assistant documentation, and follow it in Google Colab, in
-   your browser. As the wake word, enter `hey dot`.
-2. Listen to the sample the notebook plays. If it doesn't sound like the way
-   you say it, try another spelling, such as `hey dott`, and listen again.
-3. Download the `.tflite` or the `.onnx` file. Skip the guide's last steps,
-   which add the model to Home Assistant.
-4. On the Echo Dot's dashboard, add the file under
+1. On the Echo Dot's dashboard, add `hey_dot.onnx` under
    **Voice & sound > Wake words**, with the phrase `Hey Dot`.
-5. On **Assistant > ChatGPT Dots**, choose it under **Wake word**.
+2. Choose **Hey Dot** under **Wake word** on **Voice & sound**, so that the
+   satellite listens for it. In Home Assistant mode, while Home Assistant is
+   connected, choose it on the device page in Home Assistant instead.
+3. On **Assistant > ChatGPT Dots**, choose **Hey Dot** under **Wake word**.
+   The list offers only the words the satellite listens for.
 
-The notebook trains on synthetic English voices. Whether it hears Japanese
+Without a GPU, Home Assistant's
+[Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
+trains one in Google Colab, in your browser, with `hey dot` as the wake word.
+
+The training uses synthetic English voices. Whether the model hears Japanese
 speakers say "Hey Dot" well enough is untested: try it from where you usually
 speak, and watch **Recent wakes** on the dashboard.
 

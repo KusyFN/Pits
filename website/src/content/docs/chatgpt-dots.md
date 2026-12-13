@@ -150,13 +150,18 @@ didn't enter it for.
 
 Pinna has no built-in "Hey Dot". Add it as a wake word of your own:
 
-1. Get an openWakeWord model for "Hey Dot". No published model says it, so
-   train one with
-   [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/),
-   with `hey dot` as the wake word. See
+1. Get an openWakeWord model for "Hey Dot". No published model says it.
+   Pits trains one on a computer with an NVIDIA GPU, in a container: see
+   `docs/pits-hey-dot.md` in the Pits repository. Without a GPU,
+   [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/)
+   trains one in Google Colab, with `hey dot` as the wake word.
+2. Add it on **Voice & sound > Wake words**. See
    [Add your own wake word](/docs/wake-words/#add-your-own-wake-word).
-2. Add it on **Voice & sound > Wake words**.
-3. On **Assistant > ChatGPT Dots**, choose it under **Wake word**.
+3. Choose it as a wake word, so that the satellite listens for it: under
+   **Wake word** on **Voice & sound**, or in Home Assistant while Home
+   Assistant chooses. See [Choose the wake words](/docs/wake-words/#choose-the-wake-words).
+4. On **Assistant > ChatGPT Dots**, choose it under **Wake word**. The list
+   offers only the words the satellite listens for.
 
 From then on, that wake word starts a call instead of a request. Your other
 wake words work as before. **Every wake word** sends all of them to ChatGPT

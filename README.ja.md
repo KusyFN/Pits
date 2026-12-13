@@ -250,15 +250,15 @@ Echo Dot（第2世代）は WPA3 だけを許可するネットワーク、エ�
 
 ### 7. 起動ワードとアクションボタンを設定する
 
-「Hey Dot」の起動ワードモデルは、Pinna にも公開されているモデル集にもありません。次の手順で自分で作ります。
+「Hey Dot」の起動ワードモデルは、Pinna にも公開されているモデル集にもありません。NVIDIA の GPU があるパソコンで、[「Hey Dot」の起動ワードを学習する](docs/pits-hey-dot.md)（英語）の手順に従って自分で作ります。openWakeWord の学習をコンテナの中で実行するため、何時間もかかります。GPU での所要時間はまだ測っていません。できたら次のように設定します。
 
-1. Home Assistant の文書の [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/) を開き、その手順どおりにブラウザの Google Colab で学習します。起動ワードには `hey dot` と入力します。
-2. ノートブックが再生する見本を聞きます。自分の言い方と違って聞こえる場合は、`hey dott` のように綴りを変えて、もう一度聞きます。
-3. `.tflite` か `.onnx` のファイルをダウンロードします。Home Assistant にモデルを追加する最後の手順は行いません。
-4. Echo Dot のダッシュボードの **Voice & sound > Wake words** で、フレーズを `Hey Dot` としてファイルを追加します。
-5. **Assistant > ChatGPT Dots** の **Wake word** で、追加した起動ワードを選びます。
+1. Echo Dot のダッシュボードの **Voice & sound > Wake words** で、フレーズを `Hey Dot` として `hey_dot.onnx` を追加します。
+2. **Voice & sound** の **Wake word** で **Hey Dot** を選び、Echo Dot がこの起動ワードを聞き取るようにします。Home Assistant モードで Home Assistant に接続しているときは、代わりに Home Assistant のデバイスのページで選びます。
+3. **Assistant > ChatGPT Dots** の **Wake word** で **Hey Dot** を選びます。この一覧には、Echo Dot が聞き取る起動ワードだけが出ます。
 
-この学習は英語の合成音声で行うため、日本語を話す人の「Hey Dot」をどこまで聞き取れるかは確かめていません。ふだん話す場所から試し、ダッシュボードの **Recent wakes** で検知の様子を見てください。
+GPU がない場合は、Home Assistant の文書の [Create your own wake word](https://www.home-assistant.io/voice_control/create_wake_word/) に従い、ブラウザの Google Colab で学習することもできます。起動ワードには `hey dot` と入力します。
+
+どちらの学習も英語の合成音声で行うため、日本語を話す人の「Hey Dot」をどこまで聞き取れるかは確かめていません。ふだん話す場所から試し、ダッシュボードの **Recent wakes** で検知の様子を見てください。
 
 アクションボタンで通話を始めたい場合は、**Assistant > ChatGPT Dots** の **Action button** をオンにします。
 

@@ -88,6 +88,36 @@ and from the socket to the live lane.
 - **"Hey Dot".** Pinna has no built-in "Hey Dot" model. The owner adds one as
   a custom wake word (openWakeWord, `.onnx` or `.tflite`) on the **Wake
   words** page and routes it here. Nothing in this ADR depends on that word.
+  Pits trains the model with openWakeWord's own training script, in a
+  container on the owner's GPU (`scripts/hey-dot/`, `docs/pits-hey-dot.md`).
+  The model stays with the owner: the negative features it trains on are
+  CC BY-NC-SA 4.0, and `blobs/` is never committed.
+- **Not dotdot's wake word engine.** dotdot (at `e02bb08`) has no "Hey Dot"
+  model either. With `enable_wake_word = true` its satellite runs open
+  vocabulary keyword spotting: sherpa-onnx's general English model
+  `sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01` searches for the
+  phrase in the config (`"hey dot"`, split into `▁HEY ▁DOT` by the model's
+  vocabulary), so the phrase changes without training. The owner installs
+  onnxruntime, a self-built `libsherpa-onnx-c-api.so` and the model, and dotdot
+  loads them with `dlopen`, on postmarketOS for aarch64 with a dynamically
+  linked binary. It is off by default; Action starts a session. Pits keeps
+  Pinna's engine (ADR 0013) instead:
+  - Pinna's daemons are static musl binaries for armv7, with no dynamic
+    loader to `dlopen` from. Taking dotdot's engine would add onnxruntime and
+    sherpa-onnx's C API to the image, two large native libraries, against
+    AGENTS.md's rule that every dependency ships to the device. Whether they
+    build and run fast enough for 32-bit armhf on the MT8163 hasn't been
+    checked.
+  - A second engine would duplicate what Pinna already has and tests: the
+    wake word settings, the upload checks for a custom model, the
+    sensitivity page, **Recent wakes**, and the guard that ignores wake words
+    during a call. A word from either engine would also need its own path
+    into `dots_takes_wake`.
+  - The cost is that changing the phrase means training a new model, which
+    takes hours on a GPU, where dotdot changes one line of its config.
+  If an open vocabulary engine runs within budget on the Echo Dot (2nd gen)
+  later, it belongs in Pinna's wake word layer, for every assistant, and in an
+  ADR of its own.
 - **Action.** With **Action button** on, a press with nothing else on the ring
   starts a call. It comes after everything ADR 0048 lists, so a confirmation,
   an alarm or a running request takes the press first. During a call a press
